@@ -87,7 +87,7 @@ export const app = defineEnvironment('app', {
 `
 
 const E2E_EXAMPLE = `import { intent } from 'intended'
-import { browser, expect } from '@intended/playwright'
+import { browser, expect } from '@intendedjs/playwright'
 import { app } from './support.ts'
 
 intent('the home page loads', { tags: ['e2e'] })
@@ -148,7 +148,7 @@ export function init(root: string, opts: { e2e: boolean; agents: boolean }, log:
     write('e2e/support.ts', E2E_SUPPORT)
     write('e2e/home.intent.ts', E2E_EXAMPLE)
     write('.github/workflows/intended-e2e.yml', E2E_WORKFLOW)
-    log('next   npm i -D @intended/playwright && npx playwright install chromium')
+    log('next   npm i -D @intendedjs/playwright && npx playwright install chromium')
   }
   if (opts.agents) {
     const agents = join(root, 'AGENTS.md')

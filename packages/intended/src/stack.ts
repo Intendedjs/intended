@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 const FRAMEWORK_DIR = fileURLToPath(new URL('.', import.meta.url))
 const internalDirs = [FRAMEWORK_DIR]
 
-/** Lets companion packages (for example @intended/playwright) hide their own frames from user-facing locations. */
+/** Lets companion packages (for example @intendedjs/playwright) hide their own frames from user-facing locations. */
 export function registerInternalDir(url: string | URL): void {
   internalDirs.push(fileURLToPath(new URL('.', url)))
 }

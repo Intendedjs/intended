@@ -1,6 +1,6 @@
 import { intent } from 'intended'
-import { http } from '@intended/http'
-import { browser, expect } from '@intended/playwright'
+import { http } from '@intendedjs/http'
+import { browser, expect } from '@intendedjs/playwright'
 import { addToCart, aUser, loggedIn, shop } from './support.ts'
 
 /** Many users shopping at once: if data leaked between intents, the quantities would be wrong. */

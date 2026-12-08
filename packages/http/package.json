@@ -1,14 +1,50 @@
 {
-  "name": "@intended/http",
+  "name": "@intendedjs/http",
   "version": "0.1.0",
   "description": "Typed HTTP client and api() step for Intended service and API tests.",
+  "keywords": [
+    "intended",
+    "http",
+    "api-testing",
+    "testing"
+  ],
+  "homepage": "https://github.com/intendedjs/intended/tree/main/packages/http#readme",
+  "bugs": {
+    "url": "https://github.com/intendedjs/intended/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/intendedjs/intended.git",
+    "directory": "packages/http"
+  },
   "license": "MIT",
+  "author": "Intended contributors",
   "type": "module",
-  "engines": { "node": ">=22.18" },
-  "exports": { ".": "./src/index.ts" },
-  "files": ["dist"],
-  "publishConfig": { "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } } },
-  "scripts": { "build": "tsc -p tsconfig.build.json" },
-  "peerDependencies": { "intended": "^0.1.0" },
-  "devDependencies": { "intended": "workspace:*" }
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "peerDependencies": {
+    "intended": "^0.1.0"
+  },
+  "devDependencies": {
+    "intended": "workspace:*"
+  }
 }

@@ -1,9 +1,9 @@
-# @intended/mcp
+# @intendedjs/mcp
 
 An MCP server for [Intended](../../README.md). It lets an AI agent list, run, rerun and diagnose intents without parsing terminal output.
 
 ```sh
-npm i -D intended @intended/mcp
+npm i -D intended @intendedjs/mcp
 ```
 
 Register it with your agent as a stdio server that runs `npx intended mcp` in the project root. For Claude Code: `claude mcp add intended -- npx intended mcp`.

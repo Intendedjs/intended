@@ -2,7 +2,7 @@ import { cpSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { defineEnvironment, intent, feature, expect as check } from 'intended'
-import { browser, expect } from '@intended/playwright'
+import { browser, expect } from '@intendedjs/playwright'
 import { cli, copyFixture, removeDir } from '../../intended/test/helpers.ts'
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/report/', import.meta.url))
@@ -20,7 +20,7 @@ const report = defineEnvironment('report', {
 })
 
 const e2e = { tags: ['e2e'] }
-const intents = (page: import('@intended/playwright').Page) => page.locator('details.intent:not([hidden])')
+const intents = (page: import('@intendedjs/playwright').Page) => page.locator('details.intent:not([hidden])')
 
 feature('HTML report', () => {
   intent('the report summarizes the run and opens failures', e2e)

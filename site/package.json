@@ -8,7 +8,7 @@
     "e2e": "intended --tag e2e"
   },
   "devDependencies": {
-    "@intended/playwright": "workspace:*",
+    "@intendedjs/playwright": "workspace:*",
     "intended": "workspace:*"
   }
 }

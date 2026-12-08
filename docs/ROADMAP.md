@@ -47,7 +47,7 @@ Test files below are in `packages/intended/test/` unless a path is given.
 - [x] Environments with `run`, `worker` and `intent` scopes and ordered teardown. *Verify:* `environments.intent.ts`.
 - [x] Artifacts via `t.attach` and `artifactPath`. *Verify:* `environments.intent.ts`.
 - [x] Output captured per intent (AsyncLocalStorage). *Verify:* `scheduling.intent.ts`, `reporters.intent.ts`.
-- [x] `@intended/mcp`: `list_intents`, `run_intents`, `rerun_failed`, `get_failure`, `get_spec`. *Verify:* `packages/mcp/test/mcp.intent.ts` drives the full list → run → diagnose → fix → rerun loop over stdio.
+- [x] `@intendedjs/mcp`: `list_intents`, `run_intents`, `rerun_failed`, `get_failure`, `get_spec`. *Verify:* `packages/mcp/test/mcp.intent.ts` drives the full list → run → diagnose → fix → rerun loop over stdio.
 - [x] `intended init` and `init --agents`. *Verify:* `onboarding.intent.ts`.
 
 ## M3: v0.3 speed and ergonomics
@@ -65,8 +65,8 @@ Test files below are in `packages/intended/test/` unless a path is given.
 
 ## M4: v0.4 E2E kit
 
-- [x] `@intended/http` client and `api()` step. *Verify:* `packages/http/test/http.intent.ts`.
-- [x] `@intended/playwright`: browser per worker, context per intent, trace, screenshot, aria snapshot and console errors on failure, `session()`. *Verify:* `examples/shop/e2e/*`.
+- [x] `@intendedjs/http` client and `api()` step. *Verify:* `packages/http/test/http.intent.ts`.
+- [x] `@intendedjs/playwright`: browser per worker, context per intent, trace, screenshot, aria snapshot and console errors on failure, `session()`. *Verify:* `examples/shop/e2e/*`.
 - [x] Demo shop with namespaced data, login, cart, checkout, pro discount. *Verify:* `pnpm e2e`.
 - [x] Parallel E2E without data collisions. *Verify:* `examples/shop/e2e/isolation.intent.ts` under `--isolation intent` and the processes pool.
 - [x] Seeded failure diagnosable from compact output and `get_failure`. *Verify:* `examples/shop/test/diagnosis.intent.ts`.
@@ -74,7 +74,7 @@ Test files below are in `packages/intended/test/` unless a path is given.
 
 ## M5: v0.5 migration and polish
 
-- [x] `@intended/codemod` for `describe/it/test`; `.each` flagged. *Verify:* `packages/codemod/test/codemod.intent.ts` converts a Vitest suite and runs it.
+- [x] `@intendedjs/codemod` for `describe/it/test`; `.each` flagged. *Verify:* `packages/codemod/test/codemod.intent.ts` converts a Vitest suite and runs it.
 - [x] Mocha migration: hooks to environments and steps, `this.timeout`, shared `this` as per-suite objects, `done`, `xit`/`xdescribe`, CommonJS, Chai diffs. *Verify:* `codemod.intent.ts` runs a CommonJS Mocha + Chai suite under real Mocha, converts it, and gets the same 8 passed / 4 pending under Intended.
 - [x] Docs site (`site/`). *Verify:* `site/e2e/site.intent.ts` (content, navigation, clipboard, alignment, overflow at three widths).
 - [x] Architecture doc, ADR log, contributing guide, package READMEs. *Verify:* linked from README.
@@ -100,6 +100,9 @@ Test files below are in `packages/intended/test/` unless a path is given.
 ## Needs a human
 
 - [ ] Push to GitHub and get the CI matrix green. Windows has not been run locally; expect path-related fixes there.
-- [ ] Register `intendedjs.com`, create the GitHub org, publish npm placeholders, then `0.1.0`.
+- [ ] Create the `intendedjs` GitHub org and transfer `mchau/intendedjs` to `intendedjs/intended` (package metadata, badges and links already point there).
+- [ ] Create the `intendedjs` npm org (the `@intended` scope belongs to someone else), then publish `0.1.0`: `intended` and `@intendedjs/{mcp,playwright,http,codemod}`.
+- [ ] Register `intendedjs.com` and set up `conduct@intendedjs.com` (named in the code of conduct).
+- [ ] When the repo is public: enable private vulnerability reporting (SECURITY.md links to it), Dependabot alerts, and branch protection on `main` requiring CI.
 - [ ] Record the agent demo; convert a real open-source project as a case study.
 - [ ] Trademark check.

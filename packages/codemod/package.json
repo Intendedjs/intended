@@ -1,8 +1,26 @@
 {
-  "name": "@intended/codemod",
+  "name": "@intendedjs/codemod",
   "version": "0.1.0",
   "description": "Best-effort codemod from Mocha/Jest/Vitest describe/it suites to Intended.",
+  "keywords": [
+    "intended",
+    "codemod",
+    "mocha",
+    "jest",
+    "vitest",
+    "migration"
+  ],
+  "homepage": "https://github.com/intendedjs/intended/tree/main/packages/codemod#readme",
+  "bugs": {
+    "url": "https://github.com/intendedjs/intended/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/intendedjs/intended.git",
+    "directory": "packages/codemod"
+  },
   "license": "MIT",
+  "author": "Intended contributors",
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -17,6 +35,7 @@
     "dist"
   ],
   "publishConfig": {
+    "access": "public",
     "bin": {
       "intended-codemod": "./dist/cli.js"
     },

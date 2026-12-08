@@ -1,5 +1,11 @@
 # Intended
 
+[![CI](https://github.com/intendedjs/intended/actions/workflows/ci.yml/badge.svg)](https://github.com/intendedjs/intended/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/intended)](https://www.npmjs.com/package/intended)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+> **Status: pre-release.** The API may change before 1.0. Feedback and bug reports are very welcome.
+
 Given/when/then tests where state flows through typed context instead of closures, scenarios run in parallel safely, and the output is built for both people and AI agents.
 
 - **Typed context.** Each step returns what it creates, and later steps receive it, fully typed, with no annotations.
@@ -136,7 +142,7 @@ intended [paths...]          run (default)
 intended list --json         discover without running
 intended rerun --failed      rerun the last run's failures
 intended spec                living documentation from titles
-intended mcp                 MCP server for agents (needs @intended/mcp)
+intended mcp                 MCP server for agents (needs @intendedjs/mcp)
 intended init [--agents] [--e2e]
 ```
 
@@ -163,12 +169,12 @@ Useful flags: `--grep`, `--tag`, `--id`, `--shard 2/4`, `--isolation file|intent
 - `intended list --json` shows what is covered without running anything.
 - The `compact` reporter (default when not on a TTY) prints one line on green and, on failure, only the failing step, diff, context, captured output and a rerun command.
 - `--reporter ndjson` streams events that validate against [`schema/events.v1.json`](packages/intended/schema/events.v1.json).
-- [`@intended/mcp`](packages/mcp) exposes `list_intents`, `run_intents`, `get_failure`, `rerun_failed`, `get_spec` and `get_coverage`. `get_coverage` returns the least covered files with their uncovered functions and the source of the lines that never ran, so an agent can write the missing intents and check the gap closed.
+- [`@intendedjs/mcp`](packages/mcp) exposes `list_intents`, `run_intents`, `get_failure`, `rerun_failed`, `get_spec` and `get_coverage`. `get_coverage` returns the least covered files with their uncovered functions and the source of the lines that never ran, so an agent can write the missing intents and check the gap closed.
 - `intended init --agents` writes an `AGENTS.md` section and a skill file that teach agents the idioms.
 
 ## End-to-end testing
 
-[`@intended/playwright`](packages/playwright) gives each intent a fresh browser context, keeps traces, screenshots and an accessibility snapshot on failure, and caches logins per worker. [`@intended/http`](packages/http) covers API tests. See [`examples/shop`](examples/shop) for a full parallel E2E suite.
+[`@intendedjs/playwright`](packages/playwright) gives each intent a fresh browser context, keeps traces, screenshots and an accessibility snapshot on failure, and caches logins per worker. [`@intendedjs/http`](packages/http) covers API tests. See [`examples/shop`](examples/shop) for a full parallel E2E suite.
 
 ## Benchmarks
 
@@ -192,15 +198,20 @@ Read it with care. It is one synthetic suite of plain JavaScript on one machine.
 | Package | Purpose |
 | --- | --- |
 | [`intended`](packages/intended) | Core, CLI, reporters, `expect` |
-| [`@intended/mcp`](packages/mcp) | MCP server |
-| [`@intended/playwright`](packages/playwright) | Browser E2E |
-| [`@intended/http`](packages/http) | Typed HTTP client and `api()` step |
-| [`@intended/codemod`](packages/codemod) | Convert `describe`/`it` suites |
+| [`@intendedjs/mcp`](packages/mcp) | MCP server |
+| [`@intendedjs/playwright`](packages/playwright) | Browser E2E |
+| [`@intendedjs/http`](packages/http) | Typed HTTP client and `api()` step |
+| [`@intendedjs/codemod`](packages/codemod) | Convert `describe`/`it` suites |
 
 ## Docs
 
 - [Product requirements](prd.md) and [roadmap](docs/ROADMAP.md)
 - [Architecture](docs/ARCHITECTURE.md) and [decision log](docs/adr)
-- [Contributing](CONTRIBUTING.md)
 
-MIT licensed.
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Start with the [contributing guide](CONTRIBUTING.md). Everyone taking part agrees to the [code of conduct](CODE_OF_CONDUCT.md). Report security issues privately, as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

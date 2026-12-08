@@ -32,13 +32,13 @@ importers:
 
   examples/shop:
     devDependencies:
-      '@intended/http':
+      '@intendedjs/http':
         specifier: workspace:*
         version: link:../../packages/http
-      '@intended/mcp':
+      '@intendedjs/mcp':
         specifier: workspace:*
         version: link:../../packages/mcp
-      '@intended/playwright':
+      '@intendedjs/playwright':
         specifier: workspace:*
         version: link:../../packages/playwright
       '@modelcontextprotocol/sdk':
@@ -97,7 +97,7 @@ importers:
 
   site:
     devDependencies:
-      '@intended/playwright':
+      '@intendedjs/playwright':
         specifier: workspace:*
         version: link:../packages/playwright
       intended:

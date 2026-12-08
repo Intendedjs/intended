@@ -1,22 +1,61 @@
 {
-  "name": "@intended/mcp",
+  "name": "@intendedjs/mcp",
   "version": "0.1.0",
   "description": "MCP server for Intended: list, run, rerun and inspect intents from an AI agent.",
-  "license": "MIT",
-  "type": "module",
-  "engines": { "node": ">=22.18" },
-  "bin": { "intended-mcp": "./src/bin.ts" },
-  "exports": { ".": "./src/index.ts" },
-  "files": ["dist"],
-  "publishConfig": {
-    "bin": { "intended-mcp": "./dist/bin.js" },
-    "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } }
+  "keywords": [
+    "intended",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "testing"
+  ],
+  "homepage": "https://github.com/intendedjs/intended/tree/main/packages/mcp#readme",
+  "bugs": {
+    "url": "https://github.com/intendedjs/intended/issues"
   },
-  "scripts": { "build": "tsc -p tsconfig.build.json" },
-  "peerDependencies": { "intended": "^0.1.0" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/intendedjs/intended.git",
+    "directory": "packages/mcp"
+  },
+  "license": "MIT",
+  "author": "Intended contributors",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "intended-mcp": "./src/bin.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "bin": {
+      "intended-mcp": "./dist/bin.js"
+    },
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "peerDependencies": {
+    "intended": "^0.1.0"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.6.7"
   },
-  "devDependencies": { "intended": "workspace:*" }
+  "devDependencies": {
+    "intended": "workspace:*"
+  }
 }

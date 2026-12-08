@@ -19,7 +19,7 @@ The v0.1 draft was strong on positioning and weak in a few places where the desi
 | 9 | Environments with a `run` lifetime had no defined way to reach workers. | `run` environments are listed in config, set up by the coordinator, and their handles must be structured-clone-safe (§16.1). |
 | 10 | `flaky` was used in §16 but missing from the status list. | Added `flaky` and the `attempts` field (§7). |
 | 11 | Discovery imported files once and execution imported them again. That is wasted work, and ESM caches cannot be cleared in a worker anyway. | Workers keep the registries they built during discovery and run intents from them. With `--isolation intent`, a worker imports a file the first time it needs it (§6.1). |
-| 12 | The `expect(page).toHaveText` example implied our `expect` handles async web-first assertions. | `@intended/playwright` re-exports Playwright's own `expect`. The core `expect` stays small and synchronous, except for `resolves`/`rejects` (§16). |
+| 12 | The `expect(page).toHaveText` example implied our `expect` handles async web-first assertions. | `@intendedjs/playwright` re-exports Playwright's own `expect`. The core `expect` stays small and synchronous, except for `resolves`/`rejects` (§16). |
 | 13 | "Immutable context" was ambiguous: `account.withdraw` mutates the account. | The context *bag* is frozen and replaced on every merge. Values inside it are not deep-frozen (§5.1). |
 
 ## 1. Summary
@@ -238,7 +238,7 @@ intended [run] [files...] [filters]   # run (default command)
 intended list [--json]                 # discovery only, no execution
 intended rerun --failed                # rerun last run's failures (run cache)
 intended spec [--format md|text]       # living spec from titles
-intended mcp                           # start the MCP server on stdio (needs @intended/mcp)
+intended mcp                           # start the MCP server on stdio (needs @intendedjs/mcp)
 intended init [--e2e] [--agents]       # scaffold config, an example intent, agent guidance
 ```
 
@@ -254,7 +254,7 @@ Config lives in `intended.config.ts`, typed by `defineConfig`. Defaults are good
 2. **Discovery API**: `list --json` returns the full intent tree (IDs, titles, steps, tags, file locations) without running anything, so an agent can see what is covered before it runs or writes a test.
 3. **Targeted reruns**: every failure prints and emits an exact rerun command and ID. `rerun --failed` reads `.intended/last-run.json`.
 4. **Compact failures**: the failing step, expected/actual, a diff, a bounded context snapshot and the source location. Stack frames from `node_modules`, `node:` internals and the framework are removed.
-5. **MCP server** (`@intended/mcp`, stdio) with tools:
+5. **MCP server** (`@intendedjs/mcp`, stdio) with tools:
    - `list_intents({ grep?, tags?, files? })`
    - `run_intents({ ids?, grep?, tags?, files? })` returns compact text plus structured results
    - `rerun_failed()`
@@ -279,7 +279,7 @@ Any thrown error fails a step, so `node:assert`, Chai and similar libraries work
 | --- | --- |
 | Language | TypeScript, ESM only, strict mode, erasable syntax only (`erasableSyntaxOnly`) so the framework's own sources run unbuilt |
 | Runtime | Node.js 22.18+ and 24+, where type stripping is on by default. Test files must use erasable syntax (no `enum`, no parameter properties). |
-| Packages | pnpm monorepo: `intended` (core, CLI, reporters), `@intended/mcp`, `@intended/playwright`, `@intended/http`, `@intended/codemod` |
+| Packages | pnpm monorepo: `intended` (core, CLI, reporters), `@intendedjs/mcp`, `@intendedjs/playwright`, `@intendedjs/http`, `@intendedjs/codemod` |
 | Dependencies | Core has **zero runtime dependencies**. Uses `node:util` `parseArgs`, `fs.glob`, `worker_threads`, `child_process`. |
 | Build | `tsc` with `rewriteRelativeImportExtensions` to `dist/` for publishing. In the repo, packages run from `src/` through `exports` and `publishConfig` swaps in `dist/`. |
 | Self-hosting | The framework's own tests are written in Intended. Runner behavior is tested by running the CLI against fixture projects and asserting on the NDJSON stream. |
@@ -297,7 +297,7 @@ The detailed, checkable roadmap is in `docs/ROADMAP.md`. Summary:
 | **M1: v0.1 core** | Discovery/execution split, worker pool (threads and processes), isolation `file`/`serial`, NDJSON + JSON Schema, `compact` + `tree`, `list --json`, soft `then`, cleanup, timeouts, `each`, `only/skip/todo/tags`, `expect` with diffs, config | Framework's own tests run on Intended; README quickstart works |
 | **M2: v0.2 agent layer** | Run cache, `rerun --failed`, MCP server, `spec` reporter, `init` with agent guidance, environments, artifacts, reusable steps | An agent can drive list → run → get_failure → rerun end to end |
 | **M3: v0.3 speed and ergonomics** | `--isolation intent`, `concurrent`, `serial` tag, duration-aware scheduling, sharding, `--watch`, `--changed`, `--repeat`, `--retries`, `--seed`, clock/random helpers, `junit`, benchmarks | Benchmarks run; flake detector catches a seeded flaky example |
-| **M4: v0.4 E2E kit** | `@intended/playwright`, `@intended/http`, accessibility snapshot on failure, `init --e2e`, demo shop app | Demo login and checkout flows run in parallel with no data collisions; traces attached to failures; seeded failure diagnosable via compact output and `get_failure` |
+| **M4: v0.4 E2E kit** | `@intendedjs/playwright`, `@intendedjs/http`, accessibility snapshot on failure, `init --e2e`, demo shop app | Demo login and checkout flows run in parallel with no data collisions; traces attached to failures; seeded failure diagnosable via compact output and `get_failure` |
 | **M5: v0.5 migration and polish** | Codemod from `describe/it`, docs site, example repos, architecture doc, ADRs, contributing guide | A Mocha/Jest-style suite converts and passes |
 | **v1.0** | Schema and API freeze | Two months without a breaking change request in real use; docs complete |
 
@@ -331,7 +331,7 @@ Intended does not ship a browser engine. It makes E2E easy by using Playwright a
 
 ```ts
 import { intent } from 'intended'
-import { browser, expect } from '@intended/playwright'
+import { browser, expect } from '@intendedjs/playwright'
 import { app, aUser, loggedIn } from './support.ts'
 
 intent('checkout')
@@ -361,8 +361,8 @@ intent('checkout')
 | Artifacts in the event stream | `t.attach(name, path)`. Artifacts appear on `intent:end` and in `get_failure`. | M2 |
 | Isolation helpers | `t.worker.index`, `t.worker.port` (base port + index × 10), `t.namespace` (unique per intent attempt) | M3 |
 | Retries with evidence | `--retries N`. Fail-then-pass is reported as `flaky`, with the first attempt's artifacts kept. | M3 |
-| `@intended/playwright` | One browser per worker, a fresh context per intent, tracing on and kept on failure, screenshot, accessibility snapshot and console errors on failure, `browser()`, `session()` for cached logins, re-exported `expect` (`toMatchAriaSnapshot` needs Playwright's runner, so compare `locator.ariaSnapshot()` with the core `expect`) | M4 |
-| `@intended/http` | A small typed request client and an `api(baseURL)` step for service-level tests | M4 |
+| `@intendedjs/playwright` | One browser per worker, a fresh context per intent, tracing on and kept on failure, screenshot, accessibility snapshot and console errors on failure, `browser()`, `session()` for cached logins, re-exported `expect` (`toMatchAriaSnapshot` needs Playwright's runner, so compare `locator.ariaSnapshot()` with the core `expect`) | M4 |
+| `@intendedjs/http` | A small typed request client and an `api(baseURL)` step for service-level tests | M4 |
 | `intended init --e2e` | Scaffolds config with a dev-server environment, an example flow and a CI workflow with sharding and artifact upload | M4 |
 
 **Positioning.** Playwright's test runner is already strong, so Intended does not compete on browser features. The difference is GWT structure with typed context, plus agent-native output: stable IDs, compact failures, traces attached to events, and an MCP server so an agent can run one flow and read its diagnosis.

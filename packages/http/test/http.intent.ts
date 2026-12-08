@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { intent, expect, defineEnvironment } from 'intended'
-import { api, http } from '@intended/http'
+import { api, http } from '@intendedjs/http'
 
 /** An echo server: reports method, path, query, headers and body; sets a cookie on /login. */
 const echo = defineEnvironment('echo', {

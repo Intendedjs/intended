@@ -2,7 +2,29 @@
   "name": "intended",
   "version": "0.1.0",
   "description": "Given/when/then tests with typed context, safe parallelism and agent-native output.",
+  "keywords": [
+    "test",
+    "testing",
+    "test-runner",
+    "bdd",
+    "given-when-then",
+    "typescript",
+    "parallel",
+    "snapshot",
+    "coverage",
+    "ai-agents"
+  ],
+  "homepage": "https://github.com/intendedjs/intended/tree/main/packages/intended#readme",
+  "bugs": {
+    "url": "https://github.com/intendedjs/intended/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/intendedjs/intended.git",
+    "directory": "packages/intended"
+  },
   "license": "MIT",
+  "author": "Intended contributors",
   "type": "module",
   "engines": {
     "node": ">=22.18"

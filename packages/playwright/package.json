@@ -1,8 +1,25 @@
 {
-  "name": "@intended/playwright",
+  "name": "@intendedjs/playwright",
   "version": "0.1.0",
   "description": "Playwright for Intended: a browser per worker, a fresh context per intent, traces and accessibility snapshots on failure.",
+  "keywords": [
+    "intended",
+    "playwright",
+    "e2e",
+    "browser-testing",
+    "testing"
+  ],
+  "homepage": "https://github.com/intendedjs/intended/tree/main/packages/playwright#readme",
+  "bugs": {
+    "url": "https://github.com/intendedjs/intended/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/intendedjs/intended.git",
+    "directory": "packages/playwright"
+  },
   "license": "MIT",
+  "author": "Intended contributors",
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -14,6 +31,7 @@
     "dist"
   ],
   "publishConfig": {
+    "access": "public",
     "exports": {
       ".": {
         "types": "./dist/index.d.ts",

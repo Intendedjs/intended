@@ -19,7 +19,7 @@ Usage
   intended list [--json]                discover intents without running them
   intended rerun --failed               rerun the last run's failures
   intended spec [--format md|text]      print the living spec from intent titles
-  intended mcp                          start the MCP server on stdio (needs @intended/mcp)
+  intended mcp                          start the MCP server on stdio (needs @intendedjs/mcp)
   intended init [--e2e] [--agents]      scaffold config, an example and agent guidance
 
 Selection
@@ -41,7 +41,7 @@ Execution
   --seed <n>            shuffle order deterministically; seeds t.random()
   --bail [n]            stop after n failures (default 1)
   -u, --update-snapshots  rewrite changed snapshots, remove obsolete ones
-  --coverage            line coverage of your source files; writes .intended/coverage/lcov.info
+  --coverage            line, branch and function coverage of your source files; writes .intended/coverage/lcov.info
   --coverage-min <pct>  fail the run when line coverage is below pct (implies --coverage)
   --max-concurrency <n> concurrent intents per worker (default 5)
   --watch               rerun affected intents on file changes
@@ -54,6 +54,8 @@ Output
   --output <file>           destination for ndjson/junit without =file
   --json                    (list) print the intent tree as JSON
   --config <file>           config file (default: intended.config.ts)
+  -h, --help                this help
+  -v, --version             print the version
 
 Exit codes: 0 passed, 1 failures, 2 usage or config error, 3 nothing matched.
 `
@@ -71,6 +73,11 @@ async function main(argv: string[]): Promise<number> {
   const { values: v, positionals } = args
   if (v.help) {
     process.stdout.write(HELP)
+    return 0
+  }
+  if (v.version) {
+    // src/cli.ts and dist/cli.js both sit one level below package.json.
+    process.stdout.write(`${(createRequire(import.meta.url)('../package.json') as { version: string }).version}\n`)
     return 0
   }
   const command = COMMANDS.has(positionals[0] ?? '') ? positionals.shift()! : 'run'
@@ -96,9 +103,9 @@ async function main(argv: string[]): Promise<number> {
       const require = createRequire(join(process.cwd(), 'noop.js'))
       let entry: string
       try {
-        entry = require.resolve('@intended/mcp')
+        entry = require.resolve('@intendedjs/mcp')
       } catch {
-        process.stderr.write('error: @intended/mcp is not installed. Run: npm i -D @intended/mcp\n')
+        process.stderr.write('error: @intendedjs/mcp is not installed. Run: npm i -D @intendedjs/mcp\n')
         return 2
       }
       const mod = (await import(pathToFileURL(entry).href)) as { serve(root: string): Promise<void> }
@@ -145,6 +152,7 @@ function parse(argv: string[]) {
     strict: true,
     options: {
       help: { type: 'boolean', short: 'h' },
+      version: { type: 'boolean', short: 'v' },
       config: { type: 'string' },
       id: { type: 'string', multiple: true },
       grep: { type: 'string', short: 'g' },

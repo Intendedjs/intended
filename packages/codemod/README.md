@@ -1,11 +1,11 @@
-# @intended/codemod
+# @intendedjs/codemod
 
 Converts Mocha, Jest, Vitest and node:test suites to [Intended](../../README.md). The output is plain Intended code with no compatibility shim.
 
 ```sh
-npx @intended/codemod 'test/**/*.js'              # Mocha: rewrites and renames to *.intent.js
-npx @intended/codemod src/**/*.test.ts            # Jest / Vitest: *.test.ts → *.intent.ts
-npx @intended/codemod 'test/**/*.js' --dry-run    # report only
+npx @intendedjs/codemod 'test/**/*.js'              # Mocha: rewrites and renames to *.intent.js
+npx @intendedjs/codemod src/**/*.test.ts            # Jest / Vitest: *.test.ts → *.intent.ts
+npx @intendedjs/codemod 'test/**/*.js' --dry-run    # report only
 ```
 
 | Source | Becomes |

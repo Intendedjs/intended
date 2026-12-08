@@ -1,5 +1,5 @@
 import { intent } from 'intended'
-import { browser, expect } from '@intended/playwright'
+import { browser, expect } from '@intendedjs/playwright'
 import { addToCart, aUser, loggedIn, shop } from '../e2e/support.ts'
 
 // Seeded failure for the agent demo: the expectation is wrong on purpose (10% of $48.00 is $4.80).

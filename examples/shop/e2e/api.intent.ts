@@ -1,6 +1,6 @@
 import { intent, feature } from 'intended'
-import { api } from '@intended/http'
-import { expect } from '@intended/playwright'
+import { api } from '@intendedjs/http'
+import { expect } from '@intendedjs/playwright'
 import { aUser, shop } from './support.ts'
 
 const e2e = { tags: ['e2e'] }

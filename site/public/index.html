@@ -156,7 +156,7 @@ intent(<span class="s">'withdrawing cash'</span>)
       <ul class="ticks">
         <li><code>intended list --json</code> shows what is covered without running anything.</li>
         <li>The compact reporter prints one line on green, and only the failing step, diff and context on red.</li>
-        <li><code>@intended/mcp</code> offers <code>list_intents</code>, <code>run_intents</code>, <code>get_failure</code> and <code>rerun_failed</code>.</li>
+        <li><code>@intendedjs/mcp</code> offers <code>list_intents</code>, <code>run_intents</code>, <code>get_failure</code> and <code>rerun_failed</code>.</li>
         <li><code>intended init --agents</code> teaches your agent the idioms through <code>AGENTS.md</code> and a skill file.</li>
       </ul>
     </div>
@@ -165,7 +165,7 @@ intent(<span class="s">'withdrawing cash'</span>)
   <section id="e2e" aria-labelledby="e2e-title">
     <div class="wrap">
       <h2 id="e2e-title">End-to-end, without collisions</h2>
-      <p class="sub"><code>@intended/playwright</code> gives every scenario a fresh browser context and a unique data namespace. On failure it keeps a trace, a screenshot and an accessibility snapshot.</p>
+      <p class="sub"><code>@intendedjs/playwright</code> gives every scenario a fresh browser context and a unique data namespace. On failure it keeps a trace, a screenshot and an accessibility snapshot.</p>
 <pre><code>intent(<span class="s">'a pro user gets 10% off'</span>)
   .given(shop).and(browser()).and(aUser({ plan: <span class="s">'pro'</span> })).and(loggedIn())
   .when(addToCart(<span class="s">'Logo tee'</span>, <span class="s">'Canvas cap'</span>))

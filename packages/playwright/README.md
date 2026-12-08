@@ -1,10 +1,10 @@
-# @intended/playwright
+# @intendedjs/playwright
 
 Browser E2E for [Intended](../../README.md).
 
 ```ts
 import { intent } from 'intended'
-import { browser, expect } from '@intended/playwright'
+import { browser, expect } from '@intendedjs/playwright'
 
 intent('the home page loads', { tags: ['e2e'] })
   .given(app)

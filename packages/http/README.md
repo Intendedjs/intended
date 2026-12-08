@@ -1,9 +1,9 @@
-# @intended/http
+# @intendedjs/http
 
 A small typed HTTP client for [Intended](../../README.md) API tests: JSON in and out, a cookie jar, and non-2xx responses that resolve normally.
 
 ```ts
-import { api } from '@intended/http'
+import { api } from '@intendedjs/http'
 
 intent('health check')
   .given(app)

@@ -74,8 +74,8 @@ feature('init', () => {
     })
     .and('the e2e files are listed by discovery', async ({ dir }) => {
       const list = await cli(dir, ['list', 'e2e'])
-      // @intended/playwright is not installed in this temp project, so the import fails clearly.
-      expect(list.stderr).toContain("failed to load e2e/home.intent.ts: Cannot find package '@intended/playwright'")
+      // @intendedjs/playwright is not installed in this temp project, so the import fails clearly.
+      expect(list.stderr).toContain("failed to load e2e/home.intent.ts: Cannot find package '@intendedjs/playwright'")
     })
 })
 

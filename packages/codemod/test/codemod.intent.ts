@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { intent, expect } from 'intended'
-import { transform, intentFileName } from '@intended/codemod'
+import { transform, intentFileName } from '@intendedjs/codemod'
 import { runEvents, tempProject } from '../../intended/test/helpers.ts'
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/cart.test.ts', import.meta.url))

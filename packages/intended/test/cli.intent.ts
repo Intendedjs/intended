@@ -172,3 +172,12 @@ feature('Config', () => {
       expect(stdout).toContain('must export a config object as default')
     })
 })
+
+intent('--version prints the package version')
+  .given(aProject('basic'))
+  .when('asking for it', async ({ dir }) => ({ long: await cli(dir, ['--version']), short: await cli(dir, ['-v']) }))
+  .then('both print the version from package.json and exit 0', ({ long, short }) => {
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
+    expect(long).toMatchObject({ code: 0, stdout: `${version}\n` })
+    expect(short.stdout).toBe(long.stdout)
+  })

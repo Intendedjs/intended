@@ -1,8 +1,8 @@
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { defineEnvironment, step, type Tools } from 'intended'
-import { http } from '@intended/http'
-import { session, type BrowserContext, type Page } from '@intended/playwright'
+import { http } from '@intendedjs/http'
+import { session, type BrowserContext, type Page } from '@intendedjs/playwright'
 import { createShop, type Plan } from '../src/server.ts'
 
 const servers = new Map<string, Server>()

@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { defineEnvironment, intent, feature } from 'intended'
-import { browser, expect } from '@intended/playwright'
+import { browser, expect } from '@intendedjs/playwright'
 import { serveSite } from '../serve.ts'
 
 const servers = new Map<string, Server>()

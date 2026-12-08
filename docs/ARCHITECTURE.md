@@ -11,7 +11,7 @@ Intended has one rule that shapes everything else: **reporters, caches and agent
         RunEvent stream  ◄────────── postMessage ────────────┘
               │
    ┌──────────┼──────────────┬──────────────┐
-reporters.ts  cache.ts       @intended/mcp   your tool
+reporters.ts  cache.ts       @intendedjs/mcp   your tool
 (tree, compact,(last-run,     (run_intents,   (--reporter ndjson)
  ndjson, junit) durations)     get_failure)
 ```

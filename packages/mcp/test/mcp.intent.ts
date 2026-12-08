@@ -13,8 +13,8 @@ type ToolResult = { content: Array<{ type: string; text: string }>; structuredCo
 /** An MCP client connected to `intended mcp` in a copy of the basic fixture. */
 const anAgentSession = step('an MCP client connected to `intended mcp`', async (_, t) => {
   const dir = tempProject(t, 'basic')
-  mkdirSync(join(dir, 'node_modules/@intended'), { recursive: true })
-  symlinkSync(MCP_PACKAGE, join(dir, 'node_modules/@intended/mcp'), process.platform === 'win32' ? 'junction' : 'dir')
+  mkdirSync(join(dir, 'node_modules/@intendedjs'), { recursive: true })
+  symlinkSync(MCP_PACKAGE, join(dir, 'node_modules/@intendedjs/mcp'), process.platform === 'win32' ? 'junction' : 'dir')
   const client = new Client({ name: 'test-agent', version: '1.0.0' })
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], cwd: dir, env: { ...process.env, CI: '' } as Record<string, string>, stderr: 'ignore' }))
   t.cleanup(() => client.close())
