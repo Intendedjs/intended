@@ -50,7 +50,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "typescript": "~5.9.0"
+    "typescript": "~7.0.2"
   },
   "devDependencies": {
     "chai": "^6.3.0",

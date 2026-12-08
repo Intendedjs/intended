@@ -19,7 +19,7 @@
     "expect-type": "^1.4.0",
     "intended": "workspace:*",
     "mocha": "^12.0.3",
-    "typescript": "~5.9.0",
+    "typescript": "~7.0.2",
     "vitest": "^5.1.2"
   }
 }
