@@ -14,7 +14,7 @@
     "bench": "node bench/bench.ts"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.11",
     "ajv": "^8.20.0",
     "expect-type": "^1.4.0",
     "intended": "workspace:*",
