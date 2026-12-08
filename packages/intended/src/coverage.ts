@@ -234,7 +234,7 @@ function ranges(lines: number[], max = 8): string {
 export function renderCoverage(summary: CoverageSummary, root: string): string {
   // Nothing measured (a file no intent loaded has no functions or branches yet): not 100%.
   const pct = (t: Totals) => (t.total ? `${percent(t).toFixed(1)}%` : '-')
-  const rows = summary.files.map((f) => [relative(root, f.file), pct(f.lines), pct(f.branches), pct(f.functions), ranges(f.uncovered)] as const)
+  const rows = summary.files.map((f) => [relative(root, f.file).split(sep).join('/'), pct(f.lines), pct(f.branches), pct(f.functions), ranges(f.uncovered)] as const)
   const width = Math.max(9, ...rows.map((r) => r[0].length))
   const line = (a: string, b: string, c: string, d: string, e: string) => `${a.padEnd(width)}  ${b.padStart(6)}  ${c.padStart(8)}  ${d.padStart(9)}  ${e}`.trimEnd()
   return [

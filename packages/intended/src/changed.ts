@@ -4,10 +4,14 @@ import { dirname, resolve } from 'node:path'
 
 const IMPORT = /(?:import|export)\s[^'"]*?from\s*['"](\.{1,2}\/[^'"]+)['"]|import\s*\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)|import\s*['"](\.{1,2}\/[^'"]+)['"]/g
 
-/** Files changed relative to `ref` (default HEAD), plus untracked files. Absolute paths. */
+/**
+ * Files changed relative to `ref` (default HEAD), plus untracked files. Absolute paths.
+ * Resolved from `root` through `--show-cdup`, not from `--show-toplevel`: git spells the top level its own way
+ * (8.3 short names and symlinks resolved on Windows, forward slashes), which would never match the test file paths.
+ */
 export function gitChangedFiles(root: string, ref = 'HEAD'): string[] {
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
-  const top = git('rev-parse', '--show-toplevel').trim()
+  const top = resolve(root, git('rev-parse', '--show-cdup').trim())
   const changed = git('diff', '--name-only', ref).split('\n')
   const untracked = git('ls-files', '--others', '--exclude-standard', '--full-name').split('\n')
   return [...changed, ...untracked].filter(Boolean).map((f) => resolve(top, f))

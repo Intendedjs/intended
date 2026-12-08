@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, globSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { intentFileName, transform } from './index.ts'
 
@@ -16,13 +17,16 @@ Files are rewritten in place and renamed to *.intent.* (a.test.ts → a.intent.t
 test/a.js → test/a.intent.js) unless --keep-names is set. Files without suites are
 left alone. Anything that needs a human is printed as a TODO.
 
-Mocha: npx @intended/codemod 'test/**/*.js'
+Mocha: npx @intendedjs/codemod 'test/**/*.js'
 `)
   process.exit(positionals.length || values.help ? 0 : 2)
 }
 
 // Quoted globs reach us unexpanded (and Windows shells never expand them).
-const files = positionals.flatMap((p) => (/[*?[{]/.test(p) ? globSync(p, { exclude: (f) => f === 'node_modules' || f.endsWith('/node_modules') }).sort() : [p]))
+// Shown and processed with forward slashes on every OS, like intent IDs.
+const files = positionals
+  .flatMap((p) => (/[*?[{]/.test(p) ? globSync(p, { exclude: (f) => f === 'node_modules' || f.endsWith(`${sep}node_modules`) }).sort() : [p]))
+  .map((f) => f.split(sep).join('/'))
 let todos = 0
 let problems = 0
 const problem = (message: string) => {

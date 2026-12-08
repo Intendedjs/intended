@@ -45,7 +45,12 @@ feature('--watch', () => {
     .given(aGitProject)
     .when('watching and editing math.ts', async ({ dir }, t) => {
       const child = spawn(process.execPath, [CLI, '--watch', '--reporter', 'compact'], { cwd: dir, env: { ...process.env, CI: '', NO_COLOR: '1' }, signal: t.signal })
-      t.cleanup(() => void child.kill())
+      const exited = new Promise<void>((resolve) => child.once('close', () => resolve()))
+      // Wait for the exit: on Windows a running process keeps its working directory locked, so removing it fails.
+      t.cleanup(() => {
+        child.kill()
+        return exited
+      })
       child.on('error', () => {})
       let out = ''
       const waitFor = (text: string, from = 0) =>

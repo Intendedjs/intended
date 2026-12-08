@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from 'node:fs'
-import { extname, relative, resolve } from 'node:path'
+import { createRequire } from 'node:module'
+import { extname, relative, resolve, sep } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
@@ -45,7 +46,7 @@ export function describeCoverage(root: string, coverage: Coverage, run: { passed
   const gaps = s.files.filter((f) => f.uncovered.length).sort((a, b) => a.lines.covered / a.lines.total - b.lines.covered / b.lines.total || b.uncovered.length - a.uncovered.length)
   if (!gaps.length) return `${head}\nEvery line of every source file is covered.`
   const blocks = gaps.slice(0, maxFiles).map((f) => {
-    const rel = relative(root, f.file)
+    const rel = relative(root, f.file).split(sep).join('/')
     const fns = Object.entries(coverage[f.file]!.functions)
       .filter(([, n]) => n === 0)
       .map(([k]) => `${k.slice(k.indexOf(':') + 1)} (line ${k.slice(0, k.indexOf(':'))})`)
@@ -88,7 +89,9 @@ const exclusive = <T>(fn: () => Promise<T>): Promise<T> => {
 }
 
 export function createServer(root: string): McpServer {
-  const server = new McpServer({ name: 'intended', version: '0.1.0' })
+  // src/index.ts and dist/index.js both sit one level below package.json.
+  const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
+  const server = new McpServer({ name: 'intended', version })
   const select = (f: Filters): SelectOptions => ({
     root,
     ...(f.grep ? { grep: f.grep } : {}),
