@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["packages/*/src", "packages/*/test", "examples/*/src", "examples/*/test", "examples/*/e2e", "examples/*/seeded", "site/e2e", "site/serve.ts", "bench"],
+  "exclude": ["**/fixtures/**", "**/dist/**"]
+}

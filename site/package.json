@@ -1,0 +1,14 @@
+{
+  "name": "site",
+  "private": true,
+  "type": "module",
+  "description": "intendedjs.com: static docs landing page.",
+  "scripts": {
+    "start": "node serve.ts",
+    "e2e": "intended --tag e2e"
+  },
+  "devDependencies": {
+    "@intended/playwright": "workspace:*",
+    "intended": "workspace:*"
+  }
+}

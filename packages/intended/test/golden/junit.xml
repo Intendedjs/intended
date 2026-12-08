@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="intended" tests="7" failures="1" time="N">
+  <testsuite name="account.intent.ts" tests="7" failures="1" skipped="2" time="N">
+    <testcase classname="account.intent.ts" name="withdrawing cash" time="N">
+      <failure message="expected length to be 1, received 0" type="failed">✗ withdrawing cash  account.intent.ts:15:1
+  ✓ given an account with $100
+  ✓ when the user withdraws $30
+  ✓ then the balance is $70
+  ✗ and a receipt is issued
+      expected length to be 1, received 0
+      at account.intent.ts:21:30
+  context: { account: Account { balance: 70, receipts: [] } }
+  output:
+    receipts so far: 0
+  rerun: intended run --id &apos;account.intent.ts::withdrawing cash&apos;</failure>
+    </testcase>
+    <testcase classname="account.intent.ts" name="depositing cash" time="N"/>
+    <testcase classname="account.intent.ts" name="Statements &gt; a statement lists the balance" time="N"/>
+    <testcase classname="account.intent.ts" name="adding 1 and 2 [0oaabh5]" time="N"/>
+    <testcase classname="account.intent.ts" name="adding 2 and 2 [1k9urgl]" time="N"/>
+    <testcase classname="account.intent.ts" name="closing an account" time="N">
+      <skipped message="skipped"/>
+    </testcase>
+    <testcase classname="account.intent.ts" name="interest accrues monthly" time="N">
+      <skipped message="todo"/>
+    </testcase>
+  </testsuite>
+</testsuites>

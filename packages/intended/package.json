@@ -1,0 +1,46 @@
+{
+  "name": "intended",
+  "version": "0.1.0",
+  "description": "Given/when/then tests with typed context, safe parallelism and agent-native output.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "intended": "./src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./api": "./src/api.ts",
+    "./reporters": "./src/reporters.ts",
+    "./schema/events.v1.json": "./schema/events.v1.json"
+  },
+  "files": [
+    "dist",
+    "schema"
+  ],
+  "publishConfig": {
+    "bin": {
+      "intended": "./dist/cli.js"
+    },
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./api": {
+        "types": "./dist/api.d.ts",
+        "default": "./dist/api.js"
+      },
+      "./reporters": {
+        "types": "./dist/reporters.d.ts",
+        "default": "./dist/reporters.js"
+      },
+      "./schema/events.v1.json": "./schema/events.v1.json"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  }
+}

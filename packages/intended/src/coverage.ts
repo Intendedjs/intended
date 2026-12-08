@@ -1,0 +1,279 @@
+import { readFileSync } from 'node:fs'
+import { glob } from 'node:fs/promises'
+import { Session } from 'node:inspector/promises'
+import { stripTypeScriptTypes } from 'node:module'
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+/**
+ * Per absolute file: hit counts by line, by branch (`line:start-end`, a V8 block) and by function (`line:name`).
+ * Structured-clone safe, so workers can send it to the coordinator.
+ */
+export type FileCoverage = { lines: Record<number, number>; branches: Record<string, number>; functions: Record<string, number> }
+export type Coverage = Record<string, FileCoverage>
+
+export interface CoverageConfig {
+  /** Source files to report, loaded or not. Default: every JS/TS file under the root. */
+  include?: string[]
+  /** Added to the defaults: node_modules, dist, build, coverage, .intended, intent files, `*.d.ts`, config files. */
+  exclude?: string[]
+}
+
+type Range = { startOffset: number; endOffset: number; count: number }
+type FunctionCoverage = { functionName: string; ranges: Range[]; isBlockCoverage: boolean }
+type ScriptCoverage = { url: string; functions: FunctionCoverage[] }
+
+const FRAMEWORK_DIR = dirname(fileURLToPath(import.meta.url)) + sep
+const DEFAULT_INCLUDE = ['**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}']
+const DEFAULT_EXCLUDE = ['**/*.intent.*', '**/*.test-d.ts', '**/*.d.ts', '**/*.d.mts', '**/intended.config.*', '**/__snapshots__/**']
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'coverage', '.intended', '.git'])
+
+let session: Session | undefined
+
+/** Starts V8 precise coverage for this thread or process. Call before importing test files. */
+export async function startCoverage(): Promise<void> {
+  session = new Session()
+  session.connect()
+  await session.post('Profiler.enable')
+  await session.post('Profiler.startPreciseCoverage', { callCount: true, detailed: true })
+}
+
+/** Coverage of the files under `root` executed so far in this thread or process (filtered by the coordinator). */
+export async function takeCoverage(root: string): Promise<Coverage> {
+  if (!session) return {}
+  const { result } = (await session.post('Profiler.takePreciseCoverage')) as { result: ScriptCoverage[] }
+  let out: Coverage = {}
+  const prefix = root.endsWith(sep) ? root : root + sep
+  for (const script of result) {
+    const file = script.url.startsWith('file://') ? fileURLToPath(script.url) : isAbsolute(script.url) ? script.url : undefined
+    if (!file || !file.startsWith(prefix) || file.startsWith(FRAMEWORK_DIR) || file.includes(`${sep}node_modules${sep}`)) continue
+    let source: string
+    try {
+      source = readFileSync(file, 'utf8')
+    } catch {
+      continue
+    }
+    out = merge(out, { [file]: fileCoverage(source, script.functions, ran(file, source)) })
+  }
+  return out
+}
+
+/** The text V8 ran: for .ts, types replaced by spaces, so offsets and lines match the original file. */
+function ran(file: string, source: string): string {
+  if (!/\.[cm]?tsx?$/.test(file)) return source
+  // ponytail: stripTypeScriptTypes is still flagged experimental; mute only its own warning.
+  const emit = process.emitWarning
+  process.emitWarning = () => {}
+  try {
+    return stripTypeScriptTypes(source)
+  } catch {
+    return source
+  } finally {
+    process.emitWarning = emit
+  }
+}
+
+/** Offset → 1-based line. */
+function lineIndex(source: string): (offset: number) => number {
+  const starts = [0]
+  for (let i = 0; i < source.length; i++) if (source[i] === '\n') starts.push(i + 1)
+  return (offset) => {
+    let lo = 0
+    let hi = starts.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (starts[mid]! <= offset) lo = mid
+      else hi = mid - 1
+    }
+    return lo + 1
+  }
+}
+
+/** Code lines: not blank, not comment-only, not type-only (blank in the text V8 ran). */
+function codeLines(source: string, executed: string): number[] {
+  const ranLines = executed.split('\n')
+  return source.split('\n').flatMap((text, i) => {
+    const trimmed = text.trim()
+    return !trimmed || !ranLines[i]?.trim() || /^(\/\/|\/\*|\*)/.test(trimmed) ? [] : [i + 1]
+  })
+}
+
+/**
+ * Lines: the innermost V8 range containing the line's first character decides its count.
+ * Functions: each function's own range (a module's top-level code is not a function).
+ * Branches: each function plus every block range V8 reports inside it, as c8 counts them.
+ */
+export function fileCoverage(source: string, functions: FunctionCoverage[], executed = source): FileCoverage {
+  const lineOf = lineIndex(source)
+  const sorted = functions.flatMap((f) => f.ranges).sort((a, b) => b.endOffset - b.startOffset - (a.endOffset - a.startOffset))
+  const firstChar: number[] = []
+  let start = 0
+  for (const text of source.split('\n')) {
+    firstChar.push(start + text.length - text.trimStart().length)
+    start += text.length + 1
+  }
+  const lines: Record<number, number> = {}
+  for (const line of codeLines(source, executed)) {
+    const offset = firstChar[line - 1]!
+    let count: number | undefined
+    for (const r of sorted) if (offset >= r.startOffset && offset < r.endOffset) count = r.count
+    if (count !== undefined) lines[line] = count
+  }
+  const fns: Record<string, number> = {}
+  const branches: Record<string, number> = {}
+  for (const f of functions) {
+    const [own, ...blocks] = f.ranges
+    if (!own) continue
+    const branch = (r: Range) => (branches[`${lineOf(r.startOffset)}:${r.startOffset}-${r.endOffset}`] = r.count)
+    if (own.startOffset !== 0 || f.functionName) {
+      const key = `${lineOf(own.startOffset)}:${f.functionName || '(anonymous)'}`
+      fns[key] = (fns[key] ?? 0) + own.count
+      // V8 omits blocks whose count equals their parent's, so taken paths are only visible through the function itself.
+      branch(own)
+    }
+    if (f.isBlockCoverage) blocks.forEach(branch)
+  }
+  return { lines, branches, functions: fns }
+}
+
+const sum = <K extends string | number>(x: Record<K, number>, y: Record<K, number>) => {
+  const r = { ...x }
+  for (const [k, v] of Object.entries(y) as Array<[K, number]>) r[k] = (r[k] ?? 0) + v
+  return r
+}
+
+/** Sums hit counts; a line, branch or function counts when any worker ran it. */
+export function merge(a: Coverage, b: Coverage): Coverage {
+  const out: Coverage = { ...a }
+  for (const [file, cov] of Object.entries(b)) {
+    const prev = out[file] ?? { lines: {}, branches: {}, functions: {} }
+    out[file] = { lines: sum(prev.lines, cov.lines), branches: sum(prev.branches, cov.branches), functions: sum(prev.functions, cov.functions) }
+  }
+  return out
+}
+
+/**
+ * Keeps only the configured source files and adds the ones no intent loaded, every code line at 0,
+ * so an untested file lowers the total instead of disappearing.
+ */
+export async function completeCoverage(coverage: Coverage, root: string, testFiles: string[], config: CoverageConfig = {}): Promise<Coverage> {
+  const skip = (p: unknown) => SKIP_DIRS.has(typeof p === 'string' ? basename(p) : (p as { name: string }).name)
+  const collect = async (patterns: string[]) => {
+    const out = new Set<string>()
+    for await (const f of glob(patterns, { cwd: root, exclude: skip })) out.add(resolve(root, f))
+    return out
+  }
+  const excluded = await collect([...DEFAULT_EXCLUDE, ...(config.exclude ?? [])])
+  for (const f of testFiles) excluded.add(f)
+  const included = [...(await collect(config.include ?? DEFAULT_INCLUDE))].filter(
+    (f) => !excluded.has(f) && !f.startsWith(FRAMEWORK_DIR) && !relative(root, f).split(sep).some((part) => SKIP_DIRS.has(part)),
+  )
+  const out: Coverage = {}
+  for (const file of included) {
+    if (coverage[file]) {
+      out[file] = coverage[file]
+      continue
+    }
+    let source: string
+    try {
+      source = readFileSync(file, 'utf8')
+    } catch {
+      continue
+    }
+    const lines = Object.fromEntries(codeLines(source, ran(file, source)).map((l) => [l, 0]))
+    if (Object.keys(lines).length) out[file] = { lines, branches: {}, functions: {} }
+  }
+  return out
+}
+
+type Totals = { total: number; covered: number }
+export type CoverageSummary = {
+  files: Array<{ file: string; lines: Totals; branches: Totals; functions: Totals; uncovered: number[] }>
+  lines: Totals
+  branches: Totals
+  functions: Totals
+  /** Line coverage percentage, used by `--coverage-min`. */
+  pct: number
+}
+
+const totals = (hits: Record<string | number, number>): Totals => {
+  const values = Object.values(hits)
+  return { total: values.length, covered: values.filter((c) => c > 0).length }
+}
+const add = (a: Totals, b: Totals): Totals => ({ total: a.total + b.total, covered: a.covered + b.covered })
+const percent = (t: Totals) => (t.total ? (t.covered / t.total) * 100 : 100)
+
+export function summarize(coverage: Coverage): CoverageSummary {
+  const files = Object.entries(coverage)
+    .map(([file, c]) => ({
+      file,
+      lines: totals(c.lines),
+      branches: totals(c.branches),
+      functions: totals(c.functions),
+      uncovered: Object.entries(c.lines).filter(([, n]) => n === 0).map(([l]) => Number(l)).sort((x, y) => x - y),
+    }))
+    .sort((x, y) => x.file.localeCompare(y.file))
+  const zero: Totals = { total: 0, covered: 0 }
+  const lines = files.reduce((t, f) => add(t, f.lines), zero)
+  return { files, lines, branches: files.reduce((t, f) => add(t, f.branches), zero), functions: files.reduce((t, f) => add(t, f.functions), zero), pct: percent(lines) }
+}
+
+/** `3, 5-9, 12`, at most `max` ranges. */
+function ranges(lines: number[], max = 8): string {
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    let j = i
+    while (lines[j + 1] === lines[j]! + 1) j++
+    out.push(i === j ? `${lines[i]}` : `${lines[i]}-${lines[j]}`)
+    i = j
+  }
+  return out.length > max ? `${out.slice(0, max).join(', ')}, …` : out.join(', ')
+}
+
+/** Text table: file, line / branch / function coverage, uncovered lines. */
+export function renderCoverage(summary: CoverageSummary, root: string): string {
+  // Nothing measured (a file no intent loaded has no functions or branches yet): not 100%.
+  const pct = (t: Totals) => (t.total ? `${percent(t).toFixed(1)}%` : '-')
+  const rows = summary.files.map((f) => [relative(root, f.file), pct(f.lines), pct(f.branches), pct(f.functions), ranges(f.uncovered)] as const)
+  const width = Math.max(9, ...rows.map((r) => r[0].length))
+  const line = (a: string, b: string, c: string, d: string, e: string) => `${a.padEnd(width)}  ${b.padStart(6)}  ${c.padStart(8)}  ${d.padStart(9)}  ${e}`.trimEnd()
+  return [
+    '',
+    line('coverage', 'lines', 'branches', 'functions', 'uncovered lines'),
+    ...rows.map((r) => line(...r)),
+    line('all files', pct(summary.lines), pct(summary.branches), pct(summary.functions), ''),
+    '',
+  ].join('\n')
+}
+
+/** LCOV for CI services (Codecov, Coveralls) and editors. */
+export function toLcov(coverage: Coverage): string {
+  const lineOfKey = (k: string) => Number(k.slice(0, k.indexOf(':')))
+  return Object.entries(coverage)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([file, c]) => {
+      const fns = Object.entries(c.functions).sort(([a], [b]) => lineOfKey(a) - lineOfKey(b))
+      // LCOV function names must be unique per file: `name`, or `name@line` when it repeats.
+      const nameOf = (k: string) => k.slice(k.indexOf(':') + 1)
+      const label = (k: string) => (fns.filter(([o]) => nameOf(o) === nameOf(k)).length > 1 ? `${nameOf(k)}@${lineOfKey(k)}` : nameOf(k))
+      const brs = Object.entries(c.branches).sort(([a], [b]) => lineOfKey(a) - lineOfKey(b))
+      const lines = Object.entries(c.lines).sort(([a], [b]) => Number(a) - Number(b))
+      return [
+        'TN:',
+        `SF:${file}`,
+        ...fns.map(([k]) => `FN:${lineOfKey(k)},${label(k)}`),
+        ...fns.map(([k, n]) => `FNDA:${n},${label(k)}`),
+        `FNF:${fns.length}`,
+        `FNH:${fns.filter(([, n]) => n > 0).length}`,
+        ...brs.map(([k, n], i) => `BRDA:${lineOfKey(k)},${i},0,${n > 0 ? n : '-'}`),
+        `BRF:${brs.length}`,
+        `BRH:${brs.filter(([, n]) => n > 0).length}`,
+        ...lines.map(([l, n]) => `DA:${l},${n}`),
+        `LF:${lines.length}`,
+        `LH:${lines.filter(([, n]) => n > 0).length}`,
+        'end_of_record',
+      ].join('\n')
+    })
+    .join('\n')
+    .concat('\n')
+}

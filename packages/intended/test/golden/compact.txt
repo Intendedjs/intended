@@ -1,0 +1,13 @@
+✗ withdrawing cash  account.intent.ts:15:1
+  ✓ given an account with $100
+  ✓ when the user withdraws $30
+  ✓ then the balance is $70
+  ✗ and a receipt is issued
+      expected length to be 1, received 0
+      at account.intent.ts:21:30
+  context: { account: Account { balance: 70, receipts: [] } }
+  output:
+    receipts so far: 0
+  rerun: intended run --id 'account.intent.ts::withdrawing cash'
+
+1 failed, 4 passed, 1 skipped, 1 todo (7) in Nms

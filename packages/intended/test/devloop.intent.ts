@@ -1,0 +1,90 @@
+import { execFileSync, spawn } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { intent, expect, feature, step, type RunEvent } from 'intended'
+import { aProject, CLI, runEvents, tempProject } from './helpers.ts'
+
+const ran = (events: RunEvent[]) => events.flatMap((e) => (e.type === 'intent:end' && e.final ? [e.title] : [])).sort()
+
+/** A git repo with two intent files: one importing a helper, one standalone. */
+const aGitProject = step('a committed git project with two intent files', (_, t) => {
+  const dir = tempProject(t)
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' })
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  writeFileSync(join(dir, '.gitignore'), 'node_modules\n.intended\n')
+  writeFileSync(join(dir, 'math.ts'), 'export const add = (a: number, b: number) => a + b\n')
+  writeFileSync(join(dir, 'math.intent.ts'), "import { intent, expect } from 'intended'\nimport { add } from './math.ts'\nintent('adds', () => expect(add(1, 2)).toBe(3))\n")
+  writeFileSync(join(dir, 'other.intent.ts'), "import { intent } from 'intended'\nintent('other', () => {})\n")
+  git('init', '-q')
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '.')
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init')
+  return { dir }
+})
+
+feature('--changed', () => {
+  intent('a clean tree runs nothing')
+    .given(aGitProject)
+    .when('running --changed', async ({ dir }) => ({ run: await runEvents(dir, ['--changed']) }))
+    .then('nothing matched', ({ run }) => expect(run.code).toBe(3))
+
+  intent('changing a helper reruns the intent files that import it')
+    .given(aGitProject)
+    .when('editing math.ts', ({ dir }) => writeFileSync(join(dir, 'math.ts'), 'export const add = (a: number, b: number) => a + b // edited\n'))
+    .and('running --changed', async ({ dir }) => ({ run: await runEvents(dir, ['--changed']) }))
+    .then('only math.intent.ts ran', ({ run }) => expect(ran(run.events)).toEqual(['adds']))
+
+  intent('a new untracked intent file counts as changed')
+    .given(aGitProject)
+    .when('adding a file', ({ dir }) => writeFileSync(join(dir, 'new.intent.ts'), "import { intent } from 'intended'\nintent('brand new', () => {})\n"))
+    .and('running --changed', async ({ dir }) => ({ run: await runEvents(dir, ['--changed']) }))
+    .then('only the new file ran', ({ run }) => expect(ran(run.events)).toEqual(['brand new']))
+})
+
+feature('--watch', () => {
+  intent('editing a helper reruns only the affected intents', { timeout: 30_000 })
+    .given(aGitProject)
+    .when('watching and editing math.ts', async ({ dir }, t) => {
+      const child = spawn(process.execPath, [CLI, '--watch', '--reporter', 'compact'], { cwd: dir, env: { ...process.env, CI: '', NO_COLOR: '1' }, signal: t.signal })
+      t.cleanup(() => void child.kill())
+      child.on('error', () => {})
+      let out = ''
+      const waitFor = (text: string, from = 0) =>
+        new Promise<void>((resolve) => {
+          const check = () => out.indexOf(text, from) >= 0 && resolve()
+          child.stdout.on('data', (d: Buffer) => {
+            out += d
+            check()
+          })
+          check()
+        })
+      await waitFor('watching for changes')
+      const mark = out.length
+      // File watchers can miss an edit made the instant they start; keep saving until the rerun shows.
+      const edit = (n: number) => writeFileSync(join(dir, 'math.ts'), `export const add = (a: number, b: number) => a - b // ${n}\n`)
+      let n = 0
+      edit(n)
+      const resave = setInterval(() => edit(++n), 1_000)
+      await waitFor('1 failed', mark).finally(() => clearInterval(resave))
+      return { first: out.slice(0, mark), second: out.slice(mark) }
+    })
+    .then('the first run covered both files', ({ first }) => expect(first).toContain('✓ 2 passed (2)'))
+    .and('the rerun named the change and ran one file', ({ second }) => expect(second).toContain('changed math.ts: rerunning 1 file(s)'))
+    .and('the broken intent was reported', ({ second }) => expect(second).toContain('✗ adds'))
+})
+
+intent('--inspect debugs in one process with the inspector on and no timeouts')
+  .given(aProject('basic'))
+  .and('an intent slower than its own and its step timeout', ({ dir }) =>
+    writeFileSync(
+      join(dir, 'slow.intent.ts'),
+      "import { intent } from 'intended'\nconst sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))\nintent('paused at a breakpoint', { timeout: 50 }).when('stepping through', () => sleep(300), { timeout: 50 }).then('done', () => {})\n",
+    ),
+  )
+  .when('running it normally and with --inspect', async ({ dir }) => ({
+    normal: await runEvents(dir, ['slow.intent.ts']),
+    debug: await runEvents(dir, ['slow.intent.ts', '--inspect']),
+  }))
+  .then('normally it times out', ({ normal }) => expect(normal.events.at(-1)).toMatchObject({ type: 'run:end', failed: 1 }))
+  .and('under --inspect it passes', ({ debug }) => expect(debug.events.at(-1)).toMatchObject({ type: 'run:end', passed: 1, failed: 0 }))
+  .and('in a single serial worker', ({ debug }) => expect(debug.events[0]).toMatchObject({ type: 'run:start', workers: 1, isolation: 'serial' }))
+  .and("with Node's inspector started in that worker", ({ debug }) => expect(debug.stderr).toMatch(/Debugger listening on ws:|Starting inspector on .* failed/))

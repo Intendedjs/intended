@@ -1,0 +1,37 @@
+{
+  "name": "@intended/playwright",
+  "version": "0.1.0",
+  "description": "Playwright for Intended: a browser per worker, a fresh context per intent, traces and accessibility snapshots on failure.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "e2e": "intended --tag e2e"
+  },
+  "peerDependencies": {
+    "intended": "^0.1.0"
+  },
+  "dependencies": {
+    "@playwright/test": "^1.65.2"
+  },
+  "devDependencies": {
+    "intended": "workspace:*"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "shop",
+  "private": true,
+  "type": "module",
+  "description": "Demo app and parallel Playwright E2E suite for Intended.",
+  "scripts": {
+    "start": "node src/main.ts",
+    "e2e": "intended --tag e2e"
+  },
+  "devDependencies": {
+    "@intended/http": "workspace:*",
+    "@intended/mcp": "workspace:*",
+    "@intended/playwright": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "intended": "workspace:*"
+  }
+}

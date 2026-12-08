@@ -1,0 +1,14 @@
+{
+  "name": "@intended/http",
+  "version": "0.1.0",
+  "description": "Typed HTTP client and api() step for Intended service and API tests.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "exports": { ".": "./src/index.ts" },
+  "files": ["dist"],
+  "publishConfig": { "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } } },
+  "scripts": { "build": "tsc -p tsconfig.build.json" },
+  "peerDependencies": { "intended": "^0.1.0" },
+  "devDependencies": { "intended": "workspace:*" }
+}

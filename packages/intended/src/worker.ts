@@ -1,0 +1,250 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { isMainThread, parentPort } from 'node:worker_threads'
+import { relative, resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { loadConfig } from './config.ts'
+import { startCoverage, takeCoverage, type Coverage } from './coverage.ts'
+import { SnapshotMatcher, type SnapshotReport } from './snapshots.ts'
+import { registry, toMeta, type IntentDef } from './dsl.ts'
+import { runtime, teardownWorkerEnvironments } from './env.ts'
+import { FAILING, type IntentMeta, type RunEvent, type Status, type Unversioned } from './events.ts'
+import { executeIntent, rerunCommand, toErrorInfo, type Running } from './execute.ts'
+import type { Redact } from './format.ts'
+
+export interface InitMessage {
+  type: 'init'
+  index: number
+  port: number
+  root: string
+  configPath?: string
+  runId: string
+  seed: number
+  timeout: number
+  retries: number
+  repeat: number
+  maxConcurrency: number
+  /** 0 = off. Each worker also enforces it locally, so a single worker bails deterministically. */
+  bail: number
+  runHandles: Record<string, unknown>
+  /** Collect V8 line coverage and send it before `bye`. */
+  coverage?: boolean
+  updateSnapshots?: boolean
+  /** `--inspect`: ignore intent and step timeouts. */
+  debug?: boolean
+  /** In CI a missing snapshot fails instead of being written. */
+  ci?: boolean
+}
+export type ToWorker =
+  | InitMessage
+  | { type: 'discover'; files: string[] }
+  | { type: 'handles'; runHandles: Record<string, unknown> }
+  | { type: 'run'; ids: string[]; files: string[] }
+  /** Bail: finish the running intent, start no more. */
+  | { type: 'stop' }
+  | { type: 'shutdown' }
+export type FromWorker =
+  | { type: 'ready' }
+  | {
+      type: 'discovered'
+      intents: IntentMeta[]
+      /** Intent ID → absolute path of the test file whose import declared it. */
+      sources: Record<string, string>
+      errors: Array<{ file: string; message: string; stack?: string }>
+    }
+  | { type: 'event'; event: Unversioned<RunEvent> }
+  | { type: 'done' }
+  | { type: 'coverage'; coverage: Coverage }
+  | { type: 'snapshot'; report: SnapshotReport }
+  | { type: 'bye' }
+
+const send = (msg: FromWorker) => (isMainThread ? process.send!(msg) : parentPort!.postMessage(msg))
+const onMessage = (fn: (msg: ToWorker) => void) => (isMainThread ? process.on('message', fn) : parentPort!.on('message', fn))
+
+let init: InitMessage
+let redact: Redact | undefined
+const running = new Set<Running>()
+let stopped = false
+let failures = 0
+const runningIds = new Set<string>()
+/** Which intent the current async context belongs to, so output is attributed even when intents run concurrently. */
+const currentIntent = new AsyncLocalStorage<string>()
+
+let snapshots: SnapshotMatcher
+;(globalThis as Record<symbol, unknown>)[Symbol.for('intended.snapshot')] = (value: unknown, name?: string) => {
+  const def = registry.intents.get(currentIntent.getStore() ?? '')
+  if (!def) throw new Error('toMatchSnapshot must be called while an intent is running')
+  return snapshots.match({ id: def.id, absFile: resolve(init.root, def.file) }, value, name)
+}
+const imported = new Map<string, Promise<{ ids: string[]; error?: { message: string; stack?: string } }>>()
+
+const emit = (event: Unversioned<RunEvent>) => send({ type: 'event', event })
+
+// Route test output into the event stream, attributed to the running intent when unambiguous.
+for (const stream of ['stdout', 'stderr'] as const) {
+  process[stream].write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
+    const id = currentIntent.getStore() ?? (runningIds.size === 1 ? [...runningIds][0] : undefined)
+    emit({ type: 'log', stream, text: typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString(), worker: init?.index ?? -1, ...(id ? { id } : {}) })
+    const cb = rest.find((x) => typeof x === 'function') as (() => void) | undefined
+    cb?.()
+    return true
+  }) as typeof process.stdout.write
+}
+
+const onFatal = (error: unknown) => {
+  if (running.size === 0) {
+    emit({ type: 'log', stream: 'stderr', text: `uncaught error outside any intent: ${error instanceof Error ? error.stack : String(error)}\n`, worker: init?.index ?? -1 })
+    return
+  }
+  for (const r of running) r.fail(error, running.size > 1)
+}
+process.on('uncaughtException', onFatal)
+process.on('unhandledRejection', onFatal)
+
+function importFile(file: string) {
+  let pending = imported.get(file)
+  if (!pending) {
+    pending = (async () => {
+      const before = new Set(registry.intents.keys())
+      try {
+        await import(pathToFileURL(file).href)
+      } catch (err) {
+        const info = toErrorInfo(err, init.root)
+        return { ids: [], error: { message: info.message, ...(info.stack ? { stack: info.stack } : {}) } }
+      }
+      return { ids: [...registry.intents.keys()].filter((id) => !before.has(id)) }
+    })()
+    imported.set(file, pending)
+  }
+  return pending
+}
+
+const rel = (file: string) => relative(init.root, file).split(sep).join('/')
+
+async function discover(files: string[]) {
+  const intents: IntentMeta[] = []
+  const sources: Record<string, string> = {}
+  const errors: Array<{ file: string; message: string; stack?: string }> = []
+  // Sequential on purpose: declaration order inside the registry must follow file order.
+  for (const file of files) {
+    const { ids, error } = await importFile(file)
+    if (error) errors.push({ file: rel(file), ...error })
+    for (const id of ids) {
+      intents.push(toMeta(registry.intents.get(id)!))
+      sources[id] = file
+    }
+  }
+  send({ type: 'discovered', intents, sources, errors })
+}
+
+/** All attempts agree: their status. Mixed pass and fail: flaky. */
+function aggregate(outcomes: Status[]): Status {
+  const failing = outcomes.filter((s) => FAILING.has(s)).length
+  return failing === 0 || failing === outcomes.length ? outcomes.at(-1)! : 'flaky'
+}
+
+async function runIntent(def: IntentDef) {
+  const max = init.repeat > 1 ? init.repeat : init.retries + 1
+  const outcomes: Status[] = []
+  for (let attempt = 1; attempt <= max; attempt++) {
+    runningIds.add(def.id)
+    snapshots.reset(def.id, attempt)
+    const result = await currentIntent.run(def.id, () => executeIntent(
+      def,
+      {
+        root: init.root,
+        runId: init.runId,
+        seed: init.seed,
+        attempt,
+        worker: { index: init.index, port: init.port },
+        defaultTimeout: init.timeout,
+        ...(init.debug ? { debug: true } : {}),
+        emit,
+        ...(redact ? { redact } : {}),
+      },
+      running,
+    )).finally(() => runningIds.delete(def.id))
+    outcomes.push(result.status)
+    const failing = FAILING.has(result.status)
+    const final = init.repeat > 1 ? attempt === max : !failing || attempt === max
+    const status = final ? aggregate(outcomes) : result.status
+    emit({
+      type: 'intent:end',
+      id: def.id,
+      title: def.title,
+      file: def.file,
+      loc: def.loc,
+      status,
+      durationMs: result.durationMs,
+      attempt,
+      final,
+      artifacts: result.artifacts,
+      ...(result.error ? { error: result.error } : {}),
+      ...(result.context !== undefined ? { context: result.context as never } : {}),
+      ...(final && (FAILING.has(status) || status === 'flaky') ? { rerun: rerunCommand(def.id) } : {}),
+    })
+    if (final) {
+      if (FAILING.has(status) && init.bail && ++failures >= init.bail) stopped = true
+      return
+    }
+  }
+}
+
+async function runBatch(ids: string[], files: string[]) {
+  for (const file of files) await importFile(file)
+  const defs: IntentDef[] = []
+  for (const id of ids) {
+    const def = registry.intents.get(id)
+    if (def) defs.push(def)
+    else {
+      emit({ type: 'intent:start', id, title: id, file: id.split('::')[0]!, worker: init.index, attempt: 1 })
+      emit({ type: 'intent:end', id, title: id, file: id.split('::')[0]!, loc: '', status: 'crashed', durationMs: 0, attempt: 1, final: true, artifacts: [], error: { message: `intent "${id}" was not declared when its file was imported on worker ${init.index}` } })
+    }
+  }
+  // Consecutive concurrent intents run together, up to maxConcurrency; everything else runs one at a time.
+  for (let i = 0; i < defs.length && !stopped; ) {
+    // Yield to the message queue so a coordinator 'stop' is seen between intents.
+    await new Promise((r) => setImmediate(r))
+    if (stopped) break
+    if (!defs[i]!.concurrent) {
+      await runIntent(defs[i++]!)
+      continue
+    }
+    const group: IntentDef[] = []
+    while (i < defs.length && defs[i]!.concurrent && group.length < init.maxConcurrency) group.push(defs[i++]!)
+    await Promise.all(group.map(runIntent))
+  }
+  send({ type: 'done' })
+}
+
+onMessage(async (msg) => {
+  switch (msg.type) {
+    case 'init': {
+      init = msg
+      registry.root = msg.root
+      runtime.root = msg.root
+      runtime.worker = { index: msg.index, port: msg.port }
+      runtime.runHandles = msg.runHandles
+      if (msg.configPath) redact = (await loadConfig(msg.configPath)).redact
+      if (msg.coverage) await startCoverage()
+      snapshots = new SnapshotMatcher({ update: !!msg.updateSnapshots, ci: !!msg.ci, report: (report) => send({ type: 'snapshot', report }) })
+      send({ type: 'ready' })
+      break
+    }
+    case 'stop':
+      stopped = true
+      break
+    case 'handles':
+      runtime.runHandles = msg.runHandles
+      break
+    case 'discover':
+      return discover(msg.files)
+    case 'run':
+      return runBatch(msg.ids, msg.files)
+    case 'shutdown':
+      await teardownWorkerEnvironments()
+      if (init?.coverage) send({ type: 'coverage', coverage: await takeCoverage(init.root) })
+      send({ type: 'bye' })
+      if (isMainThread) process.disconnect?.()
+      else parentPort!.close()
+  }
+})

@@ -1,0 +1,206 @@
+# Intended
+
+Given/when/then tests where state flows through typed context instead of closures, scenarios run in parallel safely, and the output is built for both people and AI agents.
+
+- **Typed context.** Each step returns what it creates, and later steps receive it, fully typed, with no annotations.
+- **Safe parallelism.** No shared closures means scenarios are independent by construction. Run them across worker threads or processes.
+- **Agent-native output.** A versioned NDJSON event stream, stable IDs, compact failures with exact rerun commands, `list --json` discovery and an MCP server.
+- **Zero config.** Node 22.18+ runs `.intent.ts` files directly. No build step, no runtime dependencies.
+
+## 60-second quickstart
+
+```sh
+npm i -D intended
+```
+
+Create `test/account.intent.ts`:
+
+<!-- quickstart:start -->
+```ts
+import { intent, expect } from 'intended'
+
+class Account {
+  balance: number
+  constructor(balance: number) {
+    this.balance = balance
+  }
+  withdraw(amount: number) {
+    if (amount > this.balance) throw new Error('insufficient funds')
+    this.balance -= amount
+  }
+}
+
+intent('withdrawing cash')
+  .given('an account with $100', () => ({ account: new Account(100) }))
+  .when('the user withdraws $30', ({ account }) => account.withdraw(30))
+  .then('the balance is $70', ({ account }) => expect(account.balance).toBe(70))
+
+intent('overdrawing is refused')
+  .given('an account with $10', () => ({ account: new Account(10) }))
+  .when.catching('the user withdraws $30', ({ account }) => account.withdraw(30))
+  .then('the withdrawal fails', ({ error }) => expect(error).toBeInstanceOf(Error))
+  .and('the balance is unchanged', ({ account }) => expect(account.balance).toBe(10))
+```
+<!-- quickstart:end -->
+
+Run it:
+
+```sh
+npx intended
+```
+
+When something fails, you get exactly what you need to fix it:
+
+```
+✗ withdrawing cash  test/account.intent.ts:15:1
+  ✓ given an account with $100
+  ✓ when the user withdraws $30
+  ✗ then the balance is $70
+      expected 100 to be 70
+      at test/account.intent.ts:18:59
+  context: { account: Account { balance: 100 } }
+  rerun: intended run --id 'test/account.intent.ts::withdrawing cash'
+
+1 failed, 1 passed (2) in 212ms
+```
+
+## Writing intents
+
+```ts
+import { intent, feature, step, expect } from 'intended'
+
+feature('Checkout', () => {
+  intent('a discount code lowers the total', { tags: ['pricing'], timeout: 2_000 })
+    .given('a cart with $50 of items', () => ({ cart: new Cart([{ price: 50 }]) }))
+    .and('a 10% code', () => ({ code: 'SAVE10' }))
+    .when('the code is applied', ({ cart, code }) => cart.apply(code))
+    .then('the total is $45', ({ cart }) => expect(cart.total).toBe(45))
+    .and('the code is listed', ({ cart }) => expect(cart.codes).toContain('SAVE10'))
+})
+```
+
+| Rule | Behavior |
+| --- | --- |
+| Context | A `given`/`when` step that returns an **object literal** merges it into the context. Other return values are ignored. |
+| Order | `given*` → `when*` → `then*`, enforced by the types and at runtime. `and`/`but` continue the previous kind. |
+| `then` | Soft: every `then` runs, so one run shows every broken outcome. |
+| Failures | A failing `given`/`when` blocks the remaining steps. |
+| Errors you expect | `.when.catching(title, fn)` puts `error` in the context. |
+| Tools | Steps get `(ctx, t)`. `t.cleanup(fn)`, `t.signal`, `t.attach(name, path)`, `t.namespace`, `t.worker`, `t.random()`, `t.mock`. |
+| Single step | `intent('adds', () => expect(add(1, 2)).toBe(3))` for pure checks. |
+| Parameterized | `intent.each(rows)('withdraw $amount', (it, row) => it.given(...))` |
+| Selection | `intent.only`, `intent.skip`, `intent.todo`, `intent.concurrent`, `{ tags }` |
+| Reuse | `const anAccount = (n: number) => step(\`an account with $${n}\`, () => ({ account: new Account(n) }))` |
+
+> **Typing tip.** To add a value to the context, return an object literal: `async () => ({ user: await createUser() })`. A function whose declared return type is an `interface` is merged at runtime but not in the types, because TypeScript cannot tell interfaces from class instances.
+
+### Mocks and fake timers
+
+`t.mock` is Node's built-in mock tracker (`node:test`), private to the intent and restored when it ends, after its cleanups. No library needed.
+
+```ts
+intent('a retry waits a second')
+  .given('fake timers and a flaky fetch', (_, t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const fetch = t.mock.fn(async () => ({ ok: false }))
+    return { fetch, tick: (ms: number) => t.mock.timers.tick(ms) }
+  })
+  .when('the client retries', ({ fetch, tick }) => {
+    void retry(fetch)
+    tick(1_000)
+  })
+  .then('it fetched twice', ({ fetch }) => expect(fetch.mock.callCount()).toBe(2))
+```
+
+Use `t.mock.fn()` for spies and stubs, `t.mock.method(obj, 'name', impl)` to replace a method, and `t.mock.timers` for `setTimeout`, `setInterval` and `Date`. Module mocking (`t.mock.module`) needs Node's `--experimental-test-module-mocks` flag. Sinon and other libraries work too.
+
+### Snapshots
+
+```ts
+intent('the receipt')
+  .given('an order', () => ({ order: placeOrder() }))
+  .then('it matches', ({ order }) => expect(renderReceipt(order)).toMatchSnapshot())
+```
+
+- The first run writes `__snapshots__/<file>.snap.md` next to the test. Later runs compare and fail with a diff. `intended -u` accepts the new values.
+- Snapshot files are Markdown, so they read and diff well in review. Strings are stored verbatim (text, HTML, CLI output); other values through a deterministic `util.inspect` with sorted keys.
+- In CI (`CI` set) a missing snapshot fails instead of being written.
+- Snapshots of deleted intents, or ones an intent stopped checking, are reported as obsolete and removed with `-u`. A filtered run never removes snapshots of intents it did not run.
+- Parallel workers never write files: the coordinator applies every change at the end, so the result is the same with any isolation or pool.
+- `toMatchSnapshot('name')` names a snapshot instead of numbering it. Inline snapshots (`toMatchInlineSnapshot`) are not supported.
+
+## CLI
+
+```
+intended [paths...]          run (default)
+intended list --json         discover without running
+intended rerun --failed      rerun the last run's failures
+intended spec                living documentation from titles
+intended mcp                 MCP server for agents (needs @intended/mcp)
+intended init [--agents] [--e2e]
+```
+
+Useful flags: `--grep`, `--tag`, `--id`, `--shard 2/4`, `--isolation file|intent|serial`, `--pool threads|processes`, `--retries`, `--repeat`, `--seed`, `--bail`, `--changed`, `--watch`, `--reporter tree|compact|ndjson|junit[=file]|html[=dir]`, `--inspect`. Run `intended --help` for all of them.
+
+### HTML report
+
+`intended --reporter compact --reporter html` also writes `.intended/report/index.html`: a single self-contained page with status filters, search, failures opened by default, diffs, context, output, screenshots copied next to it and a copy button for each rerun command. It works from `file://`, so CI can upload the folder as an artifact. Light and dark follow the system setting.
+
+### Debugging
+
+`intended --inspect` (or `--inspect-brk`) runs one process worker with Node's inspector on, one intent at a time, with intent and step timeouts switched off so a breakpoint never times out. Attach from Chrome (`chrome://inspect`) or VS Code.
+
+### Coverage
+
+`intended --coverage` prints line, branch and function coverage of your source files and writes `.intended/coverage/lcov.info` for Codecov, Coveralls or your editor. `--coverage-min 80` fails the run when line coverage is below 80%.
+
+- Every JS/TS file under the root is reported, including files no intent loads (at 0%). Test files, config, `*.d.ts`, `node_modules`, `dist`, `build` and `coverage` are left out. Narrow it with `coverage: { include: ['src/**'], exclude: ['src/generated/**'] }` in `intended.config.ts`.
+- It uses V8's built-in coverage in every worker (threads or processes) and maps straight to your `.ts` lines, because Node's type stripping keeps every offset. Type-only lines are not counted.
+- Branches are V8 blocks plus each function, as c8 counts them. A worker killed for hanging loses its coverage.
+
+## For AI agents
+
+- `intended list --json` shows what is covered without running anything.
+- The `compact` reporter (default when not on a TTY) prints one line on green and, on failure, only the failing step, diff, context, captured output and a rerun command.
+- `--reporter ndjson` streams events that validate against [`schema/events.v1.json`](packages/intended/schema/events.v1.json).
+- [`@intended/mcp`](packages/mcp) exposes `list_intents`, `run_intents`, `get_failure`, `rerun_failed`, `get_spec` and `get_coverage`. `get_coverage` returns the least covered files with their uncovered functions and the source of the lines that never ran, so an agent can write the missing intents and check the gap closed.
+- `intended init --agents` writes an `AGENTS.md` section and a skill file that teach agents the idioms.
+
+## End-to-end testing
+
+[`@intended/playwright`](packages/playwright) gives each intent a fresh browser context, keeps traces, screenshots and an accessibility snapshot on failure, and caches logins per worker. [`@intended/http`](packages/http) covers API tests. See [`examples/shop`](examples/shop) for a full parallel E2E suite.
+
+## Benchmarks
+
+`pnpm bench` times the same suite under each runner (median of 5 runs after a warm-up, Apple M1, 8 cores, Node 22.22, Vitest 5.1, Mocha 12). Lower is better.
+
+| Runner | 24 files × 20 tests, ~15 ms I/O + CPU each | 24 files × 100 tiny CPU-only tests |
+| --- | ---: | ---: |
+| Intended, threads, file isolation (default) | 1638 ms | **1069 ms** |
+| Intended, threads, intent isolation | **1552 ms** | 1165 ms |
+| Intended, processes | 1802 ms | 1557 ms |
+| node:test | 1720 ms | 3590 ms |
+| Vitest, threads | 2238 ms | 1691 ms |
+| Vitest, forks (default) | 2308 ms | 1797 ms |
+| Mocha, serial (default) | 8247 ms | 4099 ms |
+| Mocha `--parallel` | 1746 ms | 1146 ms |
+
+Read it with care. It is one synthetic suite of plain JavaScript on one machine. It measures cold CLI runs, not watch-mode reruns, where Vitest's module graph shines. Vitest also pays for its Vite transform pipeline, which buys features this suite does not use.
+
+## Packages
+
+| Package | Purpose |
+| --- | --- |
+| [`intended`](packages/intended) | Core, CLI, reporters, `expect` |
+| [`@intended/mcp`](packages/mcp) | MCP server |
+| [`@intended/playwright`](packages/playwright) | Browser E2E |
+| [`@intended/http`](packages/http) | Typed HTTP client and `api()` step |
+| [`@intended/codemod`](packages/codemod) | Convert `describe`/`it` suites |
+
+## Docs
+
+- [Product requirements](prd.md) and [roadmap](docs/ROADMAP.md)
+- [Architecture](docs/ARCHITECTURE.md) and [decision log](docs/adr)
+- [Contributing](CONTRIBUTING.md)
+
+MIT licensed.

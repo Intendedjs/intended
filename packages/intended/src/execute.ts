@@ -1,0 +1,244 @@
+import type { MockTracker } from 'node:test'
+import type { Artifact, ErrorInfo, RunEvent, Status, Unversioned } from './events.ts'
+import { fnv1a, type IntentDef, type StepDef, type Tools } from './dsl.ts'
+import { diffLines } from './diff.ts'
+import { pretty, short, snapshot, type Redact } from './format.ts'
+import { seededRandom } from './random.ts'
+import { cleanStack, userLocation } from './stack.ts'
+
+export interface ExecOptions {
+  root: string
+  runId: string
+  seed: number
+  attempt: number
+  worker: { index: number; port: number }
+  defaultTimeout: number
+  /** Debugging (`--inspect`): intent and step timeouts are ignored; `defaultTimeout` is effectively infinite. */
+  debug?: boolean
+  redact?: Redact
+  emit(event: Unversioned<RunEvent>): void
+}
+
+/** Lets the worker route uncaught errors into the intents that are running. */
+export interface Running {
+  fail(error: unknown, ambiguous: boolean): void
+}
+
+class TimeoutError extends Error {
+  override name = 'TimeoutError'
+}
+
+class FatalError extends Error {
+  readonly original: unknown
+  readonly ambiguous: boolean
+  constructor(original: unknown, ambiguous: boolean) {
+    super('uncaught error')
+    this.original = original
+    this.ambiguous = ambiguous
+  }
+}
+
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+export function rerunCommand(id: string): string {
+  return `intended run --id '${id.replaceAll("'", `'\\''`)}'`
+}
+
+export async function executeIntent(def: IntentDef, opts: ExecOptions, running: Set<Running>): Promise<{ status: Status; durationMs: number; error?: ErrorInfo; artifacts: Artifact[]; context?: unknown }> {
+  const started = performance.now()
+  const { emit, attempt } = opts
+  emit({ type: 'intent:start', id: def.id, title: def.title, file: def.file, worker: opts.worker.index, attempt })
+
+  if (def.mode === 'skip' || def.mode === 'todo') {
+    return { status: def.mode === 'skip' ? 'skipped' : 'todo', durationMs: 0, artifacts: [] }
+  }
+
+  const timeoutMs = opts.debug ? opts.defaultTimeout : (def.timeout ?? opts.defaultTimeout)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(new TimeoutError(`intent timed out after ${timeoutMs}ms`)), timeoutMs)
+  const handle: Running = { fail: (error, ambiguous) => controller.abort(new FatalError(error, ambiguous)) }
+  running.add(handle)
+
+  const cleanups: Array<(outcome: { status: Status }) => unknown> = []
+  const artifacts: Artifact[] = []
+  const tools: Tools = {
+    id: def.id,
+    title: def.title,
+    attempt,
+    signal: controller.signal,
+    worker: opts.worker,
+    namespace: `ns${fnv1a(`${opts.runId}|${def.id}|${attempt}`)}`,
+    random: seededRandom(Number.parseInt(fnv1a(`${opts.seed}|${def.id}|${attempt}`), 36)),
+    cleanup: (fn) => void cleanups.push(fn),
+    attach: (name, path, contentType) => void artifacts.push({ name, path, ...(contentType ? { contentType } : {}) }),
+    get mock() {
+      // Loaded on first use only: most intents never mock.
+      if (!tracker) {
+        const { mock } = process.getBuiltinModule('node:test')
+        tracker = new (mock.constructor as new () => MockTracker)()
+      }
+      return tracker
+    },
+  }
+  let tracker: MockTracker | undefined
+
+  let ctx: Record<string, unknown> = Object.freeze({})
+  let status: Status = 'passed'
+  let error: ErrorInfo | undefined
+  let blocked = false
+
+  for (const [index, s] of def.steps.entries()) {
+    const t0 = performance.now()
+    const mark = cleanups.length
+    let stepStatus: Status = 'passed'
+    let stepError: ErrorInfo | undefined
+    if (blocked || controller.signal.aborted) {
+      stepStatus = 'blocked'
+    } else {
+      try {
+        const value = await runStep(opts.debug ? { ...s, timeout: undefined } : s, ctx, tools, controller)
+        if (s.catching) {
+          stepStatus = 'failed'
+          stepError = { message: `expected "${s.title}" to throw, but it returned ${short(value)}` }
+        } else if (s.kind !== 'then' && isPlainObject(value)) {
+          ctx = merge(ctx, value, cleanups, mark)
+        }
+      } catch (err) {
+        if (s.catching && !controller.signal.aborted) {
+          ctx = merge(ctx, { error: err }, cleanups, mark)
+        } else {
+          const reason = controller.signal.aborted ? controller.signal.reason : err
+          stepStatus = reason instanceof TimeoutError ? 'timeout' : 'failed'
+          stepError = toErrorInfo(reason, opts.root)
+        }
+      }
+    }
+    if (stepStatus === 'timeout' || stepStatus === 'failed') {
+      if (status !== 'timeout') status = stepStatus
+      error ??= stepError
+      // given/when failures and timeouts block the rest; then failures are soft.
+      if (s.kind !== 'then' || stepStatus === 'timeout') blocked = true
+    }
+    emit({
+      type: 'step:end',
+      id: def.id,
+      index,
+      kind: s.kind,
+      keyword: s.keyword,
+      title: s.title,
+      status: stepStatus,
+      durationMs: Math.round(performance.now() - t0),
+      attempt,
+      ...(stepError ? { error: stepError } : {}),
+    })
+  }
+
+  clearTimeout(timer)
+  running.delete(handle)
+
+  for (const fn of cleanups.reverse()) {
+    try {
+      await withTimeout(Promise.resolve().then(() => fn({ status })), timeoutMs, 'cleanup')
+    } catch (err) {
+      if (status === 'passed') status = 'failed'
+      error ??= { ...toErrorInfo(err, opts.root), message: `cleanup failed: ${err instanceof Error ? err.message : String(err)}` }
+    }
+  }
+  // After the cleanups, which may still rely on what was mocked.
+  tracker?.reset()
+
+  return {
+    status,
+    durationMs: Math.round(performance.now() - started),
+    artifacts,
+    ...(error ? { error } : {}),
+    ...(status !== 'passed' ? { context: snapshot(ctx, opts.redact) } : {}),
+  }
+}
+
+/**
+ * Merges a step's plain-object return into a new frozen context. Disposable values are disposed
+ * at the end, *after* the cleanups the same step registered (inserted at `mark`), because those
+ * cleanups may still need the resource (for example saving a trace before a browser context closes).
+ */
+function merge(ctx: Record<string, unknown>, value: Record<string, unknown>, cleanups: Array<(outcome: { status: Status }) => unknown>, mark: number) {
+  const disposals: Array<() => unknown> = []
+  for (const v of Object.values(value)) {
+    if (v && typeof v === 'object') {
+      const dispose = (v as AsyncDisposable)[Symbol.asyncDispose] ?? (v as Disposable)[Symbol.dispose]
+      if (typeof dispose === 'function') disposals.push(() => dispose.call(v))
+    }
+  }
+  cleanups.splice(mark, 0, ...disposals)
+  return Object.freeze({ ...ctx, ...value })
+}
+
+async function runStep(s: StepDef, ctx: Record<string, unknown>, t: Tools, controller: AbortController): Promise<unknown> {
+  const work = Promise.resolve().then(() => s.run(ctx, t))
+  work.catch(() => {}) // a late rejection after abort must not surface as unhandled
+  const aborted = new Promise<never>((_, reject) => {
+    if (controller.signal.aborted) reject(controller.signal.reason)
+    controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true })
+  })
+  aborted.catch(() => {})
+  let stepTimer: NodeJS.Timeout | undefined
+  if (s.timeout) stepTimer = setTimeout(() => controller.abort(new TimeoutError(`step "${s.title}" timed out after ${s.timeout}ms`)), s.timeout)
+  try {
+    return await Promise.race([work, aborted])
+  } finally {
+    clearTimeout(stepTimer)
+  }
+}
+
+async function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    return await Promise.race([p, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new TimeoutError(`${what} timed out after ${ms}ms`)), ms)))])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '')
+
+export function toErrorInfo(err: unknown, root: string): ErrorInfo {
+  let ambiguous = false
+  if (err instanceof FatalError) {
+    ambiguous = err.ambiguous
+    err = err.original
+  }
+  if (!(err instanceof Error)) return { message: `non-error thrown: ${short(err)}`, ...(ambiguous ? { ambiguous } : {}) }
+  const e = err as Error & { expected?: unknown; actual?: unknown; diff?: string; code?: string; operator?: string; showDiff?: boolean; matcherResult?: { expected?: unknown; actual?: unknown } }
+  // Playwright-style messages carry ANSI codes and a long "Call log"; keep the diagnosis, drop the noise.
+  const info: ErrorInfo = { message: stripAnsi(e.message).split('\n\nCall log:')[0]!.trimEnd() }
+  if (e.name && e.name !== 'Error' && e.name !== 'AssertionError') info.name = e.name
+  if (e.code === 'ERR_ASSERTION') {
+    // node:assert: keep only the first line of its message; we render our own diff.
+    info.message = e.message.split('\n')[0]!.replace(/:$/, '') || 'assertion failed'
+    if ('expected' in e) info.expected = short(e.expected)
+    if ('actual' in e) info.actual = short(e.actual)
+    if (/deep|strict|equal/i.test(e.operator ?? '') && typeof e.expected === 'object') info.diff = diffLines(pretty(e.expected), pretty(e.actual))
+  } else if ('showDiff' in e) {
+    // Chai: values are raw; its message already reads well.
+    if (e.expected !== undefined) info.expected = short(e.expected)
+    if (e.actual !== undefined) info.actual = short(e.actual)
+    if (e.showDiff && typeof e.expected === 'object' && e.expected !== null) info.diff = diffLines(pretty(e.expected), pretty(e.actual))
+  } else if (e.matcherResult) {
+    if (e.matcherResult.expected !== undefined) info.expected = short(e.matcherResult.expected)
+    if (e.matcherResult.actual !== undefined) info.actual = short(e.matcherResult.actual)
+  } else {
+    if (typeof e.expected === 'string') info.expected = e.expected
+    if (typeof e.actual === 'string') info.actual = e.actual
+    if (typeof e.diff === 'string') info.diff = e.diff
+  }
+  const loc = userLocation(e.stack, root)
+  if (loc) info.loc = loc
+  const stack = cleanStack(e.stack, root)
+  if (stack) info.stack = stack
+  if (ambiguous) info.ambiguous = true
+  return info
+}

@@ -1,0 +1,41 @@
+{
+  "name": "@intended/codemod",
+  "version": "0.1.0",
+  "description": "Best-effort codemod from Mocha/Jest/Vitest describe/it suites to Intended.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "intended-codemod": "./src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "bin": {
+      "intended-codemod": "./dist/cli.js"
+    },
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "typescript": "~5.9.0"
+  },
+  "devDependencies": {
+    "chai": "^6.3.0",
+    "intended": "workspace:*",
+    "mocha": "^12.0.3"
+  }
+}

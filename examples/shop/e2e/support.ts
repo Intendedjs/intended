@@ -1,0 +1,57 @@
+import type { Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { defineEnvironment, step, type Tools } from 'intended'
+import { http } from '@intended/http'
+import { session, type BrowserContext, type Page } from '@intended/playwright'
+import { createShop, type Plan } from '../src/server.ts'
+
+const servers = new Map<string, Server>()
+
+/** The shop, started once per run by the coordinator. Workers receive `{ url }`. */
+export const shop = defineEnvironment('shop', {
+  scope: 'run',
+  async setup() {
+    const server = createShop()
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    servers.set(url, server)
+    return { url }
+  },
+  teardown: ({ url }) => new Promise<void>((resolve) => servers.get(url)!.close(() => resolve())),
+})
+
+export type User = { email: string; password: string; plan: Plan }
+type ShopCtx = { shop: { url: string } }
+
+/** Seeds a user through the API. The email is namespaced per intent, so parallel intents never share data. */
+export const aUser = ({ plan = 'free' }: { plan?: Plan } = {}) =>
+  step(`a ${plan} user`, async ({ shop }: ShopCtx, t: Tools) => {
+    const user: User = { email: `${t.namespace}@example.test`, password: 'correct horse battery', plan }
+    const res = await http(shop.url).post('/api/users', user)
+    if (res.status !== 201) throw new Error(`seeding ${user.email} failed: ${res.status} ${res.text}`)
+    return { user }
+  })
+
+/** Logs in through the real form once per user per worker; later intents reuse the cookies. */
+export const loggedIn = () =>
+  session<ShopCtx & { user: User; page: Page; context: BrowserContext }>(
+    ({ user }) => user.email,
+    async ({ page, shop, user }) => {
+      await page.goto(`${shop.url}/login`)
+      await page.getByLabel('Email').fill(user.email)
+      await page.getByLabel('Password').fill(user.password)
+      await page.getByRole('button', { name: 'Log in' }).click()
+      await page.waitForURL('**/products')
+    },
+    'the user is logged in',
+  )
+
+/** Adds products by name through the UI. */
+export const addToCart = (...names: string[]) =>
+  step(`the user adds ${names.join(' and ')} to the cart`, async ({ page, shop }: ShopCtx & { page: Page }) => {
+    for (const name of names) {
+      await page.goto(`${shop.url}/products`)
+      await page.getByRole('button', { name: `Add ${name} to cart` }).click()
+      await page.waitForURL('**/cart')
+    }
+  })

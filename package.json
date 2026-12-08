@@ -1,0 +1,25 @@
+{
+  "name": "intended-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.12.1",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "intended packages --exclude-tag e2e",
+    "e2e": "pnpm --filter shop --filter site --filter @intended/playwright e2e",
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "pnpm -r --filter './packages/*' build",
+    "bench": "node bench/bench.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "ajv": "^8.20.0",
+    "expect-type": "^1.4.0",
+    "intended": "workspace:*",
+    "mocha": "^12.0.3",
+    "typescript": "~5.9.0",
+    "vitest": "^5.1.2"
+  }
+}

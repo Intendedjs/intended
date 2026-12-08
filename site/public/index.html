@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intended: given/when/then tests with typed context</title>
+<meta name="description" content="A TypeScript test framework where state flows through typed context, scenarios run in parallel safely, and output is built for people and AI agents.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f766e'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --ink: #1c1917; --muted: #57534e; --faint: #a8a29e; --line: #e7e5e4; --bg: #fafaf9; --card: #ffffff;
+    --accent: #0f766e; --accent-ink: #115e59; --code-bg: #1c1917; --code-ink: #f5f5f4;
+    --pass: #4ade80; --fail: #f87171; --dim: #a8a29e; --kw: #5eead4; --str: #fcd34d;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+  body { margin: 0; font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  a { color: var(--accent-ink); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+
+  header.top { position: sticky; top: 0; z-index: 10; background: rgb(250 250 249 / 0.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  header.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--ink); text-decoration: none; }
+  .brand svg { flex: none; }
+  nav.main { display: flex; gap: 20px; font-size: 15px; }
+  nav.main a { color: var(--muted); text-decoration: none; }
+  nav.main a:hover { color: var(--ink); }
+
+  .hero { padding-top: 72px; padding-bottom: 48px; }
+  .hero h1 { font-size: clamp(34px, 6vw, 56px); line-height: 1.08; letter-spacing: -0.02em; margin: 0 0 20px; max-width: 16ch; }
+  .hero p.lede { font-size: 20px; color: var(--muted); max-width: 58ch; margin: 0 0 28px; }
+  .install { display: inline-flex; align-items: center; gap: 12px; padding: 10px 10px 10px 18px; border-radius: 10px; background: var(--code-bg); color: var(--code-ink); font: 15px var(--mono); }
+  .install button { font: 600 14px system-ui, sans-serif; padding: 6px 12px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer; }
+  .install button:focus-visible, nav.main a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  section { padding: 48px 0; border-top: 1px solid var(--line); }
+  section h2 { font-size: 28px; letter-spacing: -0.01em; margin: 0 0 8px; }
+  section p.sub { color: var(--muted); margin: 0 0 28px; max-width: 64ch; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  .card h3 { font-size: 17px; margin: 0 0 6px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  pre { margin: 0; padding: 20px; border-radius: 12px; background: var(--code-bg); color: var(--code-ink); font: 14px/1.6 var(--mono); overflow-x: auto; }
+  pre .k { color: var(--kw); } pre .s { color: var(--str); } pre .c { color: var(--dim); }
+  pre .p { color: var(--pass); } pre .f { color: var(--fail); }
+  figure { margin: 0; }
+  figcaption { font-size: 13px; color: var(--muted); margin: 0 0 8px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
+
+  ul.ticks { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  ul.ticks li { padding-left: 28px; position: relative; }
+  ul.ticks li::before { content: ""; position: absolute; left: 0; top: 0.45em; width: 16px; height: 16px; border-radius: 4px; background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  code { font: 0.9em var(--mono); background: #f5f5f4; padding: 1px 5px; border-radius: 4px; }
+  pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+
+  footer { padding: 32px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+  @media (max-width: 760px) {
+    nav.main { display: none; }
+    .grid, .split { grid-template-columns: minmax(0, 1fr); }
+    .hero { padding-top: 48px; padding-bottom: 32px; }
+    .install { font-size: 14px; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Intended home">
+      <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#0f766e"/><path d="M9 16.5l4.5 4.5L23 11.5" stroke="white" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Intended
+    </a>
+    <nav class="main" aria-label="Sections">
+      <a href="#quickstart">Quickstart</a>
+      <a href="#why">Why</a>
+      <a href="#agents">Agents</a>
+      <a href="#e2e">E2E</a>
+      <a href="https://github.com/intendedjs/intended">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero wrap">
+    <h1>Tests that say what you intended.</h1>
+    <p class="lede">Given/when/then scenarios where state flows through typed context instead of closures. They run in parallel safely, and their output works for people and for AI agents.</p>
+    <div class="install">
+      <span id="install-cmd">npm i -D intended</span>
+      <button type="button" id="copy" aria-describedby="install-cmd">Copy</button>
+    </div>
+  </div>
+
+  <section id="quickstart" aria-labelledby="quickstart-title">
+    <div class="wrap">
+      <h2 id="quickstart-title">Quickstart</h2>
+      <p class="sub">Write a <code>.intent.ts</code> file and run <code>npx intended</code>. No config and no build step on Node 22.18 or newer.</p>
+      <div class="split">
+        <figure>
+          <figcaption>test/account.intent.ts</figcaption>
+<pre><code><span class="k">import</span> { intent, expect } <span class="k">from</span> <span class="s">'intended'</span>
+
+intent(<span class="s">'withdrawing cash'</span>)
+  .given(<span class="s">'an account with $100'</span>, () =&gt;
+    ({ account: <span class="k">new</span> Account(100) }))
+  .when(<span class="s">'the user withdraws $30'</span>, ({ account }) =&gt;
+    account.withdraw(30))
+  .then(<span class="s">'the balance is $70'</span>, ({ account }) =&gt;
+    expect(account.balance).toBe(70))</code></pre>
+        </figure>
+        <figure>
+          <figcaption>npx intended</figcaption>
+<pre><code><span class="f">✗ withdrawing cash</span>  <span class="c">test/account.intent.ts:3:1</span>
+  <span class="p">✓</span> given an account with $100
+  <span class="p">✓</span> when the user withdraws $30
+  <span class="f">✗</span> then the balance is $70
+      expected 100 to be 70
+      <span class="c">at test/account.intent.ts:6:28</span>
+  context: { account: Account { balance: 100 } }
+  rerun: intended run --id '…::withdrawing cash'
+
+<span class="f">1 failed</span>, <span class="p">0 passed</span> (1) in 212ms</code></pre>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="why" aria-labelledby="why-title">
+    <div class="wrap">
+      <h2 id="why-title">Why Intended</h2>
+      <p class="sub">Three narrow advantages over the frameworks you already know.</p>
+      <div class="grid">
+        <article class="card">
+          <h3>Typed context</h3>
+          <p>Each step returns what it creates, and later steps receive it typed. There are no <code>let</code> variables and no <code>beforeEach</code>.</p>
+        </article>
+        <article class="card">
+          <h3>Safe parallelism</h3>
+          <p>Scenarios share nothing, so they run across threads or processes. Busy loops, crashes and uncaught errors are contained per scenario.</p>
+        </article>
+        <article class="card">
+          <h3>Agent-native output</h3>
+          <p>A versioned event stream, stable IDs, compact failures with exact rerun commands, and an MCP server.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="agents" aria-labelledby="agents-title">
+    <div class="wrap">
+      <h2 id="agents-title">Built for agents</h2>
+      <p class="sub">Agents write and run tests in a loop. Intended gives them structure instead of terminal scraping.</p>
+      <ul class="ticks">
+        <li><code>intended list --json</code> shows what is covered without running anything.</li>
+        <li>The compact reporter prints one line on green, and only the failing step, diff and context on red.</li>
+        <li><code>@intended/mcp</code> offers <code>list_intents</code>, <code>run_intents</code>, <code>get_failure</code> and <code>rerun_failed</code>.</li>
+        <li><code>intended init --agents</code> teaches your agent the idioms through <code>AGENTS.md</code> and a skill file.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="e2e" aria-labelledby="e2e-title">
+    <div class="wrap">
+      <h2 id="e2e-title">End-to-end, without collisions</h2>
+      <p class="sub"><code>@intended/playwright</code> gives every scenario a fresh browser context and a unique data namespace. On failure it keeps a trace, a screenshot and an accessibility snapshot.</p>
+<pre><code>intent(<span class="s">'a pro user gets 10% off'</span>)
+  .given(shop).and(browser()).and(aUser({ plan: <span class="s">'pro'</span> })).and(loggedIn())
+  .when(addToCart(<span class="s">'Logo tee'</span>, <span class="s">'Canvas cap'</span>))
+  .then(<span class="s">'the total is $43.20'</span>, ({ page }) =&gt;
+    expect(page.getByTestId(<span class="s">'total'</span>)).toHaveText(<span class="s">'$43.20'</span>))</code></pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Intended is MIT licensed.</span>
+    <span><a href="https://github.com/intendedjs/intended/blob/main/prd.md">Product requirements</a> · <a href="https://github.com/intendedjs/intended/blob/main/docs/ROADMAP.md">Roadmap</a></span>
+  </div>
+</footer>
+
+<script>
+  const button = document.getElementById('copy')
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(document.getElementById('install-cmd').textContent)
+      button.textContent = 'Copied'
+    } catch {
+      button.textContent = 'Press ⌘C'
+    }
+    setTimeout(() => (button.textContent = 'Copy'), 1500)
+  })
+</script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+import type { Json } from './format.ts'
+
+export const SCHEMA_VERSION = 1
+
+export type Status = 'passed' | 'failed' | 'skipped' | 'todo' | 'blocked' | 'timeout' | 'crashed' | 'flaky'
+export type StepKind = 'given' | 'when' | 'then'
+export type Keyword = StepKind | 'and' | 'but'
+export type Isolation = 'file' | 'intent' | 'serial'
+
+export interface ErrorInfo {
+  message: string
+  name?: string
+  expected?: string
+  actual?: string
+  diff?: string
+  loc?: string
+  stack?: string
+  ambiguous?: boolean
+}
+
+export interface Artifact {
+  name: string
+  path: string
+  contentType?: string
+}
+
+export interface StepMeta {
+  kind: StepKind
+  keyword: Keyword
+  title: string
+}
+
+/** Serializable description of one intent, produced by discovery. */
+export interface IntentMeta {
+  id: string
+  title: string
+  file: string
+  loc: string
+  features: string[]
+  tags: string[]
+  mode: 'run' | 'only' | 'skip' | 'todo'
+  concurrent: boolean
+  timeout?: number
+  steps: StepMeta[]
+}
+
+export type RunEvent =
+  | { v: 1; type: 'run:start'; runId: string; total: number; workers: number; seed: number | null; isolation: Isolation; time: string }
+  | { v: 1; type: 'intent:start'; id: string; title: string; file: string; worker: number; attempt: number }
+  | {
+      v: 1
+      type: 'step:end'
+      id: string
+      index: number
+      kind: StepKind
+      keyword: Keyword
+      title: string
+      status: Status
+      durationMs: number
+      attempt: number
+      error?: ErrorInfo
+    }
+  | {
+      v: 1
+      type: 'intent:end'
+      id: string
+      title: string
+      file: string
+      loc: string
+      status: Status
+      durationMs: number
+      attempt: number
+      final: boolean
+      error?: ErrorInfo
+      context?: Json
+      artifacts: Artifact[]
+      rerun?: string
+    }
+  | { v: 1; type: 'log'; stream: 'stdout' | 'stderr'; text: string; worker: number; id?: string }
+  | { v: 1; type: 'run:error'; message: string; file?: string; stack?: string }
+  | {
+      v: 1
+      type: 'run:end'
+      status: 'passed' | 'failed'
+      total: number
+      passed: number
+      failed: number
+      skipped: number
+      todo: number
+      flaky: number
+      durationMs: number
+      /** Present when any snapshot was written, updated, found obsolete or removed. */
+      snapshots?: { written: number; updated: number; obsolete: number; removed: number }
+    }
+
+export type EventOf<T extends RunEvent['type']> = Extract<RunEvent, { type: T }>
+
+/** Event shape before the coordinator stamps the schema version. */
+export type Unversioned<E> = E extends RunEvent ? Omit<E, 'v'> : never
+
+export const FAILING: ReadonlySet<Status> = new Set(['failed', 'timeout', 'crashed'])

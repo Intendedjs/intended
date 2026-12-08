@@ -1,0 +1,309 @@
+import { isDeepStrictEqual } from 'node:util'
+import { diffLines } from './diff.ts'
+import { pretty, short } from './format.ts'
+
+export class AssertionError extends Error {
+  override name = 'AssertionError'
+  readonly expected?: string
+  readonly actual?: string
+  readonly diff?: string
+  constructor(message: string, details: { expected?: unknown; actual?: unknown; showDiff?: boolean } = {}) {
+    super(message)
+    if ('expected' in details) this.expected = short(details.expected)
+    if ('actual' in details) this.actual = short(details.actual)
+    if (details.showDiff)
+      this.diff =
+        typeof details.expected === 'string' && typeof details.actual === 'string'
+          ? diffLines(details.expected, details.actual)
+          : diffLines(pretty(details.expected), pretty(details.actual))
+  }
+}
+
+export interface Matchers<R = void> {
+  toBe(expected: unknown): R
+  toEqual(expected: unknown): R
+  toStrictEqual(expected: unknown): R
+  toMatchObject(expected: object): R
+  toContain(item: unknown): R
+  toHaveLength(length: number): R
+  toHaveProperty(path: string | string[], value?: unknown): R
+  toMatch(pattern: RegExp | string): R
+  toBeInstanceOf(ctor: abstract new (...args: never[]) => unknown): R
+  toBeTruthy(): R
+  toBeFalsy(): R
+  toBeNull(): R
+  toBeUndefined(): R
+  toBeDefined(): R
+  toBeNaN(): R
+  toBeCloseTo(expected: number, digits?: number): R
+  toBeGreaterThan(n: number | bigint): R
+  toBeGreaterThanOrEqual(n: number | bigint): R
+  toBeLessThan(n: number | bigint): R
+  toBeLessThanOrEqual(n: number | bigint): R
+  /**
+   * Compares with the stored snapshot in `__snapshots__/<file>.snap.md`. The first run writes it;
+   * `intended -u` updates it; CI fails when it is missing. Strings are stored verbatim.
+   */
+  toMatchSnapshot(name?: string): R
+  /** Passes if the function throws. `expected` matches message text, a RegExp, an error class or a subset object. */
+  toThrow(expected?: string | RegExp | (abstract new (...args: never[]) => unknown) | object): R
+}
+
+export interface Expectation extends Matchers {
+  not: Matchers
+  resolves: Matchers<Promise<void>> & { not: Matchers<Promise<void>> }
+  rejects: Matchers<Promise<void>> & { not: Matchers<Promise<void>> }
+}
+
+type Check = { pass: boolean; message: (not: boolean) => string; expected?: unknown; actual?: unknown; diff?: boolean }
+type MatcherImpl = (actual: unknown, ...args: never[]) => Check
+
+const neg = (not: boolean) => (not ? 'not ' : '')
+const multiline = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && (a.includes('\n') || b.includes('\n'))
+
+/** Installed by the worker; absent when `expect` runs outside Intended. */
+const SNAPSHOT_HOOK = Symbol.for('intended.snapshot')
+type SnapshotHook = (value: unknown, name?: string) => { pass: boolean; message: string; expected?: string; actual?: string }
+
+const matchers: Record<keyof Matchers, MatcherImpl> = {
+  toMatchSnapshot: (actual, name?: string) => {
+    const hook = (globalThis as { [SNAPSHOT_HOOK]?: SnapshotHook })[SNAPSHOT_HOOK]
+    if (!hook) throw new Error('toMatchSnapshot only works inside an intent run by Intended')
+    const r = hook(actual, name)
+    return {
+      pass: r.pass,
+      message: (not) => (not ? 'toMatchSnapshot cannot be negated' : r.message),
+      ...(r.expected !== undefined ? { expected: r.expected, actual: r.actual, diff: true } : {}),
+    }
+  },
+  toBe: (actual, expected: unknown) => ({
+    pass: Object.is(actual, expected),
+    message: (not) =>
+      !not && equals(actual, expected)
+        ? `expected ${short(actual)} to be ${short(expected)} (same value); they are deeply equal but not the same reference, use toEqual`
+        : `expected ${short(actual)} ${neg(not)}to be ${short(expected)}`,
+    expected,
+    actual,
+    diff: (typeof actual === 'object' && typeof expected === 'object') || multiline(actual, expected),
+  }),
+  toEqual: (actual, expected: unknown) => ({
+    pass: equals(actual, expected),
+    message: (not) => `expected value ${neg(not)}to equal ${short(expected)}`,
+    expected,
+    actual,
+    diff: true,
+  }),
+  toStrictEqual: (actual, expected: unknown) => ({
+    pass: isDeepStrictEqual(actual, expected),
+    message: (not) => `expected value ${neg(not)}to strictly equal ${short(expected)}`,
+    expected,
+    actual,
+    diff: true,
+  }),
+  toMatchObject: (actual, expected: object) => ({
+    pass: typeof actual === 'object' && actual !== null && matchesSubset(actual, expected),
+    message: (not) => `expected object ${neg(not)}to match ${short(expected)}`,
+    expected,
+    actual: typeof actual === 'object' && actual !== null ? pick(actual, expected) : actual,
+    diff: true,
+  }),
+  toContain: (actual, item: unknown) => ({
+    pass:
+      typeof actual === 'string'
+        ? actual.includes(String(item))
+        : actual != null && typeof (actual as Iterable<unknown>)[Symbol.iterator] === 'function'
+          ? [...(actual as Iterable<unknown>)].some((x) => Object.is(x, item) || equals(x, item))
+          : false,
+    message: (not) => `expected ${short(actual)} ${neg(not)}to contain ${short(item)}`,
+    expected: item,
+    actual,
+  }),
+  toHaveLength: (actual, length: number) => {
+    const got = (actual as { length?: unknown } | null)?.length
+    return { pass: got === length, message: (not) => `expected length ${neg(not)}to be ${length}, received ${short(got)}`, expected: length, actual: got }
+  },
+  toHaveProperty: (actual, path: string | string[], ...rest: unknown[]) => {
+    const keys = Array.isArray(path) ? path : path.split('.')
+    let cur: unknown = actual
+    let found = true
+    for (const key of keys) {
+      if (cur == null || !(key in Object(cur))) {
+        found = false
+        break
+      }
+      cur = (cur as Record<string, unknown>)[key]
+    }
+    const checkValue = rest.length > 0
+    return {
+      pass: found && (!checkValue || equals(cur, rest[0])),
+      message: (not) => `expected ${short(actual)} ${neg(not)}to have property ${keys.join('.')}${checkValue ? ` = ${short(rest[0])}` : ''}`,
+      ...(checkValue && found ? { expected: rest[0], actual: cur, diff: true } : {}),
+    }
+  },
+  toMatch: (actual, pattern: RegExp | string) => ({
+    pass: typeof actual === 'string' && (typeof pattern === 'string' ? actual.includes(pattern) : pattern.test(actual)),
+    message: (not) => `expected ${short(actual)} ${neg(not)}to match ${short(pattern)}`,
+    expected: pattern,
+    actual,
+  }),
+  toBeInstanceOf: (actual, ctor: abstract new (...args: never[]) => unknown) => ({
+    pass: actual instanceof ctor,
+    message: (not) => `expected ${short(actual)} ${neg(not)}to be an instance of ${ctor.name}`,
+  }),
+  toBeTruthy: (actual) => ({ pass: !!actual, message: (not) => `expected ${short(actual)} ${neg(not)}to be truthy` }),
+  toBeFalsy: (actual) => ({ pass: !actual, message: (not) => `expected ${short(actual)} ${neg(not)}to be falsy` }),
+  toBeNull: (actual) => ({ pass: actual === null, message: (not) => `expected ${short(actual)} ${neg(not)}to be null` }),
+  toBeUndefined: (actual) => ({ pass: actual === undefined, message: (not) => `expected ${short(actual)} ${neg(not)}to be undefined` }),
+  toBeDefined: (actual) => ({ pass: actual !== undefined, message: (not) => `expected value ${neg(not)}to be defined` }),
+  toBeNaN: (actual) => ({ pass: Number.isNaN(actual), message: (not) => `expected ${short(actual)} ${neg(not)}to be NaN` }),
+  toBeCloseTo: (actual, expected: number, digits = 2) => ({
+    pass: typeof actual === 'number' && Math.abs(expected - actual) < 10 ** -digits / 2,
+    message: (not) => `expected ${short(actual)} ${neg(not)}to be close to ${expected} (${digits} digits)`,
+    expected,
+    actual,
+  }),
+  toBeGreaterThan: (actual, n: number | bigint) => compare(actual, n, '>', (a, b) => a > b),
+  toBeGreaterThanOrEqual: (actual, n: number | bigint) => compare(actual, n, '>=', (a, b) => a >= b),
+  toBeLessThan: (actual, n: number | bigint) => compare(actual, n, '<', (a, b) => a < b),
+  toBeLessThanOrEqual: (actual, n: number | bigint) => compare(actual, n, '<=', (a, b) => a <= b),
+  toThrow: (actual, ...rest: unknown[]) => {
+    if (typeof actual !== 'function') return { pass: false, message: () => `expected a function, received ${short(actual)}` }
+    try {
+      ;(actual as () => unknown)()
+    } catch (error) {
+      return thrownMatches(error, rest)
+    }
+    return { pass: false, message: (not) => (not ? 'expected function not to throw' : 'expected function to throw, but it returned') }
+  },
+}
+
+function thrownMatches(error: unknown, rest: unknown[]): Check {
+  if (rest.length === 0) return { pass: true, message: () => `expected function not to throw, but it threw ${short(error)}` }
+  const want = rest[0]
+  const message = error instanceof Error ? error.message : String(error)
+  const pass =
+    typeof want === 'string'
+      ? message.includes(want)
+      : want instanceof RegExp
+        ? want.test(message)
+        : typeof want === 'function'
+          ? error instanceof (want as new () => unknown)
+          : typeof error === 'object' && error !== null && matchesSubset(error, want as object)
+  return {
+    pass,
+    message: (not) => `expected thrown error ${neg(not)}to match ${short(want)}, received ${short(error)}`,
+    expected: want,
+    actual: error,
+  }
+}
+
+function compare(actual: unknown, n: number | bigint, op: string, fn: (a: number | bigint, b: number | bigint) => boolean): Check {
+  const ok = (typeof actual === 'number' || typeof actual === 'bigint') && fn(actual, n)
+  return { pass: ok, message: (not) => `expected ${short(actual)} ${neg(not)}to be ${op} ${short(n)}`, expected: n, actual }
+}
+
+function run(check: Check, not: boolean, ssf: Function): void {
+  if (check.pass !== not) return
+  const error = new AssertionError(check.message(not), {
+    ...('expected' in check ? { expected: check.expected } : {}),
+    ...('actual' in check ? { actual: check.actual } : {}),
+    showDiff: !not && check.diff === true,
+  })
+  Error.captureStackTrace(error, ssf)
+  throw error
+}
+
+type Apply<R> = (name: string, check: (value: unknown) => void) => R
+
+function build<R>(not: boolean, apply: Apply<R>): Matchers<R> {
+  const out: Record<string, (...args: never[]) => R> = {}
+  for (const [name, impl] of Object.entries(matchers)) {
+    out[name] = function matcher(...args: never[]) {
+      return apply(name, (value) => run(impl(value, ...args), not, matcher))
+    }
+  }
+  return out as unknown as Matchers<R>
+}
+
+export function expect(actual: unknown): Expectation {
+  const settle = async () => {
+    try {
+      return { ok: true, value: await (typeof actual === 'function' ? (actual as () => unknown)() : actual) }
+    } catch (error) {
+      return { ok: false, value: error }
+    }
+  }
+  const resolves: Apply<Promise<void>> = async (_name, check) => {
+    const { ok, value } = await settle()
+    if (!ok) throw new AssertionError(`expected promise to resolve, but it rejected with ${short(value)}`)
+    check(value)
+  }
+  const rejects: Apply<Promise<void>> = async (name, check) => {
+    const { ok, value } = await settle()
+    if (ok) throw new AssertionError(`expected promise to reject, but it resolved with ${short(value)}`)
+    // toThrow inspects the rejection reason as if it were thrown; other matchers see the reason itself.
+    check(
+      name === 'toThrow'
+        ? () => {
+            throw value
+          }
+        : value,
+    )
+  }
+  const sync: Apply<void> = (_name, check) => check(actual)
+  return {
+    ...build(false, sync),
+    not: build(true, sync),
+    resolves: { ...build(false, resolves), not: build(true, resolves) },
+    rejects: { ...build(false, rejects), not: build(true, rejects) },
+  }
+}
+
+/** Recursive equality that ignores prototypes and `undefined` properties (like Jest's toEqual). */
+export function equals(a: unknown, b: unknown, seen = new Map<object, object>()): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (seen.get(a) === b) return true
+  seen.set(a, b)
+  if (a instanceof Date || b instanceof Date) return a instanceof Date && b instanceof Date && a.getTime() === b.getTime()
+  if (a instanceof RegExp || b instanceof RegExp) return String(a) === String(b)
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (a instanceof Map || b instanceof Map) {
+    if (!(a instanceof Map && b instanceof Map) || a.size !== b.size) return false
+    for (const [k, v] of a) if (!b.has(k) || !equals(v, b.get(k), seen)) return false
+    return true
+  }
+  if (a instanceof Set || b instanceof Set) {
+    if (!(a instanceof Set && b instanceof Set) || a.size !== b.size) return false
+    for (const v of a) if (!b.has(v) && ![...b].some((w) => equals(v, w, seen))) return false
+    return true
+  }
+  if (Array.isArray(a)) {
+    const bb = b as unknown[]
+    return a.length === bb.length && a.every((x, i) => equals(x, bb[i], seen))
+  }
+  const ka = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined)
+  const kb = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined)
+  return ka.length === kb.length && ka.every((k) => equals((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], seen))
+}
+
+function matchesSubset(actual: object, expected: object): boolean {
+  if (Array.isArray(expected))
+    return Array.isArray(actual) && actual.length === expected.length && expected.every((e, i) => sub(actual[i], e))
+  return Object.entries(expected).every(([k, e]) => k in actual && sub((actual as Record<string, unknown>)[k], e))
+}
+const sub = (a: unknown, e: unknown): boolean =>
+  typeof e === 'object' && e !== null && !(e instanceof Date) && !(e instanceof RegExp)
+    ? typeof a === 'object' && a !== null && matchesSubset(a, e)
+    : equals(a, e)
+
+/** Projects `actual` onto the keys of `expected`, so a toMatchObject diff only shows relevant keys. */
+function pick(actual: object, expected: object): unknown {
+  if (Array.isArray(expected) || Array.isArray(actual)) return actual
+  const out: Record<string, unknown> = {}
+  for (const [k, e] of Object.entries(expected)) {
+    const a = (actual as Record<string, unknown>)[k]
+    out[k] = typeof e === 'object' && e !== null && typeof a === 'object' && a !== null ? pick(a, e) : a
+  }
+  return out
+}
