@@ -3,3 +3,4 @@ dist
 .intended
 *.tsbuildinfo
 .DS_Store
+.vscode-test

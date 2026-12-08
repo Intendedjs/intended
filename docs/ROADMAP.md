@@ -4,9 +4,9 @@ Source of truth for build progress. Each task names its verification. Spec: `prd
 
 Run everything from the repo root:
 
-- `pnpm test` - self-hosted suite (Intended running its own tests): 148 intents
+- `pnpm test` - self-hosted suite (Intended running its own tests): 153 intents
 - `pnpm typecheck` - `tsc --noEmit`, including the type-level tests
-- `pnpm e2e` - Playwright suites for `examples/shop` (20 intents), `site` (8 intents) and the HTML report (`packages/playwright`, 6 intents)
+- `pnpm e2e` - Playwright suites for `examples/shop` (20 intents), `site` (8 intents) and the HTML report (`packages/playwright`, 6 intents), plus the VS Code extension in real VS Code 1.96 and stable (`packages/vscode`, 2 intents)
 - `pnpm bench` - synthetic benchmark
 
 Test files below are in `packages/intended/test/` unless a path is given.
@@ -97,11 +97,23 @@ Test files below are in `packages/intended/test/` unless a path is given.
 - [x] `--inspect` / `--inspect-brk`: one process worker with the inspector, serial, no timeouts. *Verify:* `devloop.intent.ts`.
 - [x] Review pass fixes: snapshots (carriage returns, names with `#` under filtered `-u`, retried intents), the HTML report never deletes a folder it did not write, codemod (titles with backslashes, repeated suite titles, quoted globs, no overwriting existing intent files). *Verify:* `snapshots.intent.ts`, `reporters.intent.ts`, `codemod.intent.ts`.
 
+## M8: Editor
+
+- [x] VS Code extension: Testing view tree of files, features, intents and steps on their source lines; Run, Debug, Coverage and "Run and update snapshots" profiles; inline failures with diffs; output per intent; load errors in the tree; rediscovery on file changes. *Verify:* `packages/vscode/test/model.intent.ts` (tree, results and LCOV from real CLI output) and `packages/vscode/test/vscode.intent.ts` (drives the extension in VS Code 1.96.0 and stable: discovery, Run All, Coverage, Debug All stopping at a breakpoint inside a step, rediscovery).
+- [x] Core support: `list --json` reports where each step and feature is declared; `--reporter ndjson=<file>` streams events as they happen; `intended/package.json` is exported; `--inspect` under VS Code's debugger reuses its auto-attach.
+
+## Next
+
+- [ ] `expect` parity with Jest/Vitest: `toContainEqual` and asymmetric matchers (`expect.objectContaining`, `expect.any`, ...).
+- [ ] Inline snapshots (`toMatchInlineSnapshot`).
+- [ ] VS Code continuous run (rerun on save through `--watch`).
+
 ## Needs a human
 
 - [ ] Push to GitHub and get the CI matrix green. Windows has not been run locally; expect path-related fixes there.
 - [ ] Create the `intendedjs` GitHub org and transfer `mchau/intendedjs` to `intendedjs/intended` (package metadata, badges and links already point there).
 - [ ] Create the `intendedjs` npm org (the `@intended` scope belongs to someone else), then publish `0.1.0`: `intended` and `@intendedjs/{mcp,playwright,http,codemod}`.
+- [ ] Create the `intendedjs` publisher on the VS Code Marketplace (and Open VSX), then `vsce publish` from `packages/vscode`.
 - [ ] Register `intendedjs.com` and set up `conduct@intendedjs.com` (named in the code of conduct).
 - [ ] When the repo is public: enable private vulnerability reporting (SECURITY.md links to it), Dependabot alerts, and branch protection on `main` requiring CI.
 - [ ] Record the agent demo; convert a real open-source project as a case study.

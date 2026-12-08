@@ -113,6 +113,7 @@ export interface StepDef {
   run: (ctx: Record<string, unknown>, t: Tools) => unknown
   timeout?: number
   catching?: boolean
+  loc?: string
 }
 
 export interface IntentDef extends Omit<IntentMeta, 'steps'> {
@@ -123,11 +124,12 @@ interface Registry {
   root: string
   intents: Map<string, IntentDef>
   features: string[]
+  featureLocs: string[]
 }
 
 const KEY = Symbol.for('intended.registry')
 const g = globalThis as { [KEY]?: Registry }
-export const registry: Registry = (g[KEY] ??= { root: process.cwd(), intents: new Map(), features: [] })
+export const registry: Registry = (g[KEY] ??= { root: process.cwd(), intents: new Map(), features: [], featureLocs: [] })
 
 const RANK: Record<StepKind | 'start', number> = { start: -1, given: 0, when: 1, then: 2 }
 
@@ -178,7 +180,8 @@ class Builder {
       ? { title: first.title, run: first.run as AnyFn, timeout: first.timeout }
       : { title: String(first), run: fn, timeout: options?.timeout }
     if (typeof s.run !== 'function') throw new DeclarationError(`"${this.def.title}": ${keyword}("${s.title}") needs a function`)
-    this.def.steps.push({ kind, keyword, title: this.interpolate(s.title), run: s.run, ...(s.timeout ? { timeout: s.timeout } : {}), ...(catching ? { catching } : {}) })
+    const loc = userLocation(new Error().stack, registry.root)
+    this.def.steps.push({ kind, keyword, title: this.interpolate(s.title), run: s.run, ...(s.timeout ? { timeout: s.timeout } : {}), ...(catching ? { catching } : {}), ...(loc ? { loc } : {}) })
     this.phase = kind
     return this
   }
@@ -192,11 +195,13 @@ export function step<In = {}, R = unknown>(title: string, run: (ctx: In, t: Tool
 /** Groups intents under a label. Labels become part of the intent ID. No hooks, no scope. */
 export function feature(name: string, body: () => void): void {
   registry.features.push(name)
+  registry.featureLocs.push(userLocation(new Error().stack, registry.root) ?? '')
   try {
     const result = body() as unknown
     if (result instanceof Promise) throw new DeclarationError(`feature("${name}") body must be synchronous`)
   } finally {
     registry.features.pop()
+    registry.featureLocs.pop()
   }
 }
 
@@ -216,6 +221,7 @@ function declare(mode: Mode, concurrent: boolean, title: string, options: Intent
     file,
     loc,
     features,
+    ...(registry.featureLocs.every(Boolean) && features.length ? { featureLocs: [...registry.featureLocs] } : {}),
     tags: options.tags ?? [],
     mode,
     concurrent,
@@ -303,5 +309,5 @@ export function fnv1a(text: string): string {
 }
 
 export function toMeta(def: IntentDef): IntentMeta {
-  return { ...def, steps: def.steps.map(({ kind, keyword, title }) => ({ kind, keyword, title })) }
+  return { ...def, steps: def.steps.map(({ kind, keyword, title, loc }) => ({ kind, keyword, title, ...(loc ? { loc } : {}) })) }
 }

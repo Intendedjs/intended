@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, relative } from 'node:path'
 import { FAILING, type EventOf, type IntentMeta, type RunEvent, type Status } from './events.ts'
 import { renderSnapshot } from './format.ts'
@@ -186,9 +186,13 @@ function toFile(path: string | undefined, write: (s: string) => void) {
   }
 }
 
+/** To a file, each event is appended as it happens, so editors and dashboards can follow a run live. */
 export function ndjson(o: ReporterOptions): Reporter {
-  const out = toFile(o.output, o.write)
-  return { onEvent: (e) => out.write(JSON.stringify(e) + '\n'), close: out.flush }
+  const path = o.output
+  if (!path) return { onEvent: (e) => o.write(JSON.stringify(e) + '\n') }
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, '')
+  return { onEvent: (e) => appendFileSync(path, JSON.stringify(e) + '\n') }
 }
 
 const xml = (s: string) => s.replace(/[<>&"']/g, (c) => `&${{ '<': 'lt', '>': 'gt', '&': 'amp', '"': 'quot', "'": 'apos' }[c]};`).replace(/\x1b\[[0-9;]*m/g, '')

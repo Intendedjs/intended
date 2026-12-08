@@ -27,7 +27,11 @@ feature('Discovery', () => {
     .and('steps and locations are included', ({ tree }) => {
       expect(tree.intents[0]).toMatchObject({ loc: 'account.intent.ts:15:1', features: [] })
       expect(tree.intents[0]!.steps).toHaveLength(4)
-      expect(tree.intents[0]!.steps[3]).toEqual({ kind: 'then', keyword: 'and', title: 'a receipt is issued' })
+      expect(tree.intents[0]!.steps[3]).toEqual({ kind: 'then', keyword: 'and', title: 'a receipt is issued', loc: 'account.intent.ts:19:4' })
+    })
+    .and('features carry where they are declared, for editors', ({ tree }) => {
+      expect(tree.intents[2]).toMatchObject({ features: ['Statements'], featureLocs: ['account.intent.ts:29:1'] })
+      expect(tree.intents[0]).not.toHaveProperty('featureLocs')
     })
 
   intent('IDs are stable when unrelated intents are added or reordered')

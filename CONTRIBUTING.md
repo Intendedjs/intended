@@ -24,7 +24,7 @@ Node 22.18 or newer is required. Sources run directly through Node's type stripp
 | --- | --- |
 | `pnpm test` | The self-hosted suite: Intended testing itself, plus the MCP, HTTP and codemod packages |
 | `pnpm typecheck` | `tsc --noEmit` over every package, including the type-level tests in `packages/intended/test/types.test-d.ts` |
-| `pnpm e2e` | Playwright suites for `examples/shop`, `site` and the HTML report |
+| `pnpm e2e` | Playwright suites for `examples/shop`, `site` and the HTML report, and the VS Code extension in real VS Code (downloaded on first run) |
 | `pnpm bench` | The synthetic benchmark |
 | `pnpm build` | Compile every package to `dist/` for publishing |
 

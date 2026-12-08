@@ -1,0 +1,60 @@
+{
+  "name": "intended-vscode",
+  "displayName": "Intended",
+  "description": "Run, debug and measure coverage of Intended tests in VS Code's Testing view, down to each given/when/then step.",
+  "version": "0.1.0",
+  "private": true,
+  "publisher": "intendedjs",
+  "license": "MIT",
+  "homepage": "https://github.com/intendedjs/intended/tree/main/packages/vscode#readme",
+  "bugs": {
+    "url": "https://github.com/intendedjs/intended/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/intendedjs/intended.git",
+    "directory": "packages/vscode"
+  },
+  "keywords": [
+    "intended",
+    "testing",
+    "test explorer",
+    "given when then",
+    "bdd"
+  ],
+  "categories": [
+    "Testing"
+  ],
+  "type": "module",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "workspaceContains:**/*.intent.{ts,mts,cts,js,mjs,cjs}",
+    "workspaceContains:**/intended.config.{ts,mts,js,mjs}"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "Intended",
+      "properties": {
+        "intended.nodePath": {
+          "type": "string",
+          "default": "node",
+          "markdownDescription": "Node.js executable used to run Intended (22.18 or newer). Defaults to `node` on your `PATH`."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "pnpm build",
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.cjs",
+    "e2e": "intended --tag e2e"
+  },
+  "devDependencies": {
+    "@types/vscode": "~1.96.0",
+    "@vscode/test-electron": "^3.1.0",
+    "esbuild": "^0.28.2",
+    "intended": "workspace:*"
+  }
+}

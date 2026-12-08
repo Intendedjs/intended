@@ -28,6 +28,8 @@ export interface StepMeta {
   kind: StepKind
   keyword: Keyword
   title: string
+  /** Where the step was added to its intent (`file:line:col`), for editors. */
+  loc?: string
 }
 
 /** Serializable description of one intent, produced by discovery. */
@@ -37,6 +39,8 @@ export interface IntentMeta {
   file: string
   loc: string
   features: string[]
+  /** Where each feature in `features` was declared (`file:line:col`), for editors. */
+  featureLocs?: string[]
   tags: string[]
   mode: 'run' | 'only' | 'skip' | 'todo'
   concurrent: boolean

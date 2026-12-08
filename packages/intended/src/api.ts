@@ -206,7 +206,8 @@ async function withPool<T>(prep: Prepared, count: number, extra: { runId: string
         ci: isCI(),
       },
       index,
-      prep.inspect ? [`--${prep.inspect}`] : [],
+      // Under VS Code's debugger, child processes are attached through NODE_OPTIONS; a second inspector would clash.
+      prep.inspect && !process.env.VSCODE_INSPECTOR_OPTIONS ? [`--${prep.inspect}`] : [],
     ).then((w) => {
       if (extra.onMessage) w.on(extra.onMessage)
       return w

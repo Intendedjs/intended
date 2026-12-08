@@ -1,0 +1,116 @@
+// Runs inside a real VS Code (see vscode.intent.ts). It drives the extension through VS Code's own commands and
+// records what it sees; the assertions live in vscode.intent.ts, where failures get Intended's diffs.
+/// <reference types="vscode" />
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import * as vscode from 'vscode'
+import type { Api, RunSummary } from '../src/extension.ts'
+
+type Seen = { id: string; label: string; line?: number; error?: string; children?: Seen[] }
+
+const tree = (items: vscode.TestItemCollection): Seen[] => {
+  const out: Seen[] = []
+  items.forEach((i) => {
+    const children = tree(i.children)
+    out.push({
+      id: i.id,
+      label: i.label,
+      ...(i.range ? { line: i.range.start.line + 1 } : {}),
+      ...(typeof i.error === 'string' ? { error: i.error } : {}),
+      ...(children.length ? { children } : {}),
+    })
+  })
+  return out.sort((a, b) => a.id.localeCompare(b.id))
+}
+
+const waitFor = async <T>(what: string, check: () => T | undefined, ms = 20_000): Promise<T> => {
+  for (const until = Date.now() + ms; Date.now() < until; await new Promise((r) => setTimeout(r, 100))) {
+    const v = check()
+    if (v) return v
+  }
+  throw new Error(`timed out waiting for ${what}`)
+}
+
+export async function run(): Promise<void> {
+  const out: Record<string, unknown> = {}
+  // Written after every phase, so a hang or crash still shows how far the suite got.
+  let api: Api | undefined
+  const save = (phase: string) => {
+    out.phase = phase
+    if (api) out.trace = api.trace
+    writeFileSync(process.env.INTENDED_VSCODE_OUT!, JSON.stringify(out, null, 2))
+  }
+  try {
+    save('activating')
+    const root = vscode.workspace.workspaceFolders![0]!.uri.fsPath
+    const ext = vscode.extensions.getExtension<Api>('intendedjs.intended-vscode')!
+    out.activatedByWorkspace = await waitFor('activation', () => ext.isActive || undefined).catch(() => false)
+    api = await ext.activate()
+    await api.ready
+    out.tree = tree(api.controller.items)
+    const a = api
+
+    const next = () =>
+      new Promise<RunSummary>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`no run finished within 60s (phase: ${String(out.phase)})`)), 60_000)
+        const sub = a.onDidFinishRun((s) => {
+          clearTimeout(timer)
+          sub.dispose()
+          resolve(s)
+        })
+      })
+    // As a user would: VS Code only syncs test items to the UI once something shows them.
+    await vscode.commands.executeCommand('workbench.view.testing.focus')
+    /** Runs a Testing command, repeating it until the extension received the request (the UI syncs items asynchronously). */
+    const trigger = async (command: string, kind: string) => {
+      const seen = a.trace.length
+      for (let i = 0; i < 30; i++) {
+        await vscode.commands.executeCommand(command)
+        const asked = await waitFor(`${kind} request`, () => a.trace.slice(seen).some((l) => l.startsWith(`${kind} requested`)) || undefined, 1000).catch(() => false)
+        if (asked) return
+      }
+      throw new Error(`${command} never reached the extension`)
+    }
+    save('running')
+    let done = next()
+    await trigger('testing.runAll', 'run')
+    out.run = await done
+
+    save('coverage')
+    done = next()
+    await trigger('testing.coverageAll', 'coverage')
+    out.coverage = await done
+
+    // Debug with a breakpoint inside a then step; record where VS Code stops, then continue.
+    const stops: Array<{ file: string; line: number }> = []
+    const tracker = vscode.debug.registerDebugAdapterTrackerFactory('*', {
+      createDebugAdapterTracker: (session) => ({
+        onDidSendMessage: async (m: { type: string; event?: string; body?: { threadId?: number } }) => {
+          if (m.type !== 'event' || m.event !== 'stopped' || m.body?.threadId === undefined) return
+          const threadId = m.body.threadId
+          const trace = (await session.customRequest('stackTrace', { threadId, levels: 1 })) as { stackFrames: Array<{ line: number; source?: { path?: string } }> }
+          const top = trace.stackFrames[0]
+          if (top?.source?.path) stops.push({ file: top.source.path.slice(root.length + 1).replaceAll('\\', '/'), line: top.line })
+          await session.customRequest('continue', { threadId })
+        },
+      }),
+    })
+    const cart = vscode.Uri.file(join(root, 'cart.intent.ts'))
+    vscode.debug.addBreakpoints([new vscode.SourceBreakpoint(new vscode.Location(cart, new vscode.Position(7, 0)))])
+    save('debugging')
+    done = next()
+    await trigger('testing.debugAll', 'debug')
+    out.debug = await done
+    out.stops = stops
+    tracker.dispose()
+    vscode.debug.removeBreakpoints(vscode.debug.breakpoints)
+
+    save('rediscovery')
+    // A new intent file shows up without a manual refresh.
+    writeFileSync(join(root, 'added.intent.ts'), "import { intent } from 'intended'\nintent('added later', () => {})\n")
+    out.rediscovered = await waitFor('the new file in the tree', () => tree(a.controller.items).find((i) => i.id === 'added.intent.ts'))
+  } catch (err) {
+    out.error = err instanceof Error ? err.stack : String(err)
+  }
+  save('done')
+}

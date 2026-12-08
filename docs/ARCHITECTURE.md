@@ -30,6 +30,7 @@ reporters.ts  cache.ts       @intendedjs/mcp   your tool
 | `expect.ts`, `diff.ts`, `format.ts` | Assertions, LCS line diffs, the bounded and redacting context serializer. |
 | `stack.ts` | Stack parsing; hides framework, `node:` and `node_modules` frames. |
 | `coverage.ts` | Starts V8 precise coverage in each worker through `node:inspector`, maps block ranges to line, branch and function hits (type-only lines excluded via `stripTypeScriptTypes`), merges workers, adds files no intent loaded, renders the table and LCOV. |
+| `packages/vscode` | The VS Code extension: a view over the CLI. `model.ts` turns `list --json`, the NDJSON event stream and LCOV into a tree and results without VS Code; `extension.ts` maps those onto the Testing API. Debug runs go through VS Code's Node debugger with `--inspect` and stream events through an NDJSON file. |
 | `html-report.ts` | The `html` reporter: one static page rendered from events (all user text escaped), a small inline script for filters, search and copy, artifacts copied into the report folder. |
 | `snapshots.ts` | `toMatchSnapshot` storage: the Markdown format, the deterministic serializer, the worker-side matcher (compare only) and the coordinator-side reconcile step (all writes, obsolete detection). |
 | `cache.ts`, `changed.ts`, `random.ts`, `init.ts`, `cli.ts` | Run cache, git-affected files, seeded PRNG and manual clock, scaffolding, argument parsing. |
