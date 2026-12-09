@@ -9,7 +9,7 @@ export default defineConfig({
     starlight({
       title: 'Intended',
       description: 'A TypeScript test framework where state flows through typed context, scenarios run in parallel safely, and output is built for people and AI agents.',
-      logo: { light: './src/assets/logo-light.svg', dark: './src/assets/logo-dark.svg' },
+      logo: { light: './src/assets/wordmark-light.svg', dark: './src/assets/wordmark-dark.svg', replacesTitle: true },
       favicon: '/favicon.svg',
       social: [{ icon: 'github', label: 'GitHub', href: GITHUB }],
       // Pages are files in the repository (see src/repo-docs.ts); their paths there are relative to this folder.

@@ -1,4 +1,9 @@
-# Intended
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/src/assets/wordmark-dark.svg">
+    <img alt="Intended" src="site/src/assets/wordmark-light.svg" height="56">
+  </picture>
+</h1>
 
 [![CI](https://github.com/intendedjs/intended/actions/workflows/ci.yml/badge.svg)](https://github.com/intendedjs/intended/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/intended)](https://www.npmjs.com/package/intended)
