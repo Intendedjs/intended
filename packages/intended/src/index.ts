@@ -1,7 +1,7 @@
 export { intent, feature, step, steps } from './dsl.ts'
 export type { Tools, Step, Steps, StepFn, StepOptions, IntentOptions, IntentStart, AfterGiven, AfterWhen, AfterThen, Merge } from './dsl.ts'
 export { expect, AssertionError } from './expect.ts'
-export type { Matchers, Expectation } from './expect.ts'
+export type { Matchers, Expectation, ExpectStatic } from './expect.ts'
 export { defineEnvironment, artifactPath } from './env.ts'
 export type { Environment, EnvironmentDef, Scope, SetupInfo } from './env.ts'
 export { defineConfig } from './config.ts'

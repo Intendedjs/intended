@@ -1,4 +1,4 @@
-import { isDeepStrictEqual } from 'node:util'
+import { inspect } from 'node:util'
 import { diffLines } from './diff.ts'
 import { pretty, short } from './format.ts'
 import { isUserFrame, parseFrames } from './stack.ts'
@@ -26,6 +26,8 @@ export interface Matchers<R = void> {
   toStrictEqual(expected: unknown): R
   toMatchObject(expected: object): R
   toContain(item: unknown): R
+  /** Passes if any item of an array, Set or other iterable deeply equals `item` (toEqual rules). */
+  toContainEqual(item: unknown): R
   toHaveLength(length: number): R
   toHaveProperty(path: string | string[], value?: unknown): R
   toMatch(pattern: RegExp | string): R
@@ -111,21 +113,21 @@ const matchers: Record<keyof Matchers, MatcherImpl> = {
   toEqual: (actual, expected: unknown) => ({
     pass: equals(actual, expected),
     message: (not) => `expected value ${neg(not)}to equal ${short(expected)}`,
-    expected,
+    expected: shown(expected, actual),
     actual,
     diff: true,
   }),
   toStrictEqual: (actual, expected: unknown) => ({
-    pass: isDeepStrictEqual(actual, expected),
+    pass: equals(actual, expected, true),
     message: (not) => `expected value ${neg(not)}to strictly equal ${short(expected)}`,
-    expected,
+    expected: shown(expected, actual),
     actual,
     diff: true,
   }),
   toMatchObject: (actual, expected: object) => ({
     pass: typeof actual === 'object' && actual !== null && matchesSubset(actual, expected),
     message: (not) => `expected object ${neg(not)}to match ${short(expected)}`,
-    expected,
+    expected: shown(expected, actual),
     actual: typeof actual === 'object' && actual !== null ? pick(actual, expected) : actual,
     diff: true,
   }),
@@ -137,6 +139,12 @@ const matchers: Record<keyof Matchers, MatcherImpl> = {
           ? [...(actual as Iterable<unknown>)].some((x) => Object.is(x, item) || equals(x, item))
           : false,
     message: (not) => `expected ${short(actual)} ${neg(not)}to contain ${short(item)}`,
+    expected: item,
+    actual,
+  }),
+  toContainEqual: (actual, item: unknown) => ({
+    pass: actual != null && typeof actual !== 'string' && typeof (actual as Iterable<unknown>)[Symbol.iterator] === 'function' && [...(actual as Iterable<unknown>)].some((x) => equals(x, item)),
+    message: (not) => `expected ${short(actual)} ${neg(not)}to contain an item equal to ${short(item)}`,
     expected: item,
     actual,
   }),
@@ -247,7 +255,7 @@ function build<R>(not: boolean, apply: Apply<R>): Matchers<R> {
   return out as unknown as Matchers<R>
 }
 
-export function expect(actual: unknown): Expectation {
+function expectValue(actual: unknown): Expectation {
   const settle = async () => {
     try {
       return { ok: true, value: await (typeof actual === 'function' ? (actual as () => unknown)() : actual) }
@@ -281,32 +289,40 @@ export function expect(actual: unknown): Expectation {
   }
 }
 
-/** Recursive equality that ignores prototypes and `undefined` properties (like Jest's toEqual). */
-export function equals(a: unknown, b: unknown, seen = new Map<object, object>()): boolean {
+/**
+ * Recursive equality. Like Jest's toEqual it ignores prototypes and `undefined` properties; `strict` (toStrictEqual)
+ * compares both. Asymmetric matchers (`expect.any(Number)`) match on either side.
+ */
+export function equals(a: unknown, b: unknown, strict = false, seen = new Map<object, object>()): boolean {
+  if (b instanceof Asymmetric) return b.matches(a)
+  if (a instanceof Asymmetric) return a.matches(b)
   if (Object.is(a, b)) return true
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
   if (seen.get(a) === b) return true
   seen.set(a, b)
+  if (strict && Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false
   if (a instanceof Date || b instanceof Date) return a instanceof Date && b instanceof Date && a.getTime() === b.getTime()
   if (a instanceof RegExp || b instanceof RegExp) return String(a) === String(b)
   if (Array.isArray(a) !== Array.isArray(b)) return false
   if (a instanceof Map || b instanceof Map) {
     if (!(a instanceof Map && b instanceof Map) || a.size !== b.size) return false
-    for (const [k, v] of a) if (!b.has(k) || !equals(v, b.get(k), seen)) return false
+    for (const [k, v] of a) if (!b.has(k) || !equals(v, b.get(k), strict, seen)) return false
     return true
   }
   if (a instanceof Set || b instanceof Set) {
     if (!(a instanceof Set && b instanceof Set) || a.size !== b.size) return false
-    for (const v of a) if (!b.has(v) && ![...b].some((w) => equals(v, w, seen))) return false
+    for (const v of a) if (!b.has(v) && ![...b].some((w) => equals(v, w, strict, seen))) return false
     return true
   }
   if (Array.isArray(a)) {
     const bb = b as unknown[]
-    return a.length === bb.length && a.every((x, i) => equals(x, bb[i], seen))
+    // Strict: a hole is not an `undefined` item.
+    return a.length === bb.length && a.every((x, i) => (!strict || i in a === i in bb) && equals(x, bb[i], strict, seen)) && (!strict || [...a.keys()].every((i) => i in a === i in bb))
   }
-  const ka = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined)
-  const kb = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined)
-  return ka.length === kb.length && ka.every((k) => equals((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], seen))
+  const keys = (o: object) => Object.keys(o).filter((k) => strict || (o as Record<string, unknown>)[k] !== undefined)
+  const ka = keys(a)
+  const kb = keys(b)
+  return ka.length === kb.length && ka.every((k) => (!strict || Object.hasOwn(b, k)) && equals((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], strict, seen))
 }
 
 function matchesSubset(actual: object, expected: object): boolean {
@@ -315,7 +331,9 @@ function matchesSubset(actual: object, expected: object): boolean {
   return Object.entries(expected).every(([k, e]) => k in actual && sub((actual as Record<string, unknown>)[k], e))
 }
 const sub = (a: unknown, e: unknown): boolean =>
-  typeof e === 'object' && e !== null && !(e instanceof Date) && !(e instanceof RegExp)
+  e instanceof Asymmetric
+    ? e.matches(a)
+    : typeof e === 'object' && e !== null && !(e instanceof Date) && !(e instanceof RegExp)
     ? typeof a === 'object' && a !== null && matchesSubset(a, e)
     : equals(a, e)
 
@@ -328,4 +346,121 @@ function pick(actual: object, expected: object): unknown {
     out[k] = typeof e === 'object' && e !== null && typeof a === 'object' && a !== null ? pick(a, e) : a
   }
   return out
+}
+
+/** A value that matches by rule instead of by equality: `expect.any(Number)`, `expect.objectContaining({...})`. */
+export abstract class Asymmetric {
+  readonly inverse: boolean
+  constructor(inverse = false) {
+    this.inverse = inverse
+  }
+  matches(actual: unknown): boolean {
+    return this.test(actual) !== this.inverse
+  }
+  protected abstract test(actual: unknown): boolean
+  protected abstract describe(): string
+  /** How it reads in messages and diffs: `Any<Number>`, `ObjectContaining { id: 1 }`. */
+  [inspect.custom](): string {
+    return `${this.inverse ? 'Not' : ''}${this.describe()}`
+  }
+  toJSON(): string {
+    return this[inspect.custom]()
+  }
+}
+
+class Rule extends Asymmetric {
+  private readonly rule: (actual: unknown) => boolean
+  private readonly text: string
+  constructor(text: string, rule: (actual: unknown) => boolean, inverse = false) {
+    super(inverse)
+    this.text = text
+    this.rule = rule
+  }
+  protected test(actual: unknown) {
+    return this.rule(actual)
+  }
+  protected describe() {
+    return this.text
+  }
+}
+
+const isObject = (v: unknown): v is object => typeof v === 'object' && v !== null
+
+const BOXED = new Map<unknown, (v: unknown) => boolean>([
+  [Number, (v) => typeof v === 'number'],
+  [String, (v) => typeof v === 'string'],
+  [Boolean, (v) => typeof v === 'boolean'],
+  [BigInt, (v) => typeof v === 'bigint'],
+  [Symbol, (v) => typeof v === 'symbol'],
+  [Function, (v) => typeof v === 'function'],
+  [Object, (v) => typeof v === 'object' && v !== null],
+])
+
+const objectContaining = (inverse: boolean) => (subset: object) =>
+  new Rule(`ObjectContaining ${short(subset)}`, (a) => isObject(a) && Object.entries(subset).every(([k, e]) => k in a && equals((a as Record<string, unknown>)[k], e)), inverse)
+const arrayContaining = (inverse: boolean) => (items: readonly unknown[]) =>
+  new Rule(`ArrayContaining ${short(items)}`, (a) => Array.isArray(a) && items.every((e) => a.some((x) => equals(x, e))), inverse)
+const stringContaining = (inverse: boolean) => (text: string) => new Rule(`StringContaining ${short(text)}`, (a) => typeof a === 'string' && a.includes(text), inverse)
+const stringMatching = (inverse: boolean) => (pattern: string | RegExp) =>
+  new Rule(`StringMatching ${short(pattern)}`, (a) => typeof a === 'string' && (typeof pattern === 'string' ? new RegExp(pattern) : pattern).test(a), inverse)
+
+/**
+ * Asymmetric matchers return `any` (as in Jest), so they fit inside typed expected values:
+ * `const want: User = { id: expect.any(Number), name: 'ada' }`.
+ */
+export interface ExpectStatic {
+  (actual: unknown): Expectation
+  /** Anything but `null` and `undefined`. */
+  anything(): any
+  /** A value of this type: `expect.any(Number)` matches numbers (primitive or boxed), `expect.any(Date)` instances. */
+  any(type: abstract new (...args: never[]) => unknown): any
+  /** An object with at least these properties, compared with toEqual rules. */
+  objectContaining(subset: object): any
+  /** An array holding at least these items, in any order. */
+  arrayContaining(items: readonly unknown[]): any
+  stringContaining(text: string): any
+  stringMatching(pattern: string | RegExp): any
+  /** A number within `10^-digits / 2` of `n` (default 2 digits), like toBeCloseTo. */
+  closeTo(n: number, digits?: number): any
+  /** The inverse forms: `expect.not.objectContaining({ admin: true })`. */
+  not: {
+    objectContaining(subset: object): any
+    arrayContaining(items: readonly unknown[]): any
+    stringContaining(text: string): any
+    stringMatching(pattern: string | RegExp): any
+  }
+}
+
+export const expect: ExpectStatic = Object.assign(expectValue, {
+  anything: () => new Rule('Anything', (a) => a != null),
+  any: (type: abstract new (...args: never[]) => unknown) => {
+    if (typeof type !== 'function') throw new TypeError('expect.any() takes a constructor, like Number or Date')
+    const primitive = BOXED.get(type)
+    return new Rule(`Any<${type.name}>`, (a) => primitive?.(a) || a instanceof type)
+  },
+  objectContaining: objectContaining(false),
+  arrayContaining: arrayContaining(false),
+  stringContaining: stringContaining(false),
+  stringMatching: stringMatching(false),
+  closeTo: (n: number, digits = 2) => new Rule(`CloseTo ${n} (${digits} digits)`, (a) => typeof a === 'number' && Math.abs(n - a) < 10 ** -digits / 2),
+  not: {
+    objectContaining: objectContaining(true),
+    arrayContaining: arrayContaining(true),
+    stringContaining: stringContaining(true),
+    stringMatching: stringMatching(true),
+  },
+})
+
+/**
+ * The expected value as a diff should show it: a matcher that matched its actual value is replaced by that value, so
+ * only real differences are marked.
+ */
+function shown(expected: unknown, actual: unknown, seen = new WeakSet<object>()): unknown {
+  if (expected instanceof Asymmetric) return expected.matches(actual) ? actual : expected
+  // Cycles are shown as they are.
+  if (!isObject(expected) || !isObject(actual) || seen.has(expected)) return expected
+  seen.add(expected)
+  if (Array.isArray(expected)) return Array.isArray(actual) ? expected.map((e, i) => shown(e, actual[i], seen)) : expected
+  if (Object.getPrototypeOf(expected) !== Object.prototype) return expected
+  return Object.fromEntries(Object.entries(expected).map(([k, e]) => [k, shown(e, (actual as Record<string, unknown>)[k], seen)]))
 }

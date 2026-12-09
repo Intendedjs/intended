@@ -19,6 +19,7 @@ feature('Matchers', () => {
     { name: 'toStrictEqual', pass: () => expect({ a: 1 }).toStrictEqual({ a: 1 }), fail: () => expect({ a: 1, u: undefined }).toStrictEqual({ a: 1 }) },
     { name: 'toMatchObject', pass: () => expect({ a: 1, b: { c: 2, d: 3 } }).toMatchObject({ b: { c: 2 } }), fail: () => expect({ a: 1 }).toMatchObject({ a: 2 }) },
     { name: 'toContain', pass: () => expect([1, { x: 1 }]).toContain({ x: 1 }), fail: () => expect('abc').toContain('z') },
+    { name: 'toContainEqual', pass: () => expect([{ id: 1 }, { id: 2 }]).toContainEqual({ id: 2 }), fail: () => expect([{ id: 1 }]).toContainEqual({ id: 2 }) },
     { name: 'toHaveLength', pass: () => expect('abc').toHaveLength(3), fail: () => expect([]).toHaveLength(1) },
     { name: 'toHaveProperty', pass: () => expect({ a: { b: 1 } }).toHaveProperty('a.b', 1), fail: () => expect({ a: {} }).toHaveProperty(['a', 'b']) },
     { name: 'toMatch', pass: () => expect('hello').toMatch(/ell/), fail: () => expect('hello').toMatch('xyz') },
@@ -113,4 +114,61 @@ feature('Equality', () => {
       expect(new P()).toEqual({ x: 1 })
       expect(new P()).not.toStrictEqual({ x: 1 })
     })
+})
+
+feature('Asymmetric matchers', () => {
+  intent.each([
+    { name: 'anything', pass: () => expect({ a: 0 }).toEqual({ a: expect.anything() }), fail: () => expect({ a: null }).toEqual({ a: expect.anything() }) },
+    { name: 'any(Number)', pass: () => expect([1, new Number(2)]).toEqual([expect.any(Number), expect.any(Number)]), fail: () => expect(['1']).toEqual([expect.any(Number)]) },
+    { name: 'any(class)', pass: () => expect({ at: new Date(0) }).toEqual({ at: expect.any(Date) }), fail: () => expect({ at: '1970' }).toEqual({ at: expect.any(Date) }) },
+    {
+      name: 'objectContaining',
+      pass: () => expect({ user: { id: 1, name: 'ada', tags: ['x'] } }).toEqual({ user: expect.objectContaining({ name: 'ada', tags: ['x'] }) }),
+      fail: () => expect({ user: { id: 1 } }).toEqual({ user: expect.objectContaining({ name: 'ada' }) }),
+    },
+    { name: 'arrayContaining', pass: () => expect([3, 1, 2]).toEqual(expect.arrayContaining([2, 3])), fail: () => expect([1]).toEqual(expect.arrayContaining([1, 2])) },
+    { name: 'stringContaining', pass: () => expect({ msg: 'order 7 paid' }).toMatchObject({ msg: expect.stringContaining('paid') }), fail: () => expect('x').toEqual(expect.stringContaining('y')) },
+    { name: 'stringMatching', pass: () => expect(['id-42']).toEqual([expect.stringMatching(/^id-\d+$/)]), fail: () => expect(['id-x']).toEqual([expect.stringMatching('^id-\\d+$')]) },
+    { name: 'closeTo', pass: () => expect({ total: 0.1 + 0.2 }).toEqual({ total: expect.closeTo(0.3) }), fail: () => expect({ total: 0.31 }).toEqual({ total: expect.closeTo(0.3, 3) }) },
+    { name: 'not.objectContaining', pass: () => expect({ role: 'user' }).toEqual(expect.not.objectContaining({ role: 'admin' })), fail: () => expect({ role: 'admin' }).toEqual(expect.not.objectContaining({ role: 'admin' })) },
+    { name: 'not.arrayContaining', pass: () => expect([1, 2]).toEqual(expect.not.arrayContaining([3])), fail: () => expect([1, 3]).toEqual(expect.not.arrayContaining([3])) },
+  ])('expect.$name matches and mismatches correctly')
+    .then('the matching case passes', ({ pass }) => pass())
+    .and('the mismatching case throws an AssertionError', ({ fail }) => expect(fail).toThrow(AssertionError))
+
+  intent('they work wherever values are compared', () => {
+    expect([{ id: 7, at: new Date() }]).toContainEqual({ id: 7, at: expect.any(Date) })
+    expect({ a: { b: 'xyz' } }).toHaveProperty('a.b', expect.stringContaining('y'))
+    expect(() => {
+      throw Object.assign(new Error('nope'), { code: 'E42' })
+    }).toThrow({ code: expect.stringMatching(/^E\d+$/) })
+    expect({ id: 1, name: 'ada' }).toStrictEqual({ id: expect.any(Number), name: 'ada' })
+    expect({ id: 1 }).not.toEqual({ id: expect.any(String) })
+  })
+
+  intent('a typed expected value can hold them, as in Jest', () => {
+    type User = { id: number; name: string; created: Date }
+    const want: User = { id: expect.any(Number), name: 'ada', created: expect.any(Date) }
+    expect({ id: 3, name: 'ada', created: new Date() }).toEqual(want)
+  })
+
+  intent('a failing diff marks only real differences, and matchers read clearly')
+    .when('comparing with one matcher satisfied and one value wrong', () => ({
+      error: failureOf(() => expect({ id: 12, name: 'bob', at: new Date(0) }).toEqual({ id: expect.any(Number), name: 'ada', at: expect.any(Date) })),
+    }))
+    .then('the satisfied matchers are not in the diff', ({ error }) => expect(error.diff).toBe(diffLines("{\n  at: 1970-01-01T00:00:00.000Z,\n  id: 12,\n  name: 'ada'\n}", "{\n  at: 1970-01-01T00:00:00.000Z,\n  id: 12,\n  name: 'bob'\n}")))
+    .and('the message names each matcher', ({ error }) => expect(error.message).toBe("expected value to equal { id: Any<Number>, name: 'ada', at: Any<Date> }"))
+
+  intent('toStrictEqual compares prototypes, undefined properties and holes', () => {
+    class Point {
+      x = 1
+    }
+    expect(() => expect(new Point()).toStrictEqual({ x: 1 })).toThrow(AssertionError)
+    expect(() => expect({ a: 1, b: undefined }).toStrictEqual({ a: 1 })).toThrow(AssertionError)
+    expect(() => expect([, 1]).toStrictEqual([undefined, 1])).toThrow(AssertionError)
+    expect({ a: [1, { b: new Date(5) }] }).toStrictEqual({ a: [1, { b: new Date(5) }] })
+    expect(new Point()).toEqual({ x: 1 })
+  })
+
+  intent('toContainEqual needs a collection, not a string', () => expect(() => expect('abc').toContainEqual('a')).toThrow('to contain an item equal to'))
 })
