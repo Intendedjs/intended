@@ -1,27 +1,38 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runTests } from '@vscode/test-electron'
-import { build } from 'esbuild'
+import { build, type PluginBuild } from 'esbuild'
 import { defineEnvironment, intent, expect, step, type Tools } from 'intended'
 import type { RunSummary } from '../src/extension.ts'
+import { signLicense } from '../src/license.ts'
 import { removeDir } from '../../intended/test/helpers.ts'
 
 const PACKAGE = fileURLToPath(new URL('..', import.meta.url))
 const INTENDED = fileURLToPath(new URL('../../intended', import.meta.url))
 const e2e = { tags: ['e2e'], timeout: 300_000 }
 
-/** The extension and the in-editor suite, bundled the way VS Code loads them (CommonJS, `vscode` external). */
+/**
+ * The extension and the in-editor suite, bundled the way VS Code loads them (CommonJS, `vscode` external). The
+ * extension gets a license public key made here in place of the real one, and the suite keys signed with it.
+ */
 const bundles = defineEnvironment('bundles', {
   scope: 'worker',
   async setup() {
     const out = mkdtempSync(join(tmpdir(), 'intended-vscode-build-'))
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+    const secret = privateKey.export({ type: 'pkcs8', format: 'pem' }) as string
+    writeFileSync(join(out, 'license-key.ts'), `export const LICENSE_PUBLIC_KEY = ${JSON.stringify(publicKey.export({ type: 'spki', format: 'pem' }))}\n`)
+    const licenses = { valid: signLicense({ name: 'Test Team', seats: 3 }, secret), expired: signLicense({ name: 'Old Team', expires: '2020-01-31' }, secret) }
+    const testKey = { name: 'test license key', setup: (b: PluginBuild) => b.onResolve({ filter: /[/\\]license-key\.ts$/ }, () => ({ path: join(out, 'license-key.ts') })) }
     const common = { bundle: true, platform: 'node' as const, format: 'cjs' as const, target: 'node20', external: ['vscode'], logLevel: 'error' as const }
-    await build({ ...common, entryPoints: [join(PACKAGE, 'src/extension.ts')], outfile: join(PACKAGE, 'dist/extension.cjs') })
+    // dist/ gets the test key too; `vsce package` rebuilds it with the real one (vscode:prepublish).
+    await build({ ...common, entryPoints: [join(PACKAGE, 'src/extension.ts')], outfile: join(PACKAGE, 'dist/extension.cjs'), plugins: [testKey] })
     await build({ ...common, entryPoints: [join(PACKAGE, 'test/suite.ts')], outfile: join(out, 'suite.cjs') })
     await build({ ...common, entryPoints: [join(PACKAGE, 'test/suite-node.ts')], outfile: join(out, 'suite-node.cjs') })
-    return { suite: join(out, 'suite.cjs'), nodeSuite: join(out, 'suite-node.cjs'), out }
+    return { suite: join(out, 'suite.cjs'), nodeSuite: join(out, 'suite-node.cjs'), out, licenses }
   },
   teardown: ({ out }) => removeDir(out),
 })
@@ -36,7 +47,7 @@ const aWorkspace = step('a workspace with intents, a source file and a file that
 })
 
 type Seen = { id: string; label: string; line?: number; error?: string; children?: Seen[] }
-type Observed = { error?: string; activatedByWorkspace: boolean; tree: Seen[]; run: RunSummary; coverage: RunSummary; debug: RunSummary; stops: Array<{ file: string; line: number }>; rediscovered?: Seen; folderRun: RunSummary; continuousSupported: boolean; continuousFirst: RunSummary; continuousRerun: RunSummary; continuousStopped: boolean; explorer: { features: Shown[]; steps: Shown[]; latestFailure: string }; explorerRun: RunSummary; inspected: string; backToFailure: string }
+type Observed = { error?: string; activatedByWorkspace: boolean; tree: Seen[]; run: RunSummary; coverage: RunSummary; debug: RunSummary; stops: Array<{ file: string; line: number }>; rediscovered?: Seen; folderRun: RunSummary; continuousSupported: boolean; continuousFirst: RunSummary; continuousRerun: RunSummary; continuousStopped: boolean; explorer: { features: Shown[]; steps: Shown[]; latestFailure: string }; explorerRun: RunSummary; inspected: string; backToFailure: string; pro: { before: unknown; expired: unknown; entered: unknown; allowed: boolean; removed: unknown } }
 type Shown = { label: string; description?: string; icon: string; children?: Shown[] }
 
 const CART = 'cart.intent.ts::Cart > '
@@ -56,7 +67,7 @@ intent
         cachePath: join(PACKAGE, '.vscode-test'),
         extensionDevelopmentPath: PACKAGE,
         extensionTestsPath: bundles.suite,
-        extensionTestsEnv: { INTENDED_VSCODE_OUT: results },
+        extensionTestsEnv: { INTENDED_VSCODE_OUT: results, INTENDED_TEST_LICENSE: bundles.licenses.valid, INTENDED_TEST_LICENSE_EXPIRED: bundles.licenses.expired },
         launchArgs: [workspace, '--disable-extensions', '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', '--user-data-dir', profile],
       })
       return { seen: JSON.parse(readFileSync(results, 'utf8')) as Observed }
@@ -250,6 +261,9 @@ intent
       expect(seen.inspected).not.toContain('Failure')
       expect(seen.backToFailure).toContain('a discount applies</h2>')
     })
+    .and('Intended Pro starts off, refuses an expired key, and a valid key unlocks Pro features until it is removed', ({ seen }) =>
+      expect(seen.pro).toEqual({ before: null, expired: null, entered: { name: 'Test Team', seats: 3, plan: 'pro' }, allowed: true, removed: null }),
+    )
     .and('a new intent file appears without a refresh', ({ seen }) =>
       expect(seen.rediscovered).toEqual({ id: 'added.intent.ts', label: 'added.intent.ts', children: [{ id: 'added.intent.ts::added later', label: 'added later', line: 2, children: [{ id: 'added.intent.ts::added later::step:0', label: 'then added later', line: 2 }] }] }),
     )

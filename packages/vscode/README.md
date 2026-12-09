@@ -10,6 +10,10 @@ The Intended icon in the activity bar opens three views. Runs started there also
 - **Steps.** Your shared `steps()` groups, each listed where it is defined with how many intents use it. Under each group, every intent that uses it shows how the group's steps went there. Run a group to run every intent that uses it.
 - **Inspector.** The selected intent's last result: each step with its time, the failure with expected and received values (or a line diff for nested values), the context, files the run kept (screenshots, traces) and the command that reruns it. With nothing selected, it shows the latest failure. Click a step or a location to open it.
 
+## Intended Pro
+
+Everything above is free. Intended Pro adds paid features on top: run history and flakiness, a trace viewer and AI help. Run **Intended: Enter License Key…** and paste your key, or use the `...` menu of the Features view. The key is checked offline and kept in VS Code's secret storage on this machine. **Intended: License Status** shows who it is licensed to and until when, and **Intended: Remove License Key** removes it.
+
 ## The Testing view
 
 
@@ -51,4 +55,4 @@ pnpm --filter intended-vscode build   # bundle to dist/extension.cjs
 pnpm --filter intended-vscode e2e     # drive the extension in real VS Code 1.96 (the minimum) and stable
 ```
 
-The model (tree, results, coverage parsing) and the explorer's trees and Inspector page are tested on their own in `test/model.intent.ts` and `test/explorer.intent.ts` as part of `pnpm test`.
+License keys are Ed25519-signed and checked against the public key in `src/license-key.ts`; `scripts/license.ts` issues them with the private key, which never belongs in this repository. The model (tree, results, coverage parsing) and the explorer's trees and Inspector page are tested on their own in `test/model.intent.ts` and `test/explorer.intent.ts` as part of `pnpm test`.

@@ -134,6 +134,20 @@ export async function run(): Promise<void> {
     tracker.dispose()
     vscode.debug.removeBreakpoints(vscode.debug.breakpoints)
 
+    save('pro')
+    // Keys go in as the Enter License Key command takes them; an expired one changes nothing.
+    await a.pro.ready
+    const brief = () => (a.pro.license ? { name: a.pro.license.name, seats: a.pro.license.seats, plan: a.pro.license.plan } : null)
+    const pro: Record<string, unknown> = { before: brief() }
+    await vscode.commands.executeCommand('intended.pro.enterLicense', process.env.INTENDED_TEST_LICENSE_EXPIRED)
+    pro.expired = brief()
+    await vscode.commands.executeCommand('intended.pro.enterLicense', process.env.INTENDED_TEST_LICENSE)
+    pro.entered = brief()
+    pro.allowed = await a.pro.require('Run history')
+    await vscode.commands.executeCommand('intended.pro.removeLicense')
+    pro.removed = brief()
+    out.pro = pro
+
     save('folder')
     // Running a folder item (the run button on `auth`) runs the intents under it.
     done = next()

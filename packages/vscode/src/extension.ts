@@ -11,6 +11,7 @@ import * as vscode from 'vscode'
 import type { IntentMeta } from 'intended'
 import { buildTree, groupResults, intentIds, ndjsonParser, parseLcov, Results, toUpdates, type Loc, type Message, type Node, type Outcome, type Update } from './model.ts'
 import { registerExplorer, type ExplorerApi } from './explorer.ts'
+import { registerPro, type Pro } from './pro.ts'
 
 type Kind = 'run' | 'debug' | 'coverage' | 'update'
 
@@ -38,6 +39,8 @@ export interface Api {
   trace: string[]
   /** The Intended explorer's views. */
   explorer: ExplorerApi
+  /** Intended Pro: the license and the gate Pro features call. */
+  pro: Pro
 }
 
 /** The test output terminal needs CRLF line endings. */
@@ -496,7 +499,9 @@ export function activate(context: vscode.ExtensionContext): Api {
     onDidChange: explorerChanged.event,
   })
 
-  return { ready: discoverAll(), controller, onDidFinishRun: finished.event, runProfile, trace, explorer }
+  const pro = registerPro(context, log.info)
+
+  return { ready: discoverAll(), controller, onDidFinishRun: finished.event, runProfile, trace, explorer, pro }
 }
 
 export function deactivate() {}

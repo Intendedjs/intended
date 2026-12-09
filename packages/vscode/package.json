@@ -114,6 +114,26 @@
         "title": "Show Latest Failure",
         "category": "Intended",
         "icon": "$(target)"
+      },
+      {
+        "command": "intended.pro.enterLicense",
+        "title": "Enter License Key…",
+        "category": "Intended"
+      },
+      {
+        "command": "intended.pro.status",
+        "title": "License Status",
+        "category": "Intended"
+      },
+      {
+        "command": "intended.pro.buy",
+        "title": "Get Intended Pro",
+        "category": "Intended"
+      },
+      {
+        "command": "intended.pro.removeLicense",
+        "title": "Remove License Key",
+        "category": "Intended"
       }
     ],
     "menus": {
@@ -142,6 +162,21 @@
           "command": "intended.explorer.showLatestFailure",
           "when": "view == intended.inspector",
           "group": "navigation@1"
+        },
+        {
+          "command": "intended.pro.status",
+          "when": "view == intended.features",
+          "group": "pro@1"
+        },
+        {
+          "command": "intended.pro.enterLicense",
+          "when": "view == intended.features && !intended.pro",
+          "group": "pro@2"
+        },
+        {
+          "command": "intended.pro.buy",
+          "when": "view == intended.features && !intended.pro",
+          "group": "pro@3"
         }
       ],
       "view/item/context": [
@@ -174,6 +209,10 @@
         {
           "command": "intended.explorer.debug",
           "when": "false"
+        },
+        {
+          "command": "intended.pro.removeLicense",
+          "when": "intended.pro"
         }
       ]
     },
