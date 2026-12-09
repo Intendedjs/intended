@@ -26,14 +26,14 @@ const bundles = defineEnvironment('bundles', {
 })
 
 type Seen = { id: string; label: string; line?: number; error?: string; children?: Seen[] }
-type Observed = { error?: string; activatedByWorkspace: boolean; tree: Seen[]; run: RunSummary; coverage: RunSummary; debug: RunSummary; stops: Array<{ file: string; line: number }>; rediscovered?: Seen }
+type Observed = { error?: string; activatedByWorkspace: boolean; tree: Seen[]; run: RunSummary; coverage: RunSummary; debug: RunSummary; stops: Array<{ file: string; line: number }>; rediscovered?: Seen; continuousSupported: boolean; continuousFirst: RunSummary; continuousRerun: RunSummary; continuousStopped: boolean }
 
 const CART = 'cart.intent.ts::Cart > '
 const CHECKOUT = 'checkout.intent.ts::'
 const outcomes = (s: RunSummary) => Object.fromEntries(Object.entries(s.results).map(([id, o]) => [id.replace(CART, ''), o]))
 
 intent
-  .each([{ version: '1.96.0' }, { version: 'stable' }])('the extension runs, debugs and measures intents in VS Code $version', e2e)
+  .each([{ version: '1.96.0' }, { version: 'stable' }])('the extension runs, debugs, measures and continuously reruns intents in VS Code $version', e2e)
     .given(bundles)
     .and('a workspace with intents, a source file and a file that fails to load', (_, t) => {
       const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'intended-vscode-ws-')))
@@ -173,6 +173,15 @@ intent
       expect(outcomes(seen.debug)).toEqual(outcomes(seen.run))
       expect(seen.stops).toEqual([{ file: 'cart.intent.ts', line: 8 }])
     })
+    .and('the Run profile offers continuous run', ({ seen }) => expect(seen.continuousSupported).toBe(true))
+    .and('continuous run starts with a full run', ({ seen }) =>
+      expect(seen.continuousFirst).toMatchObject({ continuous: true, results: { [`${CART}a discount applies`]: 'failed', 'added.intent.ts::added later': 'passed' } }),
+    )
+    .and('saving a fix reruns only the affected file, and the result turns green', ({ seen }) => {
+      expect(seen.continuousRerun).toMatchObject({ continuous: true, results: { [`${CART}a discount applies`]: 'passed' } })
+      expect(Object.keys(seen.continuousRerun.results).every((id) => id.startsWith('cart.intent.ts::'))).toBe(true)
+    })
+    .and('turning continuous run off stops the watcher', ({ seen }) => expect(seen.continuousStopped).toBe(true))
     .and('a new intent file appears without a refresh', ({ seen }) =>
       expect(seen.rediscovered).toEqual({ id: 'added.intent.ts', label: 'added.intent.ts', children: [{ id: 'added.intent.ts::added later', label: 'added later', line: 2, children: [{ id: 'added.intent.ts::added later::step:0', label: 'then added later', line: 2 }] }] }),
     )

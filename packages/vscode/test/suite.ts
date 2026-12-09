@@ -1,7 +1,7 @@
 // Runs inside a real VS Code (see vscode.intent.ts). It drives the extension through VS Code's own commands and
 // records what it sees; the assertions live in vscode.intent.ts, where failures get Intended's diffs.
 /// <reference types="vscode" />
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as vscode from 'vscode'
 import type { Api, RunSummary } from '../src/extension.ts'
@@ -112,6 +112,24 @@ export async function run(): Promise<void> {
     // A new intent file shows up without a manual refresh.
     writeFileSync(join(root, 'added.intent.ts'), "import { intent } from 'intended'\nintent('added later', () => {})\n")
     out.rediscovered = await waitFor('the new file in the tree', () => tree(a.controller.items).find((i) => i.id === 'added.intent.ts'))
+
+    save('continuous')
+    // The Run profile's continuous toggle calls its handler with a continuous request, as here.
+    out.continuousSupported = a.runProfile.supportsContinuousRun
+    const continuous = new vscode.CancellationTokenSource()
+    done = next()
+    const watching = a.runProfile.runHandler(new vscode.TestRunRequest(undefined, undefined, a.runProfile, true), continuous.token)
+    out.continuousFirst = await done
+    // Fix the failing intent. File watchers can miss an edit made the instant they start, so keep saving until a rerun lands.
+    const cartFile = join(root, 'cart.intent.ts')
+    const fixed = readFileSync(cartFile, 'utf8').replace('toBe(9)', 'toBe(10)')
+    let saves = 0
+    done = next()
+    const resave = setInterval(() => writeFileSync(cartFile, `${fixed}// save ${++saves}\n`), 1_000)
+    out.continuousRerun = await done.finally(() => clearInterval(resave))
+    continuous.cancel()
+    await watching
+    out.continuousStopped = a.trace.some((line) => line.startsWith('continuous run stopped'))
   } catch (err) {
     out.error = err instanceof Error ? err.stack : String(err)
   }

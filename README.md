@@ -95,6 +95,7 @@ feature('Checkout', () => {
 | Tools | Steps get `(ctx, t)`. `t.cleanup(fn)`, `t.signal`, `t.attach(name, path)`, `t.namespace`, `t.worker`, `t.random()`, `t.mock`. |
 | Single step | `intent('adds', () => expect(add(1, 2)).toBe(3))` for pure checks. |
 | Table | `intent.each(rows)('adds $a and $b', ({ a, b, sum }) => expect(a + b).toBe(sum))`, or chain steps: `intent.each(rows)('withdraw $amount').given(...)` |
+| Assertions | `expect` has the Jest/Vitest matchers (`toEqual`, `toStrictEqual`, `toMatchObject`, `toContain`, `toContainEqual`, `toHaveProperty`, `toThrow`, number comparisons, ...) and asymmetric matchers inside any compared value: `expect(user).toEqual({ id: expect.any(Number), tags: expect.arrayContaining(['admin']) })`. Also `anything`, `objectContaining`, `stringContaining`, `stringMatching`, `closeTo` and `expect.not.*`. Diffs only mark what really differs. |
 | Promises | Any step or single-step body can be `async` or return a promise. `await expect(p).resolves.toBe(x)` / `.rejects.toThrow()`. A step that never settles times out. Load data with top-level `await`, or in an `async` feature body: `feature('users', async () => { intent.each(await loadUsers())(...) })`. |
 | Selection | `intent.only`, `intent.skip`, `intent.todo`, `intent.concurrent`, `{ tags }` |
 | Reuse | One step: `const anAccount = (n: number) => step(\`an account with $${n}\`, () => ({ account: new Account(n) }))`. A group: `const aShopper = steps('a shopper', (it) => it.given(aUser()).and(loggedIn()))`, then `.given(aShopper)`; check groups go in `.then()`. Whole intents: a function that declares them, called from each intent file; each file gets its own copy and ID. |
@@ -168,7 +169,7 @@ Useful flags: `--grep`, `--tag`, `--id`, `--shard 2/4`, `--isolation file|intent
 
 ## VS Code
 
-The [Intended extension](packages/vscode) puts intents in VS Code's Testing view, down to each `given`, `when` and `then` step. It shows failures inline at the failing line, with a diff. Debugging stops at breakpoints inside steps, with timeouts off. Coverage is drawn in the editor.
+The [Intended extension](packages/vscode) puts intents in VS Code's Testing view, down to each `given`, `when` and `then` step. It shows failures inline at the failing line, with a diff. Debugging stops at breakpoints inside steps, with timeouts off. Coverage is drawn in the editor. Continuous run reruns the intents a save affects.
 
 ## For AI agents
 

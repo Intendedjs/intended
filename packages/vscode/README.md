@@ -8,6 +8,7 @@ Run, debug and measure the coverage of [Intended](https://github.com/intendedjs/
 - **Coverage in the editor.** Run with Coverage shows covered and uncovered lines, branches and functions, including source files no intent loads.
 - **Snapshots.** A "Run and update snapshots" profile accepts changed snapshots, like `intended -u`.
 - **Always current.** Adding, editing or deleting an intent file updates the tree. A file that fails to load shows its error in the tree.
+- **Continuous run.** Turn on continuous run (the eye icon in the Testing view) and each save reruns the intents it affects, through `intended --watch`. Only the files that import what changed rerun.
 
 ## Requirements
 

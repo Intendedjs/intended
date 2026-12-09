@@ -75,6 +75,38 @@ feature('--watch', () => {
     .then('the first run covered both files', ({ first }) => expect(first).toContain('✓ 2 passed (2)'))
     .and('the rerun named the change and ran one file', ({ second }) => expect(second).toContain('changed math.ts: rerunning 1 file(s)'))
     .and('the broken intent was reported', ({ second }) => expect(second).toContain('✗ adds'))
+
+  intent('with --reporter ndjson, stdout stays pure NDJSON across reruns, for editors', { timeout: 30_000 })
+    .given(aGitProject)
+    .when('watching with ndjson and editing math.ts', async ({ dir }, t) => {
+      const child = spawn(process.execPath, [CLI, '--watch', '--reporter', 'ndjson'], { cwd: dir, env: { ...process.env, CI: '', NO_COLOR: '1' }, signal: t.signal })
+      const exited = new Promise<void>((resolve) => child.once('close', () => resolve()))
+      t.cleanup(() => {
+        child.kill()
+        return exited
+      })
+      child.on('error', () => {})
+      let stdout = ''
+      let stderr = ''
+      child.stdout.on('data', (d: Buffer) => (stdout += d))
+      child.stderr.on('data', (d: Buffer) => (stderr += d))
+      const until = async (done: () => boolean) => {
+        while (!done()) await new Promise((r) => setTimeout(r, 50))
+      }
+      await until(() => stderr.includes('watching for changes'))
+      const edit = (n: number) => writeFileSync(join(dir, 'math.ts'), `export const add = (a: number, b: number) => a - b // ${n}\n`)
+      let n = 0
+      edit(n)
+      const resave = setInterval(() => edit(++n), 1_000)
+      await until(() => stdout.split('"type":"run:end"').length > 2).finally(() => clearInterval(resave))
+      return { lines: stdout.trim().split('\n'), stderr }
+    })
+    .then('every stdout line is an event', ({ lines }) => expect(lines.every((l) => l.startsWith('{"v":1,"type":'))).toBe(true))
+    .and('each rerun is a complete run, from run:start to run:end', ({ lines }) => {
+      const types = lines.map((l) => (JSON.parse(l) as { type: string }).type).filter((type) => type === 'run:start' || type === 'run:end')
+      expect(types.slice(0, 4)).toEqual(['run:start', 'run:end', 'run:start', 'run:end'])
+    })
+    .and('the watch status went to stderr', ({ stderr }) => expect(stderr).toContain('changed math.ts: rerunning 1 file(s)'))
 })
 
 intent('--inspect debugs in one process with the inspector on and no timeouts')

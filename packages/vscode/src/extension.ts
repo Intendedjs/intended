@@ -22,6 +22,8 @@ export interface RunSummary {
   coverage: Array<{ file: string; covered: number; total: number }>
   /** Set when the run itself failed (the CLI could not start, a bug in the extension). */
   error?: string
+  /** One rerun of a continuous run (Run profile with continuous run on). */
+  continuous?: boolean
 }
 
 export interface Api {
@@ -29,6 +31,8 @@ export interface Api {
   ready: Promise<void>
   controller: vscode.TestController
   onDidFinishRun: vscode.Event<RunSummary>
+  /** The default Run profile, which supports continuous run. */
+  runProfile: vscode.TestRunProfile
   /** What the extension did, newest last (also in the Intended output channel). */
   trace: string[]
 }
@@ -71,7 +75,7 @@ const nodePath = () => vscode.workspace.getConfiguration('intended').get<string>
 const childEnv = () => ({ ...process.env, CI: '', FORCE_COLOR: '0', NO_COLOR: '1' })
 
 /** Runs the CLI (no shell: arguments go straight to the process) and collects its output. */
-function runCli(project: Project, args: string[], token?: vscode.CancellationToken, onStdout?: (s: string) => void) {
+function runCli(project: Project, args: string[], token?: vscode.CancellationToken, onStdout?: (s: string) => void, onStderr?: (s: string) => void) {
   return new Promise<{ code: number | null; stdout: string; stderr: string }>((done, fail) => {
     const child = spawn(nodePath(), [project.cli, ...args], { cwd: project.root, env: childEnv() })
     let stdout = ''
@@ -80,7 +84,10 @@ function runCli(project: Project, args: string[], token?: vscode.CancellationTok
       stdout += s
       onStdout?.(s)
     })
-    child.stderr.setEncoding('utf8').on('data', (s: string) => (stderr += s))
+    child.stderr.setEncoding('utf8').on('data', (s: string) => {
+      stderr += s
+      onStderr?.(s)
+    })
     child.on('error', fail)
     child.on('close', (code) => done({ code, stdout, stderr }))
     token?.onCancellationRequested(() => child.kill())
@@ -162,35 +169,41 @@ export function activate(context: vscode.ExtensionContext): Api {
   /** The project and tree node behind a test item (no node for a workspace folder item). */
   const lookup = (item: vscode.TestItem) => owners.get(item)
 
+  /** What a request runs, per project: the intent IDs to enqueue and the CLI arguments that select them. */
+  function selection(request: vscode.TestRunRequest) {
+    const excluded = new Set(intentIds((request.exclude ?? []).flatMap((i) => lookup(i)?.entry?.node ?? [])))
+    // Group the request by project. No `include` means everything.
+    const plan = new Map<Project, Node[] | 'all'>()
+    if (!request.include) for (const p of projects.values()) plan.set(p, 'all')
+    for (const item of request.include ?? []) {
+      const found = lookup(item)
+      if (!found) continue
+      if (!found.entry) plan.set(found.project, 'all')
+      else if (plan.get(found.project) !== 'all') plan.set(found.project, [...((plan.get(found.project) as Node[] | undefined) ?? []), found.entry.node])
+    }
+    return [...plan].flatMap(([project, nodes]) => {
+      const allIds = intentIds([...project.items.values()].filter((e) => e.node.kind === 'file').map((e) => e.node))
+      const ids = (nodes === 'all' ? allIds : intentIds(nodes)).filter((id) => !excluded.has(id))
+      // ponytail: one --id per intent; a filter by file or tag would keep very large selections under OS command-line limits.
+      const select = nodes === 'all' && !excluded.size ? [] : ids.flatMap((id) => ['--id', id])
+      return ids.length ? [{ project, ids, select }] : []
+    })
+  }
+
   async function runHandler(kind: Kind, request: vscode.TestRunRequest, token: vscode.CancellationToken) {
+    if (request.continuous) return continuous(request, token)
     log.info(`${kind} requested: ${request.include?.map((i) => i.id).join(', ') ?? 'everything'}`)
     const run = controller.createTestRun(request, undefined, kind !== 'debug')
     const summary: RunSummary = { kind, results: {}, messages: {}, output: '', coverage: [] }
     try {
-      const excluded = new Set(intentIds((request.exclude ?? []).flatMap((i) => lookup(i)?.entry?.node ?? [])))
-      // Group the request by project. No `include` means everything.
-      const plan = new Map<Project, Node[] | 'all'>()
-      if (!request.include) for (const p of projects.values()) plan.set(p, 'all')
-      for (const item of request.include ?? []) {
-        const found = lookup(item)
-        if (!found) continue
-        if (!found.entry) plan.set(found.project, 'all')
-        else if (plan.get(found.project) !== 'all') plan.set(found.project, [...((plan.get(found.project) as Node[] | undefined) ?? []), found.entry.node])
-      }
-
-      for (const [project, nodes] of plan) {
+      for (const { project, ids, select } of selection(request)) {
         if (token.isCancellationRequested) break
-        const allIds = intentIds([...project.items.values()].filter((e) => e.node.kind === 'file').map((e) => e.node))
-        const ids = (nodes === 'all' ? allIds : intentIds(nodes)).filter((id) => !excluded.has(id))
-        if (!ids.length) continue
         for (const id of ids) {
           const entry = project.items.get(id)
           if (!entry) continue
           run.enqueued(entry.item)
           entry.item.children.forEach((c) => run.enqueued(c))
         }
-        // ponytail: one --id per intent; a filter by file or tag would keep very large selections under OS command-line limits.
-        const select = nodes === 'all' && !excluded.size ? [] : ids.flatMap((id) => ['--id', id])
         const args = [...select, ...(kind === 'coverage' ? ['--coverage'] : []), ...(kind === 'update' ? ['-u'] : [])]
         const groups = groupResults([...project.items.values()].map((e) => e.node))
         const apply = (u: Update) => {
@@ -221,6 +234,48 @@ export function activate(context: vscode.ExtensionContext): Api {
       run.end()
       finished.fire(summary)
     }
+  }
+
+  /**
+   * Continuous run: `intended --watch` for the selection, until turned off. The CLI reruns the intent files a change
+   * affects; each rerun (run:start to run:end) becomes its own test run, so results update as you save.
+   */
+  async function continuous(request: vscode.TestRunRequest, token: vscode.CancellationToken) {
+    log.info(`continuous run requested: ${request.include?.map((i) => i.id).join(', ') ?? 'everything'}`)
+    await Promise.all(
+      selection(request).map(async ({ project, select }) => {
+        let batch: { run: vscode.TestRun; summary: RunSummary; groups: (u: Update) => Update[] } | undefined
+        const parse = ndjsonParser((e) => {
+          // A rerun opens with run:start (or run:error, when it cannot start) and always closes with run:end.
+          batch ??= {
+            run: controller.createTestRun(new vscode.TestRunRequest(request.include, request.exclude, request.profile, true)),
+            summary: { kind: 'run', continuous: true, results: {}, messages: {}, output: '', coverage: [] },
+            groups: groupResults([...project.items.values()].map((x) => x.node)),
+          }
+          const { run, summary, groups } = batch
+          for (const u of toUpdates(e)) {
+            applyUpdate(project, run, summary, u)
+            for (const g of groups(u)) applyUpdate(project, run, summary, g)
+          }
+          if (e.type !== 'run:end') return
+          run.end()
+          finished.fire(summary)
+          batch = undefined
+        })
+        const args = [...select, '--watch', '--reporter', 'ndjson']
+        log.info(`intended ${args.join(' ')} (continuous)`)
+        try {
+          // Watch status ("changed x: rerunning 1 file(s)") arrives on stderr while NDJSON owns stdout.
+          const res = await runCli(project, args, token, parse, (text) => text.trim() && log.info(text.trim()))
+          log.info(`continuous run stopped (exit ${res.code})`)
+        } catch (err) {
+          log.error(`continuous run failed: ${err instanceof Error ? err.message : String(err)}`)
+        } finally {
+          // Turned off mid-rerun: close it rather than leave it spinning.
+          batch?.run.end()
+        }
+      }),
+    )
   }
 
   function applyUpdate(project: Project, run: vscode.TestRun, summary: RunSummary, u: Update) {
@@ -344,7 +399,9 @@ export function activate(context: vscode.ExtensionContext): Api {
 
   const profile = (label: string, kind: vscode.TestRunProfileKind, k: Kind, isDefault: boolean) =>
     controller.createRunProfile(label, kind, (request, token) => runHandler(k, request, token), isDefault)
-  profile('Run', vscode.TestRunProfileKind.Run, 'run', true)
+  const runProfile = profile('Run', vscode.TestRunProfileKind.Run, 'run', true)
+  // The "continuous run" toggle: rerun on save through `intended --watch`.
+  runProfile.supportsContinuousRun = true
   profile('Run and update snapshots', vscode.TestRunProfileKind.Run, 'update', false)
   profile('Debug', vscode.TestRunProfileKind.Debug, 'debug', true)
   profile('Coverage', vscode.TestRunProfileKind.Coverage, 'coverage', true).loadDetailedCoverage = async (_run, coverage) =>
@@ -366,7 +423,7 @@ export function activate(context: vscode.ExtensionContext): Api {
   }
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(changed), { dispose: () => clearTimeout(timer) })
 
-  return { ready: discoverAll(), controller, onDidFinishRun: finished.event, trace }
+  return { ready: discoverAll(), controller, onDidFinishRun: finished.event, runProfile, trace }
 }
 
 export function deactivate() {}

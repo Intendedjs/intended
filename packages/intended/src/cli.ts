@@ -235,9 +235,7 @@ async function runOnce(opts: RunOptions, v: Values): Promise<number> {
 /** Prints the coverage table, writes `.intended/coverage/lcov.info`, and applies `--coverage-min`. */
 function reportCoverage(coverage: Coverage, root: string, v: Values, exitCode: number): number {
   const summary = summarize(coverage)
-  // Machine-readable reporters own stdout.
-  const toStdout = !(v.reporter ?? []).some((r) => /^(ndjson|junit)$/.test(r) && !v.output)
-  const out = toStdout ? process.stdout : process.stderr
+  const out = humanOut(v)
   out.write(renderCoverage(summary, root))
   const dir = join(root, '.intended', 'coverage')
   mkdirSync(dir, { recursive: true })
@@ -251,8 +249,14 @@ function reportCoverage(coverage: Coverage, root: string, v: Values, exitCode: n
   return exitCode
 }
 
+/** Where text for people goes: stdout, unless a machine-readable reporter (ndjson, junit) owns it. */
+function humanOut(v: Values): NodeJS.WriteStream {
+  return (v.reporter ?? []).some((r) => /^(ndjson|junit)$/.test(r) && !v.output) ? process.stderr : process.stdout
+}
+
 async function watchLoop(opts: RunOptions, v: Values): Promise<number> {
   const root = resolve(opts.root ?? process.cwd())
+  const out = humanOut(v)
   await runOnce(opts, v)
   const pending = new Set<string>()
   let timer: NodeJS.Timeout | undefined
@@ -268,8 +272,8 @@ async function watchLoop(opts: RunOptions, v: Values): Promise<number> {
         const files = await intentFiles(opts)
         const affected = affectedTestFiles(files, changed)
         const rel = changed.map((c) => c.slice(root.length + 1)).join(', ')
-        if (!affected.length) return void process.stdout.write(`\nchanged ${rel}: no intents affected\n`)
-        process.stdout.write(`\nchanged ${rel}: rerunning ${affected.length} file(s)\n`)
+        if (!affected.length) return void out.write(`\nchanged ${rel}: no intents affected\n`)
+        out.write(`\nchanged ${rel}: rerunning ${affected.length} file(s)\n`)
         await runOnce({ ...opts, paths: affected }, v)
       }).catch((err: unknown) => {
         // One broken rerun must not stop the watcher.
@@ -277,7 +281,7 @@ async function watchLoop(opts: RunOptions, v: Values): Promise<number> {
       })
     }, 150)
   })
-  process.stdout.write('\nwatching for changes (ctrl-c to exit)\n')
+  out.write('\nwatching for changes (ctrl-c to exit)\n')
   return new Promise(() => {}) // runs until interrupted
 }
 
