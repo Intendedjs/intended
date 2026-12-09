@@ -26,6 +26,7 @@
     "Testing"
   ],
   "type": "module",
+  "icon": "media/icon.png",
   "engines": {
     "vscode": "^1.96.0"
   },
