@@ -37,6 +37,9 @@ export interface Api {
   trace: string[]
 }
 
+/** The test output terminal needs CRLF line endings. */
+const crlf = (s: string) => s.replace(/\r?\n/g, '\r\n')
+
 const INTENT_GLOB = '**/*.intent.{ts,mts,cts,js,mjs,cjs}'
 
 class Project {
@@ -166,17 +169,14 @@ export function activate(context: vscode.ExtensionContext): Api {
     }
   }
 
-  /** The project and tree node behind a test item (no node for a workspace folder item). */
-  const lookup = (item: vscode.TestItem) => owners.get(item)
-
   /** What a request runs, per project: the intent IDs to enqueue and the CLI arguments that select them. */
   function selection(request: vscode.TestRunRequest) {
-    const excluded = new Set(intentIds((request.exclude ?? []).flatMap((i) => lookup(i)?.entry?.node ?? [])))
+    const excluded = new Set(intentIds((request.exclude ?? []).flatMap((i) => owners.get(i)?.entry?.node ?? [])))
     // Group the request by project. No `include` means everything.
     const plan = new Map<Project, Node[] | 'all'>()
     if (!request.include) for (const p of projects.values()) plan.set(p, 'all')
     for (const item of request.include ?? []) {
-      const found = lookup(item)
+      const found = owners.get(item)
       if (!found) continue
       if (!found.entry) plan.set(found.project, 'all')
       else if (plan.get(found.project) !== 'all') plan.set(found.project, [...((plan.get(found.project) as Node[] | undefined) ?? []), found.entry.node])
@@ -205,11 +205,7 @@ export function activate(context: vscode.ExtensionContext): Api {
           entry.item.children.forEach((c) => run.enqueued(c))
         }
         const args = [...select, ...(kind === 'coverage' ? ['--coverage'] : []), ...(kind === 'update' ? ['-u'] : [])]
-        const groups = groupResults([...project.items.values()].map((e) => e.node))
-        const apply = (u: Update) => {
-          applyUpdate(project, run, summary, u)
-          for (const g of groups(u)) applyUpdate(project, run, summary, g)
-        }
+        const apply = applier(project, run, summary)
         const parse = ndjsonParser((e) => toUpdates(e).forEach(apply))
         log.info(`intended ${args.join(' ') || '(all intents)'} (${kind})`)
         if (kind === 'debug') await debug(project, args, parse, token)
@@ -218,7 +214,7 @@ export function activate(context: vscode.ExtensionContext): Api {
           log.info(`intended exited with ${res.code}`)
           if (res.stderr.trim()) {
             // Coverage tables and warnings go to stderr while NDJSON owns stdout.
-            run.appendOutput(res.stderr.replace(/\r?\n/g, '\r\n'))
+            run.appendOutput(crlf(res.stderr))
             summary.output += res.stderr
           }
         }
@@ -229,7 +225,7 @@ export function activate(context: vscode.ExtensionContext): Api {
       const message = err instanceof Error ? (err.stack ?? err.message) : String(err)
       summary.error = message
       log.error(message)
-      run.appendOutput(`Intended: ${message}\n`.replace(/\r?\n/g, '\r\n'))
+      run.appendOutput(crlf(`Intended: ${message}\n`))
     } finally {
       run.end()
       finished.fire(summary)
@@ -244,19 +240,16 @@ export function activate(context: vscode.ExtensionContext): Api {
     log.info(`continuous run requested: ${request.include?.map((i) => i.id).join(', ') ?? 'everything'}`)
     await Promise.all(
       selection(request).map(async ({ project, select }) => {
-        let batch: { run: vscode.TestRun; summary: RunSummary; groups: (u: Update) => Update[] } | undefined
+        let batch: { run: vscode.TestRun; summary: RunSummary; apply: (u: Update) => void } | undefined
         const parse = ndjsonParser((e) => {
           // A rerun opens with run:start (or run:error, when it cannot start) and always closes with run:end.
-          batch ??= {
-            run: controller.createTestRun(new vscode.TestRunRequest(request.include, request.exclude, request.profile, true)),
-            summary: { kind: 'run', continuous: true, results: {}, messages: {}, output: '', coverage: [] },
-            groups: groupResults([...project.items.values()].map((x) => x.node)),
+          if (!batch) {
+            const run = controller.createTestRun(new vscode.TestRunRequest(request.include, request.exclude, request.profile, true))
+            const summary: RunSummary = { kind: 'run', continuous: true, results: {}, messages: {}, output: '', coverage: [] }
+            batch = { run, summary, apply: applier(project, run, summary) }
           }
-          const { run, summary, groups } = batch
-          for (const u of toUpdates(e)) {
-            applyUpdate(project, run, summary, u)
-            for (const g of groups(u)) applyUpdate(project, run, summary, g)
-          }
+          const { run, summary, apply } = batch
+          toUpdates(e).forEach(apply)
           if (e.type !== 'run:end') return
           run.end()
           finished.fire(summary)
@@ -278,6 +271,15 @@ export function activate(context: vscode.ExtensionContext): Api {
     )
   }
 
+  /** Applies each update to the run, then the step group outcomes it completes. */
+  function applier(project: Project, run: vscode.TestRun, summary: RunSummary) {
+    const groups = groupResults([...project.items.values()].map((e) => e.node))
+    return (u: Update) => {
+      applyUpdate(project, run, summary, u)
+      for (const g of groups(u)) applyUpdate(project, run, summary, g)
+    }
+  }
+
   function applyUpdate(project: Project, run: vscode.TestRun, summary: RunSummary, u: Update) {
     const entry = 'id' in u && u.id !== undefined ? project.items.get(u.id) : undefined
     switch (u.type) {
@@ -287,12 +289,12 @@ export function activate(context: vscode.ExtensionContext): Api {
       case 'output': {
         summary.output += u.text
         const loc = entry?.node.loc
-        run.appendOutput(u.text.replace(/\r?\n/g, '\r\n'), loc ? project.location(loc) : undefined, entry?.item)
+        run.appendOutput(crlf(u.text), loc ? project.location(loc) : undefined, entry?.item)
         return
       }
       case 'error': {
         summary.output += `${u.message}\n`
-        run.appendOutput(`${u.message}\n`.replace(/\r?\n/g, '\r\n'))
+        run.appendOutput(crlf(`${u.message}\n`))
         const file = u.file ? project.items.get(u.file) : undefined
         if (file) run.errored(file.item, new vscode.TestMessage(u.message))
         return

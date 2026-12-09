@@ -293,7 +293,7 @@ function expectValue(actual: unknown): Expectation {
  * Recursive equality. Like Jest's toEqual it ignores prototypes and `undefined` properties; `strict` (toStrictEqual)
  * compares both. Asymmetric matchers (`expect.any(Number)`) match on either side.
  */
-export function equals(a: unknown, b: unknown, strict = false, seen = new Map<object, object>()): boolean {
+function equals(a: unknown, b: unknown, strict = false, seen = new Map<object, object>()): boolean {
   if (b instanceof Asymmetric) return b.matches(a)
   if (a instanceof Asymmetric) return a.matches(b)
   if (Object.is(a, b)) return true
@@ -349,38 +349,24 @@ function pick(actual: object, expected: object): unknown {
 }
 
 /** A value that matches by rule instead of by equality: `expect.any(Number)`, `expect.objectContaining({...})`. */
-export abstract class Asymmetric {
-  readonly inverse: boolean
-  constructor(inverse = false) {
+class Asymmetric {
+  private readonly text: string
+  private readonly rule: (actual: unknown) => boolean
+  private readonly inverse: boolean
+  constructor(text: string, rule: (actual: unknown) => boolean, inverse = false) {
+    this.text = text
+    this.rule = rule
     this.inverse = inverse
   }
   matches(actual: unknown): boolean {
-    return this.test(actual) !== this.inverse
+    return this.rule(actual) !== this.inverse
   }
-  protected abstract test(actual: unknown): boolean
-  protected abstract describe(): string
   /** How it reads in messages and diffs: `Any<Number>`, `ObjectContaining { id: 1 }`. */
   [inspect.custom](): string {
-    return `${this.inverse ? 'Not' : ''}${this.describe()}`
+    return `${this.inverse ? 'Not' : ''}${this.text}`
   }
   toJSON(): string {
     return this[inspect.custom]()
-  }
-}
-
-class Rule extends Asymmetric {
-  private readonly rule: (actual: unknown) => boolean
-  private readonly text: string
-  constructor(text: string, rule: (actual: unknown) => boolean, inverse = false) {
-    super(inverse)
-    this.text = text
-    this.rule = rule
-  }
-  protected test(actual: unknown) {
-    return this.rule(actual)
-  }
-  protected describe() {
-    return this.text
   }
 }
 
@@ -397,12 +383,12 @@ const BOXED = new Map<unknown, (v: unknown) => boolean>([
 ])
 
 const objectContaining = (inverse: boolean) => (subset: object) =>
-  new Rule(`ObjectContaining ${short(subset)}`, (a) => isObject(a) && Object.entries(subset).every(([k, e]) => k in a && equals((a as Record<string, unknown>)[k], e)), inverse)
+  new Asymmetric(`ObjectContaining ${short(subset)}`, (a) => isObject(a) && Object.entries(subset).every(([k, e]) => k in a && equals((a as Record<string, unknown>)[k], e)), inverse)
 const arrayContaining = (inverse: boolean) => (items: readonly unknown[]) =>
-  new Rule(`ArrayContaining ${short(items)}`, (a) => Array.isArray(a) && items.every((e) => a.some((x) => equals(x, e))), inverse)
-const stringContaining = (inverse: boolean) => (text: string) => new Rule(`StringContaining ${short(text)}`, (a) => typeof a === 'string' && a.includes(text), inverse)
+  new Asymmetric(`ArrayContaining ${short(items)}`, (a) => Array.isArray(a) && items.every((e) => a.some((x) => equals(x, e))), inverse)
+const stringContaining = (inverse: boolean) => (text: string) => new Asymmetric(`StringContaining ${short(text)}`, (a) => typeof a === 'string' && a.includes(text), inverse)
 const stringMatching = (inverse: boolean) => (pattern: string | RegExp) =>
-  new Rule(`StringMatching ${short(pattern)}`, (a) => typeof a === 'string' && (typeof pattern === 'string' ? new RegExp(pattern) : pattern).test(a), inverse)
+  new Asymmetric(`StringMatching ${short(pattern)}`, (a) => typeof a === 'string' && (typeof pattern === 'string' ? new RegExp(pattern) : pattern).test(a), inverse)
 
 /**
  * Asymmetric matchers return `any` (as in Jest), so they fit inside typed expected values:
@@ -432,17 +418,17 @@ export interface ExpectStatic {
 }
 
 export const expect: ExpectStatic = Object.assign(expectValue, {
-  anything: () => new Rule('Anything', (a) => a != null),
+  anything: () => new Asymmetric('Anything', (a) => a != null),
   any: (type: abstract new (...args: never[]) => unknown) => {
     if (typeof type !== 'function') throw new TypeError('expect.any() takes a constructor, like Number or Date')
     const primitive = BOXED.get(type)
-    return new Rule(`Any<${type.name}>`, (a) => primitive?.(a) || a instanceof type)
+    return new Asymmetric(`Any<${type.name}>`, (a) => primitive?.(a) || a instanceof type)
   },
   objectContaining: objectContaining(false),
   arrayContaining: arrayContaining(false),
   stringContaining: stringContaining(false),
   stringMatching: stringMatching(false),
-  closeTo: (n: number, digits = 2) => new Rule(`CloseTo ${n} (${digits} digits)`, (a) => typeof a === 'number' && Math.abs(n - a) < 10 ** -digits / 2),
+  closeTo: (n: number, digits = 2) => new Asymmetric(`CloseTo ${n} (${digits} digits)`, (a) => typeof a === 'number' && Math.abs(n - a) < 10 ** -digits / 2),
   not: {
     objectContaining: objectContaining(true),
     arrayContaining: arrayContaining(true),

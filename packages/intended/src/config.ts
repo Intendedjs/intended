@@ -1,12 +1,25 @@
 import type { CoverageConfig } from './coverage.ts'
 import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { glob } from 'node:fs/promises'
+import { basename, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Environment } from './env.ts'
 import type { Isolation } from './events.ts'
 import type { Redact } from './format.ts'
 
 export type Pool = 'threads' | 'processes'
+
+/** Absolute paths of the files under `root` that match `include` and not `exclude`, never inside a `skipDirs` folder. Sorted. */
+export async function findFiles(root: string, include: string[], exclude: string[], skipDirs: ReadonlySet<string>): Promise<string[]> {
+  const skip = (p: unknown) => skipDirs.has(typeof p === 'string' ? basename(p) : (p as { name: string }).name)
+  const collect = async (patterns: string[]) => {
+    const out = new Set<string>()
+    for await (const f of glob(patterns, { cwd: root, exclude: skip })) out.add(resolve(root, f))
+    return out
+  }
+  const excluded = exclude.length ? await collect(exclude) : new Set<string>()
+  return [...(await collect(include))].filter((f) => !excluded.has(f) && !relative(root, f).split(sep).some((part) => skipDirs.has(part))).sort()
+}
 
 export interface RunSettings {
   isolation: Isolation
@@ -34,7 +47,7 @@ export interface Config extends Partial<RunSettings> {
 
 export const defineConfig = (config: Config): Config => config
 
-export const CONFIG_NAMES = ['intended.config.ts', 'intended.config.mts', 'intended.config.js', 'intended.config.mjs']
+const CONFIG_NAMES = ['intended.config.ts', 'intended.config.mts', 'intended.config.js', 'intended.config.mjs']
 
 export function findConfig(root: string, explicit?: string): string | undefined {
   if (explicit) {

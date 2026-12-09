@@ -9,7 +9,7 @@ export function registerInternalDir(url: string | URL): void {
   internalDirs.push(fileURLToPath(new URL('.', url)))
 }
 
-export interface Frame {
+interface Frame {
   file: string
   line: number
   column: number
@@ -32,10 +32,13 @@ export function parseFrames(stack: string | undefined): Frame[] {
 export const isUserFrame = (f: Frame) =>
   !f.file.includes(`${sep}node_modules${sep}`) && !internalDirs.some((d) => f.file.startsWith(d))
 
+/** `file` relative to `root`, with `/` separators on every platform. */
+export const posixRelative = (root: string, file: string) => relative(root, file).split(sep).join('/')
+
 /** First frame in user code, as `file:line:col` relative to `root`. */
 export function userLocation(stack: string | undefined, root: string): string | undefined {
   const frame = parseFrames(stack).find(isUserFrame)
-  return frame && `${relative(root, frame.file).split(sep).join('/')}:${frame.line}:${frame.column}`
+  return frame && `${posixRelative(root, frame.file)}:${frame.line}:${frame.column}`
 }
 
 /** Removes framework, node_modules and node: internal frames, and makes paths relative. */

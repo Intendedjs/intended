@@ -1,7 +1,8 @@
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, openSync, writeFileSync, writeSync } from 'node:fs'
 import { dirname, relative } from 'node:path'
-import { FAILING, type EventOf, type IntentMeta, type RunEvent, type Status } from './events.ts'
-import { renderSnapshot } from './format.ts'
+import { stripVTControlCharacters } from 'node:util'
+import { displayTitle, FAILING, NOTABLE, Tracker, type EventOf, type IntentMeta, type RunEvent, type Status } from './events.ts'
+import { escapeXml, renderSnapshot } from './format.ts'
 import { html } from './html-report.ts'
 
 export interface Reporter {
@@ -27,31 +28,11 @@ const palette = (on: boolean) => {
 
 const ICON: Record<Status, string> = { passed: '✓', failed: '✗', timeout: '✗', crashed: '✗', blocked: '-', skipped: '○', todo: '□', flaky: '~' }
 
-/** Feature path and title from an ID, without the internal row hash of `each` intents. */
-const displayTitle = (id: string) => id.split('::').slice(1).join('::').replace(/ \[[0-9a-z]+(#\d+)?\]$/, '')
 
 const line = (loc: string) => Number(/:(\d+):\d+$/.exec(loc)?.[1] ?? 0)
 
 const indent = (text: string, pad: string) => text.split('\n').map((l) => pad + l).join('\n')
 
-/** Collects final-attempt steps and logs per intent; shared by the human reporters. */
-class Tracker {
-  steps = new Map<string, EventOf<'step:end'>[]>()
-  logs = new Map<string, string[]>()
-  track(e: RunEvent) {
-    if (e.type === 'intent:start') {
-      // Each attempt starts clean: reports show the final attempt's steps and output.
-      this.steps.set(e.id, [])
-      this.logs.set(e.id, [])
-    }
-    else if (e.type === 'step:end') this.steps.get(e.id)?.push(e)
-    else if (e.type === 'log' && e.id) {
-      const l = this.logs.get(e.id) ?? []
-      l.push(e.text)
-      this.logs.set(e.id, l)
-    }
-  }
-}
 
 export function formatFailure(end: EventOf<'intent:end'>, steps: EventOf<'step:end'>[], logs: string[], color = false): string {
   const p = palette(color)
@@ -81,7 +62,7 @@ export function formatFailure(end: EventOf<'intent:end'>, steps: EventOf<'step:e
 }
 
 function formatError(e: NonNullable<EventOf<'step:end'>['error']>, pad: string, p: ReturnType<typeof palette>) {
-  const lines = [(e.name ? `${e.name}: ` : '') + e.message].join('').split('\n').map((l) => (l.trim() ? pad + l : ''))
+  const lines = ((e.name ? `${e.name}: ` : '') + e.message).split('\n').map((l) => (l.trim() ? pad + l : ''))
   if (e.ambiguous) lines.push(`${pad}${p.yellow('(ambiguous: several concurrent intents were running)')}`)
   if (e.diff) lines.push(indent(e.diff.split('\n').map((l) => (l.startsWith('-') ? p.green(l) : l.startsWith('+') ? p.red(l) : l)).join('\n'), pad))
   if (e.loc) lines.push(p.dim(`${pad}at ${e.loc}`))
@@ -115,7 +96,7 @@ export function compact(o: ReporterOptions): Reporter {
     onEvent(e) {
       t.track(e)
       if (e.type === 'run:error') o.write(`${p.red('error')}: ${e.message}\n${e.stack ? indent(e.stack, '  ') + '\n' : ''}`)
-      if (e.type === 'intent:end' && e.final && (FAILING.has(e.status) || e.status === 'flaky'))
+      if (e.type === 'intent:end' && e.final && NOTABLE.has(e.status))
         o.write(formatFailure(e, t.steps.get(e.id) ?? [], t.logs.get(e.id) ?? [], o.color) + '\n\n')
       if (e.type === 'run:end') o.write(`${e.status === 'passed' ? p.green('✓ ') : ''}${summaryLine(e, p)}\n`)
     },
@@ -159,12 +140,12 @@ export function tree(o: ReporterOptions): Reporter {
           const steps = t.steps.get(end.id) ?? []
           const singleStep = steps.length === 1 && steps[0]!.title === end.title
           for (const s of singleStep ? [] : steps) {
-            const sc = s.status === 'passed' ? p.dim : s.status === 'blocked' ? p.dim : p.red
+            const sc = s.status === 'passed' || s.status === 'blocked' ? p.dim : p.red
             o.write(sc(`      ${s.keyword} ${s.title}${s.status === 'blocked' ? ' (blocked)' : ''}`) + '\n')
           }
         }
       }
-      const bad = ends.filter((x) => FAILING.has(x.status) || x.status === 'flaky')
+      const bad = ends.filter((x) => NOTABLE.has(x.status))
       if (bad.length) {
         o.write(`\n${p.bold('Failures')}\n\n`)
         for (const end of bad) o.write(formatFailure(end, t.steps.get(end.id) ?? [], t.logs.get(end.id) ?? [], o.color) + '\n\n')
@@ -191,11 +172,12 @@ export function ndjson(o: ReporterOptions): Reporter {
   const path = o.output
   if (!path) return { onEvent: (e) => o.write(JSON.stringify(e) + '\n') }
   mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, '')
-  return { onEvent: (e) => appendFileSync(path, JSON.stringify(e) + '\n') }
+  // One descriptor for the whole run; each event is still written (and visible to followers) as it happens.
+  const fd = openSync(path, 'w')
+  return { onEvent: (e) => void writeSync(fd, JSON.stringify(e) + '\n') }
 }
 
-const xml = (s: string) => s.replace(/[<>&"']/g, (c) => `&${{ '<': 'lt', '>': 'gt', '&': 'amp', '"': 'quot', "'": 'apos' }[c]};`).replace(/\x1b\[[0-9;]*m/g, '')
+const xml = (s: string) => escapeXml(stripVTControlCharacters(s))
 
 export function junit(o: ReporterOptions): Reporter {
   const out = toFile(o.output, o.write)

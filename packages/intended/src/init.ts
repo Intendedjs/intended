@@ -35,7 +35,7 @@ intent('overdrawing is refused')
   .and('the balance is unchanged', ({ account }) => expect(account.balance).toBe(10))
 `
 
-export const AGENT_GUIDE = `## Testing with Intended
+const AGENT_GUIDE = `## Testing with Intended
 
 Tests are \`*.intent.ts\` files using given/when/then with typed context.
 

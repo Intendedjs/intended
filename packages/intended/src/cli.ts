@@ -211,6 +211,9 @@ function runFlags(v: Values): Partial<RunOptions> {
   }
 }
 
+/** Reporters that produce one machine-readable document: `--output` applies to them, and without it they own stdout. */
+const MACHINE = new Set(['ndjson', 'junit'])
+
 function makeReporters(v: Values): Reporter[] {
   const tty = !!process.stdout.isTTY && !process.env.CI
   const color = process.env.FORCE_COLOR ? process.env.FORCE_COLOR !== '0' : tty && !process.env.NO_COLOR
@@ -219,7 +222,7 @@ function makeReporters(v: Values): Reporter[] {
     const [name, file] = spec.split('=') as [string, string | undefined]
     const factory = REPORTERS[name as ReporterName]
     if (!factory) throw new Error(`unknown reporter "${name}" (${Object.keys(REPORTERS).join(', ')})`)
-    const output = file ?? (name === 'ndjson' || name === 'junit' ? v.output : undefined)
+    const output = file ?? (MACHINE.has(name) ? v.output : undefined)
     return factory({ write: (s) => process.stdout.write(s), color: color && !output, live: tty && name === 'tree', ...(output ? { output } : {}) })
   })
 }
@@ -251,7 +254,7 @@ function reportCoverage(coverage: Coverage, root: string, v: Values, exitCode: n
 
 /** Where text for people goes: stdout, unless a machine-readable reporter (ndjson, junit) owns it. */
 function humanOut(v: Values): NodeJS.WriteStream {
-  return (v.reporter ?? []).some((r) => /^(ndjson|junit)$/.test(r) && !v.output) ? process.stderr : process.stdout
+  return (v.reporter ?? []).some((spec) => MACHINE.has(spec) && !v.output) ? process.stderr : process.stdout
 }
 
 async function watchLoop(opts: RunOptions, v: Values): Promise<number> {

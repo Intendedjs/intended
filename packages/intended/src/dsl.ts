@@ -169,7 +169,7 @@ const NO_FEATURE: FeatureScope = { names: [], locs: [] }
 
 const RANK: Record<StepKind | 'start', number> = { start: -1, given: 0, when: 1, then: 2 }
 
-export class DeclarationError extends Error {
+class DeclarationError extends Error {
   override name = 'DeclarationError'
 }
 
@@ -417,7 +417,7 @@ export const intent: IntentApi = Object.assign(make('run', false), {
   todo: (title: string, options?: IntentOptions) => void declare('todo', false, title, options),
 })
 
-export function stableJson(value: unknown): string {
+function stableJson(value: unknown): string {
   return JSON.stringify(value, (_k, v: unknown) =>
     v && typeof v === 'object' && !Array.isArray(v)
       ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)))

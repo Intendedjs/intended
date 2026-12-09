@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, relative, sep } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { inspect } from 'node:util'
+import { posixRelative } from './stack.ts'
 
 // Snapshot files are Markdown, one fenced block per snapshot, so they read and diff well in review:
 //
@@ -11,7 +12,7 @@ import { inspect } from 'node:util'
 //   ```
 
 /** `test/cart.intent.ts` → `test/__snapshots__/cart.intent.ts.snap.md` */
-export const snapshotPath = (testFile: string) => join(dirname(testFile), '__snapshots__', `${basename(testFile)}.snap.md`)
+const snapshotPath = (testFile: string) => join(dirname(testFile), '__snapshots__', `${basename(testFile)}.snap.md`)
 
 /**
  * Strings are stored as they are (text, HTML, CLI output); everything else through a deterministic `util.inspect`.
@@ -61,13 +62,14 @@ const read = (file: string) => (existsSync(file) ? parseSnapshots(readFileSync(f
  */
 export type SnapshotReport = { file: string; key: string; intentId: string; attempt: number; write?: string; inline?: { line: number; column: number } }
 
-export type SnapshotCheck = { pass: boolean; message: string; expected?: string; actual?: string }
+type SnapshotCheck = { pass: boolean; message: string; expected?: string; actual?: string }
 
 /** Worker side: compares against the files as they were when the run started. */
 export class SnapshotMatcher {
   private files = new Map<string, Map<string, string>>()
   private counters = new Map<string, number>()
-  private seen = new Set<string>()
+  /** Snapshot keys already used, per intent. */
+  private seen = new Map<string, Set<string>>()
   private attempts = new Map<string, number>()
   private readonly opts: { update: boolean; ci: boolean; report: (r: SnapshotReport) => void }
 
@@ -79,7 +81,7 @@ export class SnapshotMatcher {
   reset(intentId: string, attempt: number) {
     this.counters.set(intentId, 0)
     this.attempts.set(intentId, attempt)
-    for (const k of this.seen) if (k.startsWith(`${intentId}\0`)) this.seen.delete(k)
+    this.seen.set(intentId, new Set())
   }
 
   /** `toMatchInlineSnapshot(stored)`: compares with the literal in the source; writes go back to the call site. */
@@ -109,8 +111,9 @@ export class SnapshotMatcher {
     const n = (this.counters.get(intent.id) ?? 0) + 1
     if (name === undefined) this.counters.set(intent.id, n)
     const key = `${intent.id.slice(intent.id.indexOf('::') + 2)} #${name ?? n}`
-    if (this.seen.has(`${intent.id}\0${key}`)) return { pass: false, message: `snapshot name "${name}" is used twice in this intent` }
-    this.seen.add(`${intent.id}\0${key}`)
+    const seen = this.seen.get(intent.id) ?? this.seen.set(intent.id, new Set()).get(intent.id)!
+    if (seen.has(key)) return { pass: false, message: `snapshot name "${name}" is used twice in this intent` }
+    seen.add(key)
 
     const actual = serialize(value)
     const expected = stored.get(key)
@@ -147,13 +150,11 @@ export function reconcileSnapshots(opts: {
   update: boolean
 }): SnapshotSummary {
   const summary: SnapshotSummary = { written: 0, updated: 0, obsolete: 0, removed: 0 }
-  // Only an intent's final attempt counts: earlier attempts failed, and their writes must not land.
-  const last = new Map<string, number>()
-  for (const r of opts.reports) last.set(r.intentId, Math.max(last.get(r.intentId) ?? 0, r.attempt))
-  const final = new Map(opts.reports.filter((r) => r.attempt === last.get(r.intentId) && !r.inline).map((r) => [`${r.file}\0${r.key}`, r]))
+  const final = new Map(finalAttempts(opts.reports).filter((r) => !r.inline).map((r) => [`${r.file}\0${r.key}`, r]))
+  const byFile = Map.groupBy(final.values(), (r) => r.file)
   for (const testFile of opts.testFiles) {
     const file = snapshotPath(testFile)
-    const reports = [...final.values()].filter((r) => r.file === file)
+    const reports = byFile.get(file) ?? []
     if (!reports.length && !existsSync(file)) continue
     const stored = read(file)
     const next = new Map(stored)
@@ -223,11 +224,13 @@ const INLINE = 'toMatchInlineSnapshot'
  * Writes inline snapshot values into a source file. Each edit points at the call (the `toMatchInlineSnapshot` name, as
  * V8 reports it). Edits whose call cannot be found or whose argument is not a plain literal are returned as `failed`.
  */
-export function rewriteInline(source: string, edits: { line: number; column: number; value: string }[]): { code: string; failed: { line: number; column: number; reason: string }[] } {
+export function rewriteInline(source: string, edits: { line: number; column: number; value: string }[]): { code: string; failed: { line: number; column: number; reason: string }[]; written: number; updated: number } {
   const lineStarts = [0]
   for (let i = 0; i < source.length; i++) if (source[i] === '\n') lineStarts.push(i + 1)
   const failed: { line: number; column: number; reason: string }[] = []
   const changes: { start: number; end: number; text: string }[] = []
+  // Calls that already held a literal are updates; empty calls are first writes.
+  let updated = 0
   for (const e of edits) {
     const fail = (reason: string) => void failed.push({ line: e.line, column: e.column, reason })
     const lineStart = lineStarts[e.line - 1]
@@ -267,25 +270,24 @@ export function rewriteInline(source: string, edits: { line: number; column: num
       fail('the snapshot is not a literal')
       continue
     }
+    if (quote !== ')') updated++
     const callLine = source.lastIndexOf('\n', name) + 1
     const indent = /^[ \t]*/.exec(source.slice(callLine))![0]
     changes.push({ start, end: i, text: renderInline(e.value, indent) })
   }
   let code = source
   for (const c of changes.sort((a, b) => b.start - a.start)) code = code.slice(0, c.start) + c.text + code.slice(c.end)
-  return { code, failed }
+  return { code, failed, written: changes.length - updated, updated }
 }
 
-export type InlineResult = { written: number; updated: number; errors: string[] }
+type InlineResult = { written: number; updated: number; errors: string[] }
 
 /** Coordinator side: applies inline snapshot writes from final attempts. A call site that got different values is not written. */
 export function writeInlineSnapshots(reports: SnapshotReport[], root: string): InlineResult {
   const result: InlineResult = { written: 0, updated: 0, errors: [] }
-  const last = new Map<string, number>()
-  for (const r of reports) last.set(r.intentId, Math.max(last.get(r.intentId) ?? 0, r.attempt))
   const byFile = new Map<string, Map<string, { line: number; column: number; values: Set<string> }>>()
-  for (const r of reports) {
-    if (!r.inline || r.write === undefined || r.attempt !== last.get(r.intentId)) continue
+  for (const r of finalAttempts(reports)) {
+    if (!r.inline || r.write === undefined) continue
     const sites = byFile.get(r.file) ?? new Map()
     byFile.set(r.file, sites)
     const site = sites.get(r.key) ?? { ...r.inline, values: new Set<string>() }
@@ -293,7 +295,7 @@ export function writeInlineSnapshots(reports: SnapshotReport[], root: string): I
     site.values.add(r.write)
   }
   for (const [file, sites] of byFile) {
-    const rel = relative(root, file).split(sep).join('/')
+    const rel = posixRelative(root, file)
     const edits: { line: number; column: number; value: string }[] = []
     for (const site of sites.values()) {
       if (site.values.size > 1) result.errors.push(`inline snapshot at ${rel}:${site.line}:${site.column} got ${site.values.size} different values (a loop or a table?). It was not written: use toMatchSnapshot there`)
@@ -301,18 +303,18 @@ export function writeInlineSnapshots(reports: SnapshotReport[], root: string): I
     }
     if (!edits.length) continue
     const source = readFileSync(file, 'utf8')
-    const { code, failed } = rewriteInline(source, edits)
+    const { code, failed, written, updated } = rewriteInline(source, edits)
     for (const f of failed) result.errors.push(`inline snapshot at ${rel}:${f.line}:${f.column} was not written: ${f.reason}`)
-    // A site that had a literal before counts as updated.
-    for (const e of edits) if (!failed.some((f) => f.line === e.line && f.column === e.column)) (hadLiteral(source, e) ? result.updated++ : result.written++)
+    result.written += written
+    result.updated += updated
     if (code !== source) writeFileSync(file, code)
   }
   return result
 }
 
-function hadLiteral(source: string, at: { line: number; column: number }): boolean {
-  let start = 0
-  for (let l = 1; l < at.line; l++) start = source.indexOf('\n', start) + 1
-  const name = source.indexOf(INLINE, start + at.column - 1)
-  return !/^\s*\(\s*\)/.test(source.slice(name + INLINE.length))
+/** Only an intent's final attempt counts: earlier attempts failed, and their writes must not land. */
+function finalAttempts(reports: SnapshotReport[]): SnapshotReport[] {
+  const last = new Map<string, number>()
+  for (const r of reports) last.set(r.intentId, Math.max(last.get(r.intentId) ?? 0, r.attempt))
+  return reports.filter((r) => r.attempt === last.get(r.intentId))
 }

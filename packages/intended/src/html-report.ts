@@ -1,10 +1,10 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, extname, join, resolve } from 'node:path'
-import { FAILING, type ErrorInfo, type EventOf, type RunEvent, type Status } from './events.ts'
-import { renderSnapshot } from './format.ts'
+import { displayTitle as path, FAILING, Tracker, type ErrorInfo, type EventOf, type RunEvent, type Status } from './events.ts'
+import { escapeXml as esc, renderSnapshot } from './format.ts'
 import type { Reporter, ReporterOptions } from './reporters.ts'
 
-type Intent = { end: EventOf<'intent:end'>; steps: EventOf<'step:end'>[]; logs: string[]; attempts: number }
+type Intent = { end: EventOf<'intent:end'>; steps: EventOf<'step:end'>[]; logs: string[] }
 
 const ICON: Record<Status, string> = { passed: '✓', failed: '✗', timeout: '✗', crashed: '✗', blocked: '–', skipped: '○', todo: '□', flaky: '~' }
 const GROUP: Record<Status, string> = { passed: 'passed', failed: 'failed', timeout: 'failed', crashed: 'failed', blocked: 'failed', flaky: 'flaky', skipped: 'skipped', todo: 'todo' }
@@ -12,10 +12,7 @@ const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
 /** Marks a folder as ours, so a rerun may replace it and nothing else ever gets deleted. */
 const GENERATOR = '<meta name="generator" content="Intended">'
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&${{ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', "'": '#39' }[c]};`)
 const ms = (n: number) => (n < 1000 ? `${n} ms` : `${(n / 1000).toFixed(n < 10_000 ? 2 : 1)} s`)
-/** Feature path and title from an ID, without the internal row hash of `each` intents. */
-const path = (id: string) => id.split('::').slice(1).join('::').replace(/ \[[0-9a-z]+(#\d+)?\]$/, '')
 
 /**
  * A self-contained HTML report: one folder with index.html and copies of every artifact, so CI can
@@ -28,22 +25,15 @@ export function html(o: ReporterOptions): Reporter {
   if (existsSync(dir) && readdirSync(dir).length && !ours())
     throw new Error(`html report: ${dir} is not empty and does not hold an Intended report; pick another folder (html=<dir>)`)
   const intents = new Map<string, Intent>()
-  const steps = new Map<string, EventOf<'step:end'>[]>()
-  const logs = new Map<string, string[]>()
+  const t = new Tracker()
   const errors: EventOf<'run:error'>[] = []
   let start: EventOf<'run:start'> | undefined
   return {
     onEvent(e: RunEvent) {
+      t.track(e)
       if (e.type === 'run:start') start = e
       else if (e.type === 'run:error') errors.push(e)
-      else if (e.type === 'intent:start') {
-        // Each attempt starts clean: the report shows the final attempt.
-        steps.set(e.id, [])
-        logs.set(e.id, [])
-      }
-      else if (e.type === 'step:end') steps.get(e.id)?.push(e)
-      else if (e.type === 'log' && e.id) logs.set(e.id, [...(logs.get(e.id) ?? []), e.text])
-      else if (e.type === 'intent:end' && e.final) intents.set(e.id, { end: e, steps: steps.get(e.id) ?? [], logs: logs.get(e.id) ?? [], attempts: e.attempt })
+      else if (e.type === 'intent:end' && e.final) intents.set(e.id, { end: e, steps: t.steps.get(e.id) ?? [], logs: t.logs.get(e.id) ?? [] })
       else if (e.type === 'run:end') {
         rmSync(join(dir, 'artifacts'), { recursive: true, force: true })
         mkdirSync(join(dir, 'artifacts'), { recursive: true })
@@ -65,7 +55,7 @@ function copier(dir: string) {
   }
 }
 
-export function renderReport(r: { start?: EventOf<'run:start'>; end: EventOf<'run:end'>; errors: EventOf<'run:error'>[]; intents: Intent[]; copy: (file: string) => string | undefined }): string {
+function renderReport(r: { start?: EventOf<'run:start'>; end: EventOf<'run:end'>; errors: EventOf<'run:error'>[]; intents: Intent[]; copy: (file: string) => string | undefined }): string {
   const counts = { all: r.intents.length, failed: 0, flaky: 0, passed: 0, skipped: 0, todo: 0 } as Record<string, number>
   for (const i of r.intents) counts[GROUP[i.end.status]]!++
   const byFile = [...Map.groupBy(r.intents, (i) => i.end.file)].sort(([a], [b]) => a.localeCompare(b))

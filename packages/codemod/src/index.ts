@@ -267,6 +267,23 @@ export function transform(source: string, fileName = 'file.ts'): Result {
   }
 
   /** Converts one `it.each` table, or returns why it cannot. */
+  const modeOf = (parent: Suite, modifier: string | undefined) => (parent.mode === 'skip' || modifier === 'skip' ? 'skip' : modifier === 'only' || parent.mode === 'only' ? 'only' : modifier)
+
+  /** Writes the converted intent: one line when it needs no setup, otherwise `.given()` steps for its environments and per-test setup. */
+  const emitIntent = (call: ts.CallExpression, target: ts.Node, head: string, titleText: string, opts: string, fn: Fn, body: string, stack: Suite[]) => {
+    const tail = target === call ? '' : source.slice(call.getEnd(), target.getEnd())
+    const envs = stack.filter((s) => s.env).map((s) => s.env!)
+    const each = eachStep(stack)
+    if (!envs.length && !each) {
+      edits.push({ start: call.getStart(sf), end: call.getEnd() + tail.length, text: `${head}(${titleText}${opts}, ${body})${tail}` })
+      return
+    }
+    const pad = `${indentOf(target)}  `
+    const steps = [...envs, ...(each ? [each] : [])].map((name, i) => `.${i ? 'and' : 'given'}(${name})`)
+    steps.push(`.then(${titleText}, ${reindent(fn, body)})`)
+    edits.push({ start: call.getStart(sf), end: call.getEnd() + tail.length, text: `${head}(${titleText}${opts})\n${steps.map((st) => pad + st).join('\n')}${tail}` })
+  }
+
   const convertEach = (call: ts.CallExpression, inner: ts.CallExpression | ts.TaggedTemplateExpression, modifier: string | undefined, stack: Suite[]): string | undefined => {
     if (modifier && !['only', 'skip', 'concurrent'].includes(modifier)) return `${modifier} tables are not supported`
     const [title, fn, third] = call.arguments
@@ -307,25 +324,14 @@ export function transform(source: string, fileName = 'file.ts'): Result {
     tests++
     used.add('intent')
     const parent = stack.at(-1)!
-    const mode = parent.mode === 'skip' || modifier === 'skip' ? 'skip' : modifier === 'only' || parent.mode === 'only' ? 'only' : modifier
+    const mode = modeOf(parent, modifier)
     const quote = title.getText(sf)[0]!
     const text = eachTitle(title.text, shape, keys).replaceAll('\\', '\\\\').replaceAll(quote, `\\${quote}`).replaceAll('\n', '\\n')
     const titleText = `${quote}${text}${quote}`
     const ms = timeout ?? (third && ts.isNumericLiteral(third) ? third.text : undefined) ?? parent.timeout
     const opts = ms ? `, { timeout: ${ms} }` : ''
     const body = fnText(fn, local, undefined, true)
-    const head = `intent${mode ? `.${mode}` : ''}.each(${rowsText})`
-    const tail = target === call ? '' : source.slice(call.getEnd(), target.getEnd())
-    const envs = stack.filter((s) => s.env).map((s) => s.env!)
-    const each = eachStep(stack)
-    if (!envs.length && !each) {
-      edits.push({ start: call.getStart(sf), end: call.getEnd() + tail.length, text: `${head}(${titleText}${opts}, ${body})${tail}` })
-      return undefined
-    }
-    const pad = `${indentOf(target)}  `
-    const steps = [...envs, ...(each ? [each] : [])].map((name, i) => `.${i ? 'and' : 'given'}(${name})`)
-    steps.push(`.then(${titleText}, ${reindent(fn, body)})`)
-    edits.push({ start: call.getStart(sf), end: call.getEnd() + tail.length, text: `${head}(${titleText}${opts})\n${steps.map((st) => pad + st).join('\n')}${tail}` })
+    emitIntent(call, target, `intent${mode ? `.${mode}` : ''}.each(${rowsText})`, titleText, opts, fn, body, stack)
     return undefined
   }
 
@@ -379,10 +385,8 @@ export function transform(source: string, fileName = 'file.ts'): Result {
     tests++
     const [title, fn, third] = call.arguments
     const titleText = title?.getText(sf) ?? "''"
-    const mode = parent.mode === 'skip' || modifier === 'skip' ? 'skip' : modifier === 'only' || parent.mode === 'only' ? 'only' : modifier
+    const mode = modeOf(parent, modifier)
     const target = ts.isExpressionStatement(call.parent) ? call.parent : call
-    const end = target === call ? call.getEnd() : target.getEnd()
-    const tail = target === call ? '' : source.slice(call.getEnd(), target.getEnd())
 
     if (!isFn(fn) || mode === 'todo') {
       used.add('intent')
@@ -393,19 +397,8 @@ export function transform(source: string, fileName = 'file.ts'): Result {
     const ms = timeout ?? (third && ts.isNumericLiteral(third) ? third.text : undefined) ?? parent.timeout
     const opts = ms ? `, { timeout: ${ms} }` : ''
     const body = fnText(fn, local, shared ? ctxFor(stack) : undefined)
-    const head = `intent${mode ? `.${mode}` : ''}`
     used.add('intent')
-
-    const envs = stack.filter((s) => s.env).map((s) => s.env!)
-    const each = eachStep(stack)
-    if (!envs.length && !each) {
-      edits.push({ start: call.getStart(sf), end, text: `${head}(${titleText}${opts}, ${body})${tail}` })
-      return true
-    }
-    const pad = `${indentOf(target)}  `
-    const steps = [...envs, ...(each ? [each] : [])].map((name, i) => `.${i ? 'and' : 'given'}(${name})`)
-    steps.push(`.then(${titleText}, ${reindent(fn, body)})`)
-    edits.push({ start: call.getStart(sf), end, text: `${head}(${titleText}${opts})\n${steps.map((s) => pad + s).join('\n')}${tail}` })
+    emitIntent(call, target, `intent${mode ? `.${mode}` : ''}`, titleText, opts, fn, body, stack)
     return true
   }
 

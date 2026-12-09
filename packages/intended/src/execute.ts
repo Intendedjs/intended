@@ -1,4 +1,5 @@
 import type { MockTracker } from 'node:test'
+import { stripVTControlCharacters } from 'node:util'
 import type { Artifact, ErrorInfo, RunEvent, Status, Unversioned } from './events.ts'
 import { fnv1a, type IntentDef, type StepDef, type Tools } from './dsl.ts'
 import { diffLines } from './diff.ts'
@@ -203,7 +204,6 @@ async function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<
   }
 }
 
-const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '')
 
 export function toErrorInfo(err: unknown, root: string): ErrorInfo {
   let ambiguous = false
@@ -214,7 +214,7 @@ export function toErrorInfo(err: unknown, root: string): ErrorInfo {
   if (!(err instanceof Error)) return { message: `non-error thrown: ${short(err)}`, ...(ambiguous ? { ambiguous } : {}) }
   const e = err as Error & { expected?: unknown; actual?: unknown; diff?: string; code?: string; operator?: string; showDiff?: boolean; matcherResult?: { expected?: unknown; actual?: unknown } }
   // Playwright-style messages carry ANSI codes and a long "Call log"; keep the diagnosis, drop the noise.
-  const info: ErrorInfo = { message: stripAnsi(e.message).split('\n\nCall log:')[0]!.trimEnd() }
+  const info: ErrorInfo = { message: stripVTControlCharacters(e.message).split('\n\nCall log:')[0]!.trimEnd() }
   if (e.name && e.name !== 'Error' && e.name !== 'AssertionError') info.name = e.name
   if (e.code === 'ERR_ASSERTION') {
     // node:assert: keep only the first line of its message; we render our own diff.

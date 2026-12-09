@@ -105,3 +105,23 @@ export type EventOf<T extends RunEvent['type']> = Extract<RunEvent, { type: T }>
 export type Unversioned<E> = E extends RunEvent ? Omit<E, 'v'> : never
 
 export const FAILING: ReadonlySet<Status> = new Set(['failed', 'timeout', 'crashed'])
+/** Final results worth reporting in detail, with steps, output and a rerun command. */
+export const NOTABLE: ReadonlySet<Status> = new Set([...FAILING, 'flaky'])
+
+/** Feature path and title from an ID, without the internal row hash of `each` intents. */
+export const displayTitle = (id: string) => id.split('::').slice(1).join('::').replace(/ \[[0-9a-z]+(#\d+)?\]$/, '')
+
+/** Collects final-attempt steps and logs per intent; shared by the human reporters. */
+export class Tracker {
+  steps = new Map<string, EventOf<'step:end'>[]>()
+  logs = new Map<string, string[]>()
+  track(e: RunEvent) {
+    if (e.type === 'intent:start') {
+      // Each attempt starts clean: reports show the final attempt's steps and output.
+      this.steps.set(e.id, [])
+      this.logs.set(e.id, [])
+    }
+    else if (e.type === 'step:end') this.steps.get(e.id)?.push(e)
+    else if (e.type === 'log' && e.id) this.logs.get(e.id)?.push(e.text)
+  }
+}

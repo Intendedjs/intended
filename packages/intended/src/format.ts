@@ -6,7 +6,10 @@ export type Redact = (key: string, value: unknown) => unknown
 const SECRET_KEY = /passw(or)?d|passphrase|secret|token|api[-_]?key|authorization|cookie|credential/i
 // `pass` only as a whole segment (`pass`, `db_pass`, `dbPass`), so `passes` and `bypass` stay visible.
 const isSecret = (key: string) => SECRET_KEY.test(key) || /(^|[_-])pass$/i.test(key) || /[a-z0-9]Pass$/.test(key)
-export const REDACTED = '[redacted]'
+const REDACTED = '[redacted]'
+
+/** Escapes text for HTML and XML. */
+export const escapeXml = (s: string) => s.replace(/[&<>"']/g, (c) => `&${{ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', "'": 'apos' }[c]};`)
 
 const LIMITS = { depth: 4, keys: 30, items: 50, string: 200, total: 8_000 }
 

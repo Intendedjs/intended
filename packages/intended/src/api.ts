@@ -1,14 +1,13 @@
-import { existsSync, statSync } from 'node:fs'
-import { glob } from 'node:fs/promises'
+import { statSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
-import { basename, relative, resolve, sep } from 'node:path'
+import { relative, resolve, sep } from 'node:path'
 import { readDurations, readLastRun, writeDurations, writeLastRun, type FailureRecord } from './cache.ts'
 import { affectedTestFiles, gitChangedFiles } from './changed.ts'
-import { findConfig, loadConfig, type Config, type Pool, type RunSettings } from './config.ts'
+import { findConfig, findFiles, loadConfig, type Config, type Pool, type RunSettings } from './config.ts'
 import { completeCoverage, merge, type Coverage } from './coverage.ts'
 import { reconcileSnapshots, writeInlineSnapshots, type SnapshotReport, type SnapshotSummary } from './snapshots.ts'
 import type { FromWorker } from './worker.ts'
-import { FAILING, SCHEMA_VERSION, type EventOf, type IntentMeta, type Isolation, type RunEvent, type Unversioned } from './events.ts'
+import { FAILING, NOTABLE, SCHEMA_VERSION, type EventOf, type IntentMeta, type Isolation, type RunEvent, type Unversioned } from './events.ts'
 import { rerunCommand } from './execute.ts'
 import { spawnWorker, type WorkerHandle } from './pool.ts'
 import { seededRandom, shuffle } from './random.ts'
@@ -109,32 +108,19 @@ async function prepare(opts: SelectOptions & Partial<RunSettings> & { inspect?: 
   if (opts.inspect) Object.assign(settings, { pool: 'processes', workers: 1, isolation: 'serial', timeout: DEBUG_TIMEOUT, retries: 0 })
   if (settings.isolation === 'serial') settings.workers = 1
 
-  const files = await findFiles(root, config)
+  const files = await findFiles(root, config.include ?? DEFAULT_INCLUDE, config.exclude ?? [], SKIP_DIRS)
   let selected = files
   if (opts.paths?.length) {
-    const targets = opts.paths.map((p) => resolve(process.cwd(), p))
-    selected = selected.filter((f) =>
-      targets.some((t, i) =>
-        existsSync(t) ? f === t || (statSync(t).isDirectory() && f.startsWith(t + sep)) : relative(root, f).includes(opts.paths![i]!),
-      ),
-    )
+    // A path that exists selects that file or everything under that folder; anything else matches as a substring.
+    const targets = opts.paths.map((p) => {
+      const path = resolve(process.cwd(), p)
+      const stat = statSync(path, { throwIfNoEntry: false })
+      return { p, path, exists: !!stat, dir: !!stat?.isDirectory() }
+    })
+    selected = selected.filter((f) => targets.some((t) => (t.exists ? f === t.path || (t.dir && f.startsWith(t.path + sep)) : relative(root, f).includes(t.p))))
   }
   if (opts.changed) selected = affectedTestFiles(selected, gitChangedFiles(root, opts.changed === true ? 'HEAD' : opts.changed))
   return { root, config, ...(configPath ? { configPath } : {}), settings, files: selected, ...(opts.inspect ? { inspect: opts.inspect } : {}) }
-}
-
-async function findFiles(root: string, config: Config): Promise<string[]> {
-  const exclude = (p: unknown) => SKIP_DIRS.has(typeof p === 'string' ? basename(p) : (p as { name: string }).name)
-  const collect = async (patterns: string[]) => {
-    const out = new Set<string>()
-    for await (const f of glob(patterns, { cwd: root, exclude })) out.add(resolve(root, f))
-    return out
-  }
-  const excluded = config.exclude?.length ? await collect(config.exclude) : new Set<string>()
-  const found = [...(await collect(config.include ?? DEFAULT_INCLUDE))].filter(
-    (f) => !excluded.has(f) && !relative(root, f).split(sep).some((part) => SKIP_DIRS.has(part)),
-  )
-  return found.sort()
 }
 
 interface Discovery {
@@ -198,7 +184,6 @@ async function withPool<T>(prep: Prepared, count: number, extra: { runId: string
         repeat: extra.repeat,
         bail: extra.bail,
         maxConcurrency: prep.settings.maxConcurrency,
-        runHandles: {},
         basePort: prep.settings.basePort,
         ...(extra.coverage ? { coverage: true } : {}),
         ...(extra.updateSnapshots ? { updateSnapshots: true } : {}),
@@ -321,7 +306,7 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
   const seed = opts.seed ?? 0
   const durations = readDurations(prep.root)
   const results = new Map<string, FailureRecord>()
-  let runTeardowns: Array<() => unknown> = []
+  const runTeardowns: Array<() => unknown> = []
 
   let exitCode: RunResult['exitCode']
   try {
@@ -385,7 +370,10 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
             durations[e.id] = e.durationMs
             passed.add(e.id)
           }
-          if (FAILING.has(e.status) || e.status === 'flaky') results.set(e.id, { end: e, steps: steps.get(e.id) ?? [], logs: logs.get(e.id) ?? [] })
+          if (NOTABLE.has(e.status)) results.set(e.id, { end: e, steps: steps.get(e.id) ?? [], logs: logs.get(e.id) ?? [] })
+          // Only failing and flaky intents keep their steps and output, in the cache.
+          steps.delete(e.id)
+          logs.delete(e.id)
           if (FAILING.has(e.status) && opts.bail && ++failures >= opts.bail && !stopping) {
             stopping = true
             for (const w of workers) w.send({ type: 'stop' })
@@ -393,6 +381,8 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
         }
       }
       const forward = (e: Unversioned<RunEvent>) => {
+        // Every final failing or flaky result carries the command that reruns just that intent.
+        if (e.type === 'intent:end' && e.final && NOTABLE.has(e.status)) e = { ...e, rerun: rerunCommand(e.id) }
         emit(e)
         record({ v: SCHEMA_VERSION, ...e } as RunEvent)
       }
@@ -446,7 +436,6 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
               final: true,
               artifacts: [],
               error: { message: id === culprit ? message : `${message} (collateral: worker was replaced)` },
-              rerun: rerunCommand(id),
             })
           }
           const remaining = st.batch.ids.filter((id) => !st.started.has(id))
@@ -496,8 +485,7 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
         failed: [...results.values()].filter((r) => FAILING.has(r.end.status)).map((r) => r.end.id),
         results: Object.fromEntries(results),
       })
-      const intentsByFile = new Map<string, string[]>()
-      for (const [id, file] of d.sources) intentsByFile.set(file, [...(intentsByFile.get(file) ?? []), id])
+      const intentsByFile = Map.groupBy(d.sources.keys(), (id) => d.sources.get(id)!)
       const s = reconcileSnapshots({ testFiles: prep.files, intentsByFile, reports: snapshotReports, passed, update: !!opts.updateSnapshots })
       const inline = writeInlineSnapshots(snapshotReports, prep.root)
       for (const message of inline.errors) emit({ type: 'run:error', message })
@@ -517,7 +505,6 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
         emit({ type: 'run:error', message: `environment teardown failed: ${err instanceof Error ? err.message : String(err)}` })
       }
     }
-    runTeardowns = []
   }
   if (opts.coverage) coverage = await completeCoverage(coverage ?? {}, prep.root, prep.files, prep.config.coverage)
   return finish(exitCode === 0 && hadError ? 1 : exitCode)

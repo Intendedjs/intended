@@ -50,7 +50,9 @@ export function affectedTestFiles(testFiles: string[], changed: Iterable<string>
     if (seen.has(file)) continue
     seen.add(file)
     for (const dep of localImports(file)) {
-      importedBy.set(dep, [...(importedBy.get(dep) ?? []), file])
+      const by = importedBy.get(dep)
+      if (by) by.push(file)
+      else importedBy.set(dep, [file])
       queue.push(dep)
     }
   }

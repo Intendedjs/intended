@@ -17,7 +17,7 @@ export interface LastRun {
   results: Record<string, FailureRecord>
 }
 
-export const cacheDir = (root: string) => join(root, '.intended')
+const cacheDir = (root: string) => join(root, '.intended')
 
 function readJson<T>(path: string): T | undefined {
   try {

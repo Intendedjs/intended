@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { isMainThread, parentPort } from 'node:worker_threads'
-import { relative, resolve, sep } from 'node:path'
+import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { loadConfig } from './config.ts'
 import { startCoverage, takeCoverage, type Coverage } from './coverage.ts'
@@ -8,8 +8,9 @@ import { SnapshotMatcher, type SnapshotReport } from './snapshots.ts'
 import { registry, toMeta, type IntentDef } from './dsl.ts'
 import { runtime, teardownWorkerEnvironments } from './env.ts'
 import { FAILING, type IntentMeta, type RunEvent, type Status, type Unversioned } from './events.ts'
-import { executeIntent, rerunCommand, toErrorInfo, type Running } from './execute.ts'
+import { executeIntent, toErrorInfo, type Running } from './execute.ts'
 import type { Redact } from './format.ts'
+import { posixRelative } from './stack.ts'
 
 export interface InitMessage {
   type: 'init'
@@ -25,7 +26,6 @@ export interface InitMessage {
   maxConcurrency: number
   /** 0 = off. Each worker also enforces it locally, so a single worker bails deterministically. */
   bail: number
-  runHandles: Record<string, unknown>
   /** Collect V8 line coverage and send it before `bye`. */
   coverage?: boolean
   updateSnapshots?: boolean
@@ -70,16 +70,18 @@ const runningIds = new Set<string>()
 const currentIntent = new AsyncLocalStorage<string>()
 
 let snapshots: SnapshotMatcher
-;(globalThis as Record<symbol, unknown>)[Symbol.for('intended.snapshot')] = (value: unknown, name?: string) => {
+const runningDef = (matcher: string) => {
   const def = registry.intents.get(currentIntent.getStore() ?? '')
-  if (!def) throw new Error('toMatchSnapshot must be called while an intent is running')
+  if (!def) throw new Error(`${matcher} must be called while an intent is running`)
+  return def
+}
+;(globalThis as Record<symbol, unknown>)[Symbol.for('intended.snapshot')] = (value: unknown, name?: string) => {
+  const def = runningDef('toMatchSnapshot')
   return snapshots.match({ id: def.id, absFile: resolve(init.root, def.file) }, value, name)
 }
 // ponytail: the stored literal arrives as the matcher argument, so only writes need the source.
 ;(globalThis as Record<symbol, unknown>)[Symbol.for('intended.inlineSnapshot')] = (value: unknown, stored: string | undefined, at: { file: string; line: number; column: number }) => {
-  const def = registry.intents.get(currentIntent.getStore() ?? '')
-  if (!def) throw new Error('toMatchInlineSnapshot must be called while an intent is running')
-  return snapshots.matchInline({ id: def.id }, value, stored, at)
+  return snapshots.matchInline({ id: runningDef('toMatchInlineSnapshot').id }, value, stored, at)
 }
 const imported = new Map<string, Promise<{ ids: string[]; error?: { message: string; stack?: string } }>>()
 
@@ -125,7 +127,8 @@ function importFile(file: string) {
   let pending = imported.get(file)
   if (!pending) {
     pending = (async () => {
-      const before = new Set(registry.intents.keys())
+      // Intents are only ever added, in order, so this file's are the ones past the current count.
+      const before = registry.intents.size
       registry.loading = rel(file)
       try {
         await import(pathToFileURL(file).href)
@@ -138,14 +141,14 @@ function importFile(file: string) {
       } finally {
         registry.loading = undefined
       }
-      return { ids: [...registry.intents.keys()].filter((id) => !before.has(id)) }
+      return { ids: [...registry.intents.keys()].slice(before) }
     })()
     imported.set(file, pending)
   }
   return pending
 }
 
-const rel = (file: string) => relative(init.root, file).split(sep).join('/')
+const rel = (file: string) => posixRelative(init.root, file)
 
 async function discover(files: string[]) {
   const intents: IntentMeta[] = []
@@ -207,7 +210,6 @@ async function runIntent(def: IntentDef) {
       artifacts: result.artifacts,
       ...(result.error ? { error: result.error } : {}),
       ...(result.context !== undefined ? { context: result.context as never } : {}),
-      ...(final && (FAILING.has(status) || status === 'flaky') ? { rerun: rerunCommand(def.id) } : {}),
     })
     if (final) {
       if (FAILING.has(status) && init.bail && ++failures >= init.bail) stopped = true
@@ -250,7 +252,6 @@ onMessage(async (msg) => {
       registry.root = msg.root
       runtime.root = msg.root
       runtime.worker = { index: msg.index, port: msg.port }
-      runtime.runHandles = msg.runHandles
       if (msg.configPath) redact = (await loadConfig(msg.configPath)).redact
       if (msg.coverage) await startCoverage()
       snapshots = new SnapshotMatcher({ update: !!msg.updateSnapshots, ci: !!msg.ci, report: (report) => send({ type: 'snapshot', report }) })

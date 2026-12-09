@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
-import { glob } from 'node:fs/promises'
 import { Session } from 'node:inspector/promises'
 import { stripTypeScriptTypes } from 'node:module'
-import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { findFiles } from './config.ts'
+import { posixRelative } from './stack.ts'
 
 /**
  * Per absolute file: hit counts by line, by branch (`line:start-end`, a V8 block) and by function (`line:name`).
@@ -42,7 +43,7 @@ export async function startCoverage(): Promise<void> {
 export async function takeCoverage(root: string): Promise<Coverage> {
   if (!session) return {}
   const { result } = (await session.post('Profiler.takePreciseCoverage')) as { result: ScriptCoverage[] }
-  let out: Coverage = {}
+  const out: Coverage = {}
   const prefix = root.endsWith(sep) ? root : root + sep
   for (const script of result) {
     const file = script.url.startsWith('file://') ? fileURLToPath(script.url) : isAbsolute(script.url) ? script.url : undefined
@@ -53,7 +54,8 @@ export async function takeCoverage(root: string): Promise<Coverage> {
     } catch {
       continue
     }
-    out = merge(out, { [file]: fileCoverage(source, script.functions, ran(file, source)) })
+    const cov = fileCoverage(source, script.functions, ran(file, source))
+    out[file] = out[file] ? merge({ [file]: out[file] }, { [file]: cov })[file]! : cov
   }
   return out
 }
@@ -103,7 +105,7 @@ function codeLines(source: string, executed: string): number[] {
  * Functions: each function's own range (a module's top-level code is not a function).
  * Branches: each function plus every block range V8 reports inside it, as c8 counts them.
  */
-export function fileCoverage(source: string, functions: FunctionCoverage[], executed = source): FileCoverage {
+function fileCoverage(source: string, functions: FunctionCoverage[], executed = source): FileCoverage {
   const lineOf = lineIndex(source)
   const sorted = functions.flatMap((f) => f.ranges).sort((a, b) => b.endOffset - b.startOffset - (a.endOffset - a.startOffset))
   const firstChar: number[] = []
@@ -157,17 +159,8 @@ export function merge(a: Coverage, b: Coverage): Coverage {
  * so an untested file lowers the total instead of disappearing.
  */
 export async function completeCoverage(coverage: Coverage, root: string, testFiles: string[], config: CoverageConfig = {}): Promise<Coverage> {
-  const skip = (p: unknown) => SKIP_DIRS.has(typeof p === 'string' ? basename(p) : (p as { name: string }).name)
-  const collect = async (patterns: string[]) => {
-    const out = new Set<string>()
-    for await (const f of glob(patterns, { cwd: root, exclude: skip })) out.add(resolve(root, f))
-    return out
-  }
-  const excluded = await collect([...DEFAULT_EXCLUDE, ...(config.exclude ?? [])])
-  for (const f of testFiles) excluded.add(f)
-  const included = [...(await collect(config.include ?? DEFAULT_INCLUDE))].filter(
-    (f) => !excluded.has(f) && !f.startsWith(FRAMEWORK_DIR) && !relative(root, f).split(sep).some((part) => SKIP_DIRS.has(part)),
-  )
+  const tests = new Set(testFiles)
+  const included = (await findFiles(root, config.include ?? DEFAULT_INCLUDE, [...DEFAULT_EXCLUDE, ...(config.exclude ?? [])], SKIP_DIRS)).filter((f) => !tests.has(f) && !f.startsWith(FRAMEWORK_DIR))
   const out: Coverage = {}
   for (const file of included) {
     if (coverage[file]) {
@@ -234,7 +227,7 @@ function ranges(lines: number[], max = 8): string {
 export function renderCoverage(summary: CoverageSummary, root: string): string {
   // Nothing measured (a file no intent loaded has no functions or branches yet): not 100%.
   const pct = (t: Totals) => (t.total ? `${percent(t).toFixed(1)}%` : '-')
-  const rows = summary.files.map((f) => [relative(root, f.file).split(sep).join('/'), pct(f.lines), pct(f.branches), pct(f.functions), ranges(f.uncovered)] as const)
+  const rows = summary.files.map((f) => [posixRelative(root, f.file), pct(f.lines), pct(f.branches), pct(f.functions), ranges(f.uncovered)] as const)
   const width = Math.max(9, ...rows.map((r) => r[0].length))
   const line = (a: string, b: string, c: string, d: string, e: string) => `${a.padEnd(width)}  ${b.padStart(6)}  ${c.padStart(8)}  ${d.padStart(9)}  ${e}`.trimEnd()
   return [
