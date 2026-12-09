@@ -115,8 +115,8 @@ Test files below are in `packages/intended/test/` unless a path is given.
 
 ## Needs a human
 
-- [ ] Push to GitHub and get the CI matrix green. Windows has not been run locally; expect path-related fixes there.
-- [ ] Create the `intendedjs` GitHub org and transfer `mchau/intendedjs` to `intendedjs/intended` (package metadata, badges and links already point there).
+- [ ] Run the suite on Windows (CI runs locally on macOS; GitHub CI is off). Expect path-related fixes there.
+- [x] Create the `Intendedjs` GitHub org and transfer `mchau/intendedjs` to `Intendedjs/intended`.
 - [ ] Create the `intendedjs` npm org (the `@intended` scope belongs to someone else), then publish `0.1.0`: `intended` and `@intendedjs/{mcp,playwright,http,codemod}`.
 - [ ] Create the `intendedjs` publisher on the VS Code Marketplace (and Open VSX), then `vsce publish` from `packages/vscode`.
 - [ ] Register `intendedjs.com` and set up `conduct@intendedjs.com` (named in the code of conduct).
