@@ -38,13 +38,19 @@ intent('a Vitest suite converts to intents that run')
     expect(result.code).toContain("const eachHooks1 = step('the beforeEach hooks', () => beforeEach1())")
     expect(result.code).toContain("  intent('the total is zero')\n      .given(eachHooks1)\n      .then('the total is zero', () => {")
   })
-  .and('each tables are flagged, not silently dropped', ({ result }) => {
-    expect(result.code).toContain('/* TODO(intended): it.each is not converted.')
-    expect(result.notes.map((n) => n.line)).toEqual([28])
+  .and('each tables become intent.each, with titles and parameters translated', ({ result }) => {
+    expect(result.code).toContain("intent.each([[1, 1]])('identity $value.0')")
+    expect(result.code).toContain(".then('identity $value.0', ({ value: [a, b] }) => expect(a).toBe(b))")
+    expect(result.code).toContain("])('$prices.length prices add up to $sum, $index')")
+    expect(result.code).toContain("  intent.each([\n    { price: 2, count: 3, sum: 6 },\n    { price: 5, count: 0, sum: 0 },\n  ])('$count at $price costs $sum')")
+  })
+  .and('a table with a done callback is flagged, not silently dropped', ({ result }) => {
+    expect(result.code).toContain('/* TODO(intended): it.each is not converted: the test takes a done callback: make it async.')
+    expect(result.notes).toEqual([{ line: 38, message: 'it.each was not converted: the test takes a done callback: make it async' }])
   })
   .and('the converted suite passes', ({ run }) => {
     expect(run.code).toBe(0)
-    expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 3, skipped: 1, todo: 1 })
+    expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 8, skipped: 1, todo: 1 })
   })
   .and('IDs keep the describe nesting', ({ run }) =>
     expect(run.events.some((e) => e.type === 'intent:end' && e.id === 'cart.intent.ts::cart > when empty > the total is zero')).toBe(true),

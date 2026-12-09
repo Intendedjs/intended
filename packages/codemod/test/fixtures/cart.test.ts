@@ -26,4 +26,14 @@ describe('cart', () => {
   it.skip('applies coupons', () => {})
   it.todo('charges tax')
   it.each([[1, 1]])('identity %i', (a, b) => expect(a).toBe(b))
+  it.each([
+    { prices: [1, 2], sum: 3 },
+    { prices: [], sum: 0 },
+  ])('$prices.length prices add up to $sum, $#', ({ prices, sum }) => expect(total(prices)).toBe(sum))
+  test.each`
+    price | count | sum
+    ${2}  | ${3}  | ${6}
+    ${5}  | ${0}  | ${0}
+  `('$count at $price costs $sum', ({ price, count, sum }) => expect(total(Array(count).fill(price))).toBe(sum))
+  it.each([1, 2])('waits for %i', (n, done) => setTimeout(done, n))
 })

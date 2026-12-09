@@ -20,12 +20,13 @@ npx @intendedjs/codemod 'test/**/*.js' --dry-run    # report only
 | Shared `this` (`this.user = ...` in a hook, read in a test) | a per-suite object (`mochaThis1`) that tests and hooks are bound to. Nested suites inherit from their parent's, as in Mocha. TypeScript functions get a `this: any` parameter |
 | `xit`, `xdescribe`, `.skip`, `.only` (on suites too) | `intent.skip` / `intent.only` on every intent inside |
 | `it('title')` without a body | `intent.todo` |
+| `it.each` / `test.each` tables (arrays, `as const` constants in the file, template tables) | `intent.each`. Object rows stay as they are; array and primitive rows become `({ value: [a, b] })` / `({ value: n })`. Titles: `$key` stays, `%s`/`%i`/... become `$value.0`, `$value.1`, ..., `%#` and `$#` become `$index` |
 | `require('mocha')`, framework imports | removed; `require('intended')` in CommonJS files, `import` otherwise |
 | Chai, `node:assert`, `expect` from Jest/Vitest | kept. Failures show expected, actual and a diff |
 
 Reported as TODOs, because they cannot be converted safely:
 
-- `.each` tables (rewrite with `intent.each`)
+- `.each` tables whose rows are not literals in the file, that take a `done` callback, and `describe.each` (use a `for` loop)
 - `this.skip()` (becomes `return`, so the intent passes instead of skipping)
 - `this.retries()` (use `--retries`)
 - `this.currentTest` / `this.test` (Mocha's runtime objects)

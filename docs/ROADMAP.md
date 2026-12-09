@@ -105,6 +105,7 @@ Test files below are in `packages/intended/test/` unless a path is given.
 ## Next
 
 - [x] Table intents read like any other intent: `intent.each(rows)('title')` chains steps or takes a single-step body, the row is the typed starting context, titles interpolate `$a.b` and `$$`, a typo in `$key` is a load error, and `.only`/`.skip`/`.concurrent` take `.each`. *Verify:* `each.intent.ts`, `types.test-d.ts`.
+- [x] The codemod converts `it.each`/`test.each` tables (array, object and primitive rows, `const` tables in the file, template tables, `%s`/`%#`/`$key` titles) to `intent.each`. *Verify:* `packages/codemod/test/codemod.intent.ts` (the converted tables run and pass).
 
 - [ ] `expect` parity with Jest/Vitest: `toContainEqual` and asymmetric matchers (`expect.objectContaining`, `expect.any`, ...).
 - [ ] Inline snapshots (`toMatchInlineSnapshot`).
