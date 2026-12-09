@@ -8,10 +8,12 @@ import { createRequire } from 'node:module'
 import { tmpdir, userInfo } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import * as vscode from 'vscode'
-import type { IntentMeta } from 'intended'
+import type { IntentMeta, RunEvent } from 'intended'
 import { buildTree, groupResults, intentIds, ndjsonParser, parseLcov, Results, toUpdates, type Loc, type Message, type Node, type Outcome, type Update } from './model.ts'
 import { registerExplorer, type ExplorerApi } from './explorer.ts'
 import { registerPro, type Pro } from './pro.ts'
+import { activateProFeatures } from './pro-features.ts'
+import type { ExplorerProject } from './explorer.ts'
 
 type Kind = 'run' | 'debug' | 'coverage' | 'update'
 
@@ -41,6 +43,8 @@ export interface Api {
   explorer: ExplorerApi
   /** Intended Pro: the license and the gate Pro features call. */
   pro: Pro
+  /** What the Pro features returned; undefined in builds without them. */
+  proFeatures: unknown
 }
 
 /** The test output terminal needs CRLF line endings. */
@@ -164,6 +168,8 @@ export function activate(context: vscode.ExtensionContext): Api {
   let warnedNode = false
   // Explorer refreshes, batched: a run reports many results in a burst.
   const explorerChanged = new vscode.EventEmitter<void>()
+  const runEvents = new vscode.EventEmitter<{ project: ExplorerProject; event: RunEvent }>()
+  context.subscriptions.push(runEvents)
   let pending: NodeJS.Timeout | undefined
   const explorerUpdate = () => (pending ??= setTimeout(() => ((pending = undefined), explorerChanged.fire()), 100))
   context.subscriptions.push(explorerChanged, { dispose: () => clearTimeout(pending) })
@@ -172,6 +178,7 @@ export function activate(context: vscode.ExtensionContext): Api {
     ndjsonParser((e) => {
       toUpdates(e).forEach(apply)
       if (project.results.add(e)) explorerUpdate()
+      runEvents.fire({ project, event: e })
     })
   void nodePath().then((node) => log.info(`Node.js: ${node}`))
 
@@ -312,6 +319,7 @@ export function activate(context: vscode.ExtensionContext): Api {
           const { run, summary, apply } = batch
           toUpdates(e).forEach(apply)
           if (project.results.add(e)) explorerUpdate()
+          runEvents.fire({ project, event: e })
           if (e.type !== 'run:end') return
           run.end()
           finished.fire(summary)
@@ -500,8 +508,9 @@ export function activate(context: vscode.ExtensionContext): Api {
   })
 
   const pro = registerPro(context, log.info)
+  const proFeatures = activateProFeatures({ context, pro, log: log.info, projects: () => [...projects.values()], onDidRunEvent: runEvents.event })
 
-  return { ready: discoverAll(), controller, onDidFinishRun: finished.event, runProfile, trace, explorer, pro }
+  return { ready: discoverAll(), controller, onDidFinishRun: finished.event, runProfile, trace, explorer, pro, proFeatures }
 }
 
 export function deactivate() {}

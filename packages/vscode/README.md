@@ -55,4 +55,4 @@ pnpm --filter intended-vscode build   # bundle to dist/extension.cjs
 pnpm --filter intended-vscode e2e     # drive the extension in real VS Code 1.96 (the minimum) and stable
 ```
 
-License keys are Ed25519-signed and checked against the public key in `src/license-key.ts`; `scripts/license.ts` issues them with the private key, which never belongs in this repository. The model (tree, results, coverage parsing) and the explorer's trees and Inspector page are tested on their own in `test/model.intent.ts` and `test/explorer.intent.ts` as part of `pnpm test`.
+Builds from this repository have no Pro features: `src/pro-features.ts` is a stub, which the published extension's build replaces with Intended Pro's code, handing it the `ProHost` in `src/pro-host.ts`. License keys are Ed25519-signed and checked against the public key in `src/license-key.ts`; `scripts/license.ts` issues them with the private key, which never belongs in this repository. The model (tree, results, coverage parsing) and the explorer's trees and Inspector page are tested on their own in `test/model.intent.ts` and `test/explorer.intent.ts` as part of `pnpm test`.
