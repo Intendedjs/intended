@@ -1,25 +1,18 @@
 import { intent, feature, expect as check } from 'intended'
 import { http } from '@intendedjs/http'
 import { browser, expect } from '@intendedjs/playwright'
-import { addToCart, aUser, loggedIn, shop } from './support.ts'
+import { addToCart, aLoggedInShopper, aUser, loggedIn, shop, theCartShows } from './support.ts'
 
 const e2e = { tags: ['e2e'] }
 
 feature('Checkout', () => {
   intent('a free user buys a mug at full price', e2e)
-    .given(shop)
-    .and(browser())
-    .and(aUser({ plan: 'free' }))
-    .and(loggedIn())
+    .given(aLoggedInShopper('free'))
     .when(addToCart('Enamel mug'))
-    .then('the cart total is $18.00', ({ page }) => expect(page.getByTestId('total')).toHaveText('$18.00'))
-    .and('there is no discount line', ({ page }) => expect(page.getByTestId('discount')).toHaveCount(0))
+    .then(theCartShows({ subtotal: '$18.00', total: '$18.00' }))
 
   intent('a pro user gets 10% off and the order is confirmed', e2e)
-    .given(shop)
-    .and(browser())
-    .and(aUser({ plan: 'pro' }))
-    .and(loggedIn())
+    .given(aLoggedInShopper('pro'))
     .when(addToCart('Logo tee', 'Canvas cap'))
     .and('the user buys the cart', ({ page }) => page.getByRole('button', { name: 'Buy' }).click())
     .then('the order is confirmed', ({ page }) => expect(page.getByRole('status')).toHaveText('Order confirmed'))
@@ -32,20 +25,12 @@ feature('Checkout', () => {
     })
 
   intent('the cart shows subtotal, pro discount and total', e2e)
-    .given(shop)
-    .and(browser())
-    .and(aUser({ plan: 'pro' }))
-    .and(loggedIn())
+    .given(aLoggedInShopper('pro'))
     .when(addToCart('Logo tee', 'Canvas cap'))
-    .then('subtotal', ({ page }) => expect(page.getByTestId('subtotal')).toHaveText('$48.00'))
-    .and('discount', ({ page }) => expect(page.getByTestId('discount')).toHaveText('−$4.80'))
-    .and('total', ({ page }) => expect(page.getByTestId('total')).toHaveText('$43.20'))
+    .then(theCartShows({ subtotal: '$48.00', discount: '−$4.80', total: '$43.20' }))
 
   intent('an empty cart offers a way back to the products', e2e)
-    .given(shop)
-    .and(browser())
-    .and(aUser())
-    .and(loggedIn())
+    .given(aLoggedInShopper())
     .when('the user opens the cart', ({ page, shop }) => page.goto(`${shop.url}/cart`))
     .then('it says the cart is empty', ({ page }) => expect(page.getByRole('main')).toContainText('Your cart is empty.'))
     .and('it links to the products', ({ page }) => expect(page.getByRole('main').getByRole('link', { name: 'Browse products' })).toBeVisible())

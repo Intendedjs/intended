@@ -20,10 +20,10 @@ From a published install the same commands are `npx intended test` and `npx inte
 | --- | --- |
 | [`src/server.ts`](src/server.ts) | The app. `priceCart` is a pure function. `createShop()` is the HTTP server. |
 | [`test/pricing.intent.ts`](test/pricing.intent.ts) | Tables, a reusable step, a `steps()` group, `when.catching`, a snapshot, `expect.any`. |
-| [`e2e/support.ts`](e2e/support.ts) | One server for the whole run. A user per intent. A login cached per worker. |
+| [`e2e/support.ts`](e2e/support.ts) | One server for the whole run. A user per intent. A login cached per worker. Shared `steps()` groups: `aLoggedInShopper` (setup) and `theCartShows` (checks). |
 | [`e2e/api.intent.ts`](e2e/api.intent.ts) | HTTP, including 400 and 409, without a browser. |
 | [`e2e/auth.intent.ts`](e2e/auth.intent.ts) | The login form, a bad password, a redirect back, and the session cache. |
-| [`e2e/checkout.intent.ts`](e2e/checkout.intent.ts) | A purchase, the cart totals, an empty cart, an accessibility snapshot, a phone viewport. |
+| [`e2e/checkout.intent.ts`](e2e/checkout.intent.ts) | A purchase, the cart totals, an empty cart, an accessibility snapshot, a phone viewport. Setup and checks come from the groups in `support.ts`. |
 | [`e2e/isolation.intent.ts`](e2e/isolation.intent.ts) | Six shoppers at once. Each cart count would be wrong if data leaked. |
 | [`seeded/discount.intent.ts`](seeded/discount.intent.ts) | A wrong expectation, on purpose, for the agent demo. |
 | [`intended.config.ts`](intended.config.ts) | The shared server, a 20s timeout, and process isolation for the `e2e` tag. |

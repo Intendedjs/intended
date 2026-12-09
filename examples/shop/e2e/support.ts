@@ -1,8 +1,8 @@
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { defineEnvironment, step, type Tools } from 'intended'
+import { defineEnvironment, step, steps, type IntentStart, type Tools } from 'intended'
 import { http } from '@intendedjs/http'
-import { session, type BrowserContext, type Page } from '@intendedjs/playwright'
+import { browser, expect, session, type BrowserContext, type Page } from '@intendedjs/playwright'
 import { createShop, type Plan } from '../src/server.ts'
 
 const servers = new Map<string, Server>()
@@ -55,3 +55,21 @@ export const addToCart = (...names: string[]) =>
       await page.waitForURL('**/cart')
     }
   })
+
+/**
+ * Shared setup, as one group: the shop, a fresh browser, a seeded user on `plan`, logged in. Each step still runs and
+ * reports on its own, and the VS Code Testing view shows them under the group, opening this file.
+ */
+export const aLoggedInShopper = (plan: Plan = 'free') =>
+  steps(`a logged-in ${plan} shopper`, (it) => it.given(shop).and(browser()).and(aUser({ plan })).and(loggedIn()))
+
+/** Shared checks for the cart page's summary, added with `.then()`. */
+export const theCartShows = (summary: { subtotal: string; discount?: string; total: string }) =>
+  steps(`the cart shows a total of ${summary.total}`, (it: IntentStart<{ page: Page }>) =>
+    it
+      .then(`the subtotal is ${summary.subtotal}`, ({ page }) => expect(page.getByTestId('subtotal')).toHaveText(summary.subtotal))
+      .and(summary.discount ? `the discount is ${summary.discount}` : 'there is no discount line', ({ page }) =>
+        summary.discount ? expect(page.getByTestId('discount')).toHaveText(summary.discount) : expect(page.getByTestId('discount')).toHaveCount(0),
+      )
+      .and(`the total is ${summary.total}`, ({ page }) => expect(page.getByTestId('total')).toHaveText(summary.total)),
+  )
