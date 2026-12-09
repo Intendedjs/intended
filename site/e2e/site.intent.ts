@@ -50,6 +50,42 @@ feature('Landing page', () => {
     .then('the button confirms', ({ page }) => expect(page.getByRole('button', { name: 'Copied' })).toBeVisible())
     .and('the clipboard holds the command', async ({ page }) => expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('npm i -D intended'))
 
+  intent('dark mode and color-safe colors switch, persist, and still fit', e2e)
+    .given(site)
+    .and(browser({ colorScheme: 'light', viewport: { width: 1280, height: 800 } }))
+    .when('a visitor turns both options on', async ({ page, site }) => {
+      await page.goto(site.url)
+      await page.getByRole('button', { name: 'Dark' }).click()
+      await page.getByRole('button', { name: 'Color-safe' }).click()
+    })
+    .then('the page is dark and passes are blue', async ({ page }) => {
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+      await expect(page.locator('html')).toHaveAttribute('data-safe', 'on')
+      await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(28, 25, 23)')
+      await expect(page.locator('pre .p').first()).toHaveCSS('color', 'rgb(86, 180, 233)')
+      await expect(page.locator('pre .f').first()).toHaveCSS('color', 'rgb(230, 159, 0)')
+    })
+    .and('nothing scrolls sideways on desktop or phone', async ({ page }) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280)
+      await page.setViewportSize({ width: 375, height: 740 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+    })
+    .and('the choice survives a reload', async ({ page }) => {
+      await page.reload()
+      await expect(page.getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByRole('button', { name: 'Color-safe' })).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('pre .p').first()).toHaveCSS('color', 'rgb(86, 180, 233)')
+    })
+    .and('turning them off restores the light palette', async ({ page }) => {
+      await page.getByRole('button', { name: 'Dark' }).click()
+      await page.getByRole('button', { name: 'Color-safe' }).click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+      await expect(page.locator('html')).not.toHaveAttribute('data-safe')
+      await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(250, 250, 249)')
+      await expect(page.locator('pre .p').first()).toHaveCSS('color', 'rgb(74, 222, 128)')
+      await expect(page.locator('pre .f').first()).toHaveCSS('color', 'rgb(248, 113, 113)')
+    })
+
   intent('the page loads without console errors and every section has a heading', e2e)
     .given(site)
     .and(browser())
