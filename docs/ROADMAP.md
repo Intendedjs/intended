@@ -4,7 +4,7 @@ Source of truth for build progress. Each task names its verification. Spec: `prd
 
 Run everything from the repo root:
 
-- `pnpm test` - self-hosted suite (Intended running its own tests): 166 intents
+- `pnpm test` - self-hosted suite (Intended running its own tests): 172 intents
 - `pnpm typecheck` - `tsc --noEmit`, including the type-level tests
 - `pnpm e2e` - Playwright suites for `examples/shop` (20 intents), `site` (8 intents) and the HTML report (`packages/playwright`, 6 intents), plus the VS Code extension in real VS Code 1.96 and stable (`packages/vscode`, 2 intents)
 - `pnpm bench` - synthetic benchmark
@@ -109,6 +109,7 @@ Test files below are in `packages/intended/test/` unless a path is given.
 - [x] The codemod converts `it.each`/`test.each` tables (array, object and primitive rows, `const` tables in the file, template tables, `%s`/`%#`/`$key` titles) to `intent.each`. *Verify:* `packages/codemod/test/codemod.intent.ts` (the converted tables run and pass).
 
 - [ ] `expect` parity with Jest/Vitest: `toContainEqual` and asymmetric matchers (`expect.objectContaining`, `expect.any`, ...).
+- [x] Reusable setup and tests: `steps()` groups of given, when or then steps, each step reporting on its own; intents declared by shared helpers belong to the intent file that calls them. VS Code nests groups with their own status and opens shared code where it is written. *Verify:* `reuse.intent.ts`, `types.test-d.ts`, `packages/vscode/test/model.intent.ts` and the VS Code E2E (`checkout.intent.ts` with `shared/checkout.ts`).
 - [x] Inline snapshots: `toMatchInlineSnapshot()` written into the call site by the coordinator (final attempt only), `-u`, CI guard, a call site with conflicting values reported instead of written. *Verify:* `inline-snapshots.intent.ts` (write, check, diff, `-u` in place, CI, retries, tables, literal round-trip at any indentation).
 - [ ] VS Code continuous run (rerun on save through `--watch`).
 

@@ -29,6 +29,7 @@ type Seen = { id: string; label: string; line?: number; error?: string; children
 type Observed = { error?: string; activatedByWorkspace: boolean; tree: Seen[]; run: RunSummary; coverage: RunSummary; debug: RunSummary; stops: Array<{ file: string; line: number }>; rediscovered?: Seen }
 
 const CART = 'cart.intent.ts::Cart > '
+const CHECKOUT = 'checkout.intent.ts::'
 const outcomes = (s: RunSummary) => Object.fromEntries(Object.entries(s.results).map(([id, o]) => [id.replace(CART, ''), o]))
 
 intent
@@ -58,7 +59,7 @@ intent
     })
     .then('the suite finished without an error', ({ seen }) => expect(seen.error).toBeUndefined())
     .and('the extension activated because the workspace has intents', ({ seen }) => expect(seen.activatedByWorkspace).toBe(true))
-    .and('the tree has files, features, intents and steps on their source lines', ({ seen }) =>
+    .and('the tree has files, features, intents, reusable groups and steps on their source lines, opening shared code where it is written', ({ seen }) =>
       expect(seen.tree).toEqual([
         { id: 'broken.intent.ts', label: 'broken.intent.ts', error: expect_loadError(seen) },
         {
@@ -94,9 +95,47 @@ intent
             },
           ],
         },
+        {
+          id: 'checkout.intent.ts',
+          label: 'checkout.intent.ts',
+          children: [
+            {
+              id: `${CHECKOUT}an empty cart totals 0`,
+              label: 'an empty cart totals 0',
+              file: 'shared/checkout.ts',
+              line: 16,
+              children: [{ id: `${CHECKOUT}an empty cart totals 0::step:0`, label: 'then an empty cart totals 0', line: 16 }],
+            },
+            {
+              id: `${CHECKOUT}checking out`,
+              label: 'checking out',
+              line: 4,
+              children: [
+                {
+                  id: `${CHECKOUT}checking out::group:0`,
+                  label: 'given a cart of two',
+                  line: 4,
+                  children: [
+                    { id: `${CHECKOUT}checking out::step:0`, label: 'given a mug', file: 'shared/checkout.ts', line: 6 },
+                    { id: `${CHECKOUT}checking out::step:1`, label: 'and a pen', file: 'shared/checkout.ts', line: 7 },
+                  ],
+                },
+                {
+                  id: `${CHECKOUT}checking out::group:2`,
+                  label: 'then a valid total',
+                  line: 4,
+                  children: [
+                    { id: `${CHECKOUT}checking out::step:2`, label: 'then it is positive', file: 'shared/checkout.ts', line: 12 },
+                    { id: `${CHECKOUT}checking out::step:3`, label: 'and it is 6', file: 'shared/checkout.ts', line: 13 },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
       ]),
     )
-    .and('Run All reports every intent and step', ({ seen }) =>
+    .and('Run All reports every intent, reusable group and step', ({ seen }) =>
       expect(outcomes(seen.run)).toEqual({
         'totals add up::step:0': 'passed',
         'totals add up::step:1': 'passed',
@@ -106,10 +145,22 @@ intent
         'a discount applies::step:1': 'failed',
         'a discount applies': 'failed',
         'gift cards': 'skipped',
+        [`${CHECKOUT}checking out::step:0`]: 'passed',
+        [`${CHECKOUT}checking out::step:1`]: 'passed',
+        [`${CHECKOUT}checking out::group:0`]: 'passed',
+        [`${CHECKOUT}checking out::step:2`]: 'passed',
+        [`${CHECKOUT}checking out::step:3`]: 'failed',
+        [`${CHECKOUT}checking out::group:2`]: 'failed',
+        [`${CHECKOUT}checking out`]: 'failed',
+        [`${CHECKOUT}an empty cart totals 0::step:0`]: 'passed',
+        [`${CHECKOUT}an empty cart totals 0`]: 'passed',
       }),
     )
     .and('the failure carries the expected and actual values at the failing line', ({ seen }) =>
       expect(seen.run.messages[`${CART}a discount applies::step:1`]).toMatchObject([{ message: 'expected 10 to be 9', expected: '9', actual: '10', loc: { file: 'cart.intent.ts', line: 14 } }]),
+    )
+    .and('a failing check in a shared group points at its line in the shared file', ({ seen }) =>
+      expect(seen.run.messages[`${CHECKOUT}checking out::step:3`]).toMatchObject([{ message: 'expected 5 to be 6', expected: '6', actual: '5', loc: { file: 'shared/checkout.ts', line: 13 } }]),
     )
     .and('console output and the load error reach the output', ({ seen }) => {
       expect(seen.run.output).toContain('checking the discount')

@@ -137,3 +137,22 @@ intent('interface vs alias')
 
 // Tools.cleanup receives the final status.
 intent('cleanup status').given('x', (_, t) => t.cleanup(({ status }) => expectTypeOf(status).toEqualTypeOf<import('intended').Status>()))
+
+// steps(): reusable groups. Setup groups add to the context; check groups require what they read.
+import { steps, type IntentStart } from 'intended'
+const aCustomer = steps('a customer', (it) => it.given('named', () => ({ name: 'ada' })).and('aged', () => ({ age: 36 })))
+const isAdult = steps('an adult', (it: IntentStart<{ age: number }>) => it.then('18 or older', ({ age }) => expectTypeOf(age).toEqualTypeOf<number>()))
+const ordering = steps('ordering', (it: IntentStart<{ name: string }>) => it.when('placing an order', ({ name }) => ({ order: { by: name } })))
+
+intent('groups merge and check context')
+  .given(aCustomer)
+  .when(ordering)
+  .then(isAdult)
+  .and('sees everything', ({ name, age, order }) => expectTypeOf({ name, age, order }).toEqualTypeOf<{ name: string; age: number; order: { by: string } }>())
+
+// @ts-expect-error - isAdult needs `age`, which nothing provided
+intent('missing context').then(isAdult)
+// @ts-expect-error - a setup group goes in .given(), not .then()
+intent('wrong place').then(aCustomer)
+// @ts-expect-error - a check group cannot open the setup
+intent('wrong place 2').given(aCustomer).and(isAdult)

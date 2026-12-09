@@ -6,15 +6,18 @@ import { join } from 'node:path'
 import * as vscode from 'vscode'
 import type { Api, RunSummary } from '../src/extension.ts'
 
-type Seen = { id: string; label: string; line?: number; error?: string; children?: Seen[] }
+type Seen = { id: string; label: string; file?: string; line?: number; error?: string; children?: Seen[] }
 
-const tree = (items: vscode.TestItemCollection): Seen[] => {
+/** The tree as VS Code holds it. `file` is set where an item opens another file than its parent (shared code). */
+const tree = (items: vscode.TestItemCollection, parentFile?: string): Seen[] => {
   const out: Seen[] = []
   items.forEach((i) => {
-    const children = tree(i.children)
+    const file = i.uri ? vscode.workspace.asRelativePath(i.uri, false) : undefined
+    const children = tree(i.children, file)
     out.push({
       id: i.id,
       label: i.label,
+      ...(parentFile && file !== parentFile ? { file } : {}),
       ...(i.range ? { line: i.range.start.line + 1 } : {}),
       ...(typeof i.error === 'string' ? { error: i.error } : {}),
       ...(children.length ? { children } : {}),

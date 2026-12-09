@@ -46,6 +46,21 @@ export interface Step<In, R> {
   readonly [STEP]?: true
 }
 
+declare const CTX: unique symbol
+declare const IN: unique symbol
+const GROUP = Symbol.for('intended.steps')
+
+/**
+ * A reusable group of steps from `steps()`, all of one kind: setup goes in `.given()`, actions in `.when()`, checks in
+ * `.then()`. Each step runs and reports on its own. `In` is the context the group requires; `Out` what it leaves.
+ */
+export interface Steps<In, Out, K extends StepKind> {
+  readonly title: string
+  readonly kind: K
+  readonly [IN]?: (ctx: In) => void
+  readonly [CTX]?: Out
+}
+
 type Simplify<T> = { [K in keyof T]: T[K] } & {}
 type IsAny<T> = 0 extends 1 & T ? true : false
 
@@ -64,6 +79,7 @@ export type Merge<C, R> =
 export interface When<C> {
   <R>(title: string, fn: StepFn<C, R>, options?: StepOptions): AfterWhen<Merge<C, R>>
   <R>(step: Step<C, R>): AfterWhen<Merge<C, R>>
+  <O>(group: Steps<C, O, 'when'>): AfterWhen<Merge<C, O>>
   /** Runs `fn` expecting it to throw; stores the error as `ctx.error`. Fails if nothing is thrown. */
   catching(title: string, fn: StepFn<C, unknown>, options?: StepOptions): AfterWhen<Merge<C, { error: unknown }>>
 }
@@ -71,14 +87,17 @@ export interface When<C> {
 export interface Then<C, Next> {
   (title: string, fn: StepFn<C, unknown>, options?: StepOptions): Next
   (step: Step<C, unknown>): Next
+  (group: Steps<C, unknown, 'then'>): Next
 }
 
 export interface Given<C> {
   <R>(title: string, fn: StepFn<C, R>, options?: StepOptions): AfterGiven<Merge<C, R>>
   <R>(step: Step<C, R>): AfterGiven<Merge<C, R>>
+  <O>(group: Steps<C, O, 'given'>): AfterGiven<Merge<C, O>>
 }
 
 export interface IntentStart<C = {}> {
+  readonly [CTX]?: C
   given: Given<C>
   when: When<C>
   then: Then<C, AfterThen<C>>
@@ -90,6 +109,7 @@ export interface AfterGiven<C> extends IntentStart<C> {
 }
 
 export interface AfterWhen<C> {
+  readonly [CTX]?: C
   when: When<C>
   and: When<C>
   but: When<C>
@@ -97,6 +117,7 @@ export interface AfterWhen<C> {
 }
 
 export interface AfterThen<C> {
+  readonly [CTX]?: C
   then: Then<C, AfterThen<C>>
   and: Then<C, AfterThen<C>>
   but: Then<C, AfterThen<C>>
@@ -116,6 +137,7 @@ export interface StepDef {
   timeout?: number
   catching?: boolean
   loc?: string
+  group?: { title: string; loc?: string }
 }
 
 export interface IntentDef extends Omit<IntentMeta, 'steps'> {
@@ -129,6 +151,11 @@ interface Registry {
   intents: Map<string, IntentDef>
   /** Async feature bodies still running; the loader waits for them before the file counts as loaded. */
   pending: Promise<unknown>[]
+  /**
+   * The intent file being loaded. Intents belong to it even when a helper in another file declares them,
+   * so shared tests show up, run and get IDs under each file that uses them.
+   */
+  loading?: string
 }
 
 const KEY = Symbol.for('intended.registry')
@@ -185,6 +212,7 @@ class Builder {
     if (RANK[kind] < RANK[this.phase])
       throw new DeclarationError(`"${this.def.title}": ${kind} cannot follow ${this.phase}. Order is given → when → then.`)
     const [first, fn, options] = args as [unknown, AnyFn | undefined, StepOptions | undefined]
+    if (isGroup(first)) return this.addGroup(kind, keyword, first)
     const s = isStep(first)
       ? { title: first.title, run: first.run as AnyFn, timeout: first.timeout }
       : { title: String(first), run: fn, timeout: options?.timeout }
@@ -194,6 +222,39 @@ class Builder {
     this.phase = kind
     return this
   }
+  private addGroup(kind: StepKind, keyword: Keyword, group: Group): Builder {
+    const defs = group[GROUP]
+    if (group.kind !== kind) throw new DeclarationError(`"${this.def.title}": steps("${group.title}") holds ${group.kind} steps, so it goes in .${group.kind}()`)
+    const loc = userLocation(new Error().stack, registry.root)
+    const info = { title: this.interpolate(group.title), ...(loc ? { loc } : {}) }
+    // The group's steps keep their own titles and locations; the first takes the keyword it was added with.
+    defs.forEach((s, i) => this.def.steps.push({ ...s, keyword: i ? s.keyword : keyword, title: this.interpolate(s.title), group: info }))
+    this.phase = kind
+    return this
+  }
+}
+
+type Group = Steps<unknown, unknown, StepKind> & { readonly [GROUP]: StepDef[] }
+const isGroup = (x: unknown): x is Group => typeof x === 'object' && x !== null && GROUP in x
+
+type CtxOf<R> = R extends { readonly [CTX]?: infer C } ? Exclude<C, undefined> : never
+/** What `steps()` returns for a chain: its kind comes from where the chain ends. */
+type GroupOf<In, R> = R extends { given: unknown } ? Steps<In, CtxOf<R>, 'given'> : R extends { when: unknown } ? Steps<In, CtxOf<R>, 'when'> : Steps<In, In, 'then'>
+
+/**
+ * A reusable group of steps, written like an intent and added to one with `.given(group)`, `.when(group)` or
+ * `.then(group)`. Every step in it runs and reports on its own, and editors show where it is written.
+ *
+ * `const aShopper = steps('a logged-in shopper', (it) => it.given(aUser()).and(loggedIn()))`
+ * `const aValidReceipt = steps('a valid receipt', (it: IntentStart<{ receipt: Receipt }>) => it.then(...).and(...))`
+ */
+export function steps<In = {}, R = unknown>(title: string, build: (it: IntentStart<In>) => R): GroupOf<In, R> {
+  const def: IntentDef = { id: '', title, file: '', loc: '', features: [], tags: [], mode: 'run', concurrent: false, steps: [] }
+  build(new Builder(def) as unknown as IntentStart<In>)
+  if (!def.steps.length) throw new DeclarationError(`steps("${title}") adds no steps`)
+  const kinds = [...new Set(def.steps.map((s) => s.kind))]
+  if (kinds.length > 1) throw new DeclarationError(`steps("${title}") mixes ${kinds.join(' and ')} steps. A group holds one kind, so it fits in .given(), .when() or .then()`)
+  return { title, kind: kinds[0]!, [GROUP]: def.steps } as unknown as GroupOf<In, R>
 }
 
 /** A reusable step: `step('an account with $10', () => ({ account: new Account(10) }))`. */
@@ -224,7 +285,7 @@ type Body = StepFn<{}, unknown>
 function declare(mode: Mode, concurrent: boolean, title: string, options: IntentOptions = {}, extraId = ''): IntentDef {
   if (typeof title !== 'string' || !title.trim()) throw new DeclarationError('intent() needs a non-empty title')
   const loc = userLocation(new Error().stack, registry.root) ?? 'unknown:0:0'
-  const file = loc.replace(/:\d+:\d+$/, '')
+  const file = registry.loading ?? loc.replace(/:\d+:\d+$/, '')
   const scope = featureScope.getStore() ?? NO_FEATURE
   const features = scope.names
   const id = `${file}::${[...features, title].join(' > ')}${extraId}`
@@ -373,5 +434,5 @@ export function fnv1a(text: string): string {
 }
 
 export function toMeta({ start: _start, ...def }: IntentDef): IntentMeta {
-  return { ...def, steps: def.steps.map(({ kind, keyword, title, loc }) => ({ kind, keyword, title, ...(loc ? { loc } : {}) })) }
+  return { ...def, steps: def.steps.map(({ kind, keyword, title, loc, group }) => ({ kind, keyword, title, ...(loc ? { loc } : {}), ...(group ? { group } : {}) })) }
 }

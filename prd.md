@@ -150,6 +150,24 @@ intent('deposits add up').given(anAccount(10)).when(deposit(5)).then(...)
 
 A step value carries its title and function. Its context parameter type is a *requirement*: `.when(deposit(5))` without an `account` in context is a type error.
 
+Several steps reuse as a group, written like an intent. A group holds one kind of step, so setup goes in `.given()`, actions in `.when()` and checks in `.then()`:
+
+```ts
+import { steps, type IntentStart } from 'intended'
+
+export const aFundedCustomer = steps('a funded customer', (it) =>
+  it.given('a customer', () => ({ customer: aCustomer() })).and(anAccount(10)).and(deposit(5)))
+
+export const aHealthyAccount = steps('a healthy account', (it: IntentStart<{ account: Account }>) =>
+  it.then('the balance is positive', ...).and('nothing is overdrawn', ...))
+
+intent('a deposit is kept').given(aFundedCustomer).when(deposit(5)).then(aHealthyAccount)
+```
+
+Each step of a group runs and reports on its own. `list --json` marks the steps with the group's title and where it was added, and gives each step the location where it is written, so editors nest the group and open the shared file.
+
+Whole intents are reused through plain functions that declare them (`export const accountRules = (kind) => { intent(...) }`). An intent belongs to the intent file being loaded when it is declared, so a shared helper called from two files gives each file its own intent, ID and results, while its locations point at the shared code.
+
 ### 5.7 Files and naming
 
 Default glob: `**/*.intent.{ts,mts,js,mjs}`, excluding `node_modules`, `dist` and `.intended`. Test files only use explicit imports from `intended`. There are no globals.

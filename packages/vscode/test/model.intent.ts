@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { intent, feature, expect, type IntentMeta } from 'intended'
 import { aProject, cli, CLI } from '../../intended/test/helpers.ts'
-import { buildTree, intentIds, ndjsonParser, parseLcov, stepId, toUpdates, type Node, type Update } from '../src/model.ts'
+import { buildTree, groupId, groupResults, intentIds, ndjsonParser, parseLcov, stepId, toUpdates, type Node, type Update } from '../src/model.ts'
 
 const shape = (n: Node): unknown => ({ kind: n.kind, label: n.label, line: n.loc?.line, ...(n.children.length ? { children: n.children.map(shape) } : {}) })
 
@@ -60,6 +60,65 @@ feature('VS Code extension model', () => {
       expect(intentIds([withdraw.children[2]!])).toEqual(['account.intent.ts::withdrawing cash'])
       expect(intentIds([file.children[2]!])).toEqual(['account.intent.ts::Statements > a statement lists the balance'])
       expect(intentIds([file])).toHaveLength(7)
+    })
+
+  intent('shared tests sit under the file that uses them, and steps() groups nest their steps, each linked to where it is written')
+    .given(aProject('reuse'))
+    .when('listing it like the extension does', async ({ dir }) => {
+      const { stdout } = await cli(dir, ['list', '--json', 'checking.intent.ts', 'savings.intent.ts'])
+      return { tree: buildTree((JSON.parse(stdout) as { intents: IntentMeta[] }).intents) }
+    })
+    .then('each intent file has its own copy of the shared test', ({ tree }) =>
+      expect(tree.map((f) => [f.label, f.children.map((i) => i.label)])).toEqual([
+        ['checking.intent.ts', ['checking: a deposit adds up', 'a rich customer is not healthy']],
+        ['savings.intent.ts', ['savings: a deposit adds up']],
+      ]),
+    )
+    .and('groups hold their steps; every node opens the file it is written in', ({ tree }) => {
+      const where = (n: Node): unknown => ({ label: n.label, at: `${n.file}:${n.loc?.line}`, ...(n.children.length ? { children: n.children.map(where) } : {}) })
+      expect(where(tree[0]!.children[1]!)).toEqual({
+        label: 'a rich customer is not healthy',
+        at: 'checking.intent.ts:6',
+        children: [
+          {
+            label: 'given a funded customer',
+            at: 'checking.intent.ts:7',
+            children: [
+              { label: 'given a customer', at: 'shared/setup.ts:7' },
+              { label: 'and an account with $10', at: 'shared/setup.ts:8' },
+              { label: 'and a deposit of 5', at: 'shared/setup.ts:9' },
+            ],
+          },
+          { label: 'and a fortune', at: 'checking.intent.ts:8' },
+          { label: 'then the customer is ada', at: 'checking.intent.ts:9' },
+          {
+            label: 'and a healthy account',
+            at: 'checking.intent.ts:10',
+            children: [
+              { label: 'then the balance is positive', at: 'shared/setup.ts:13' },
+              { label: 'and the balance is under 100', at: 'shared/setup.ts:13' },
+            ],
+          },
+        ],
+      })
+      expect(where(tree[1]!.children[0]!)).toMatchObject({ label: 'savings: a deposit adds up', at: 'shared/setup.ts:17' })
+    })
+    .and('a group runs its intent', ({ tree }) => expect(intentIds([tree[0]!.children[1]!.children[0]!])).toEqual(['checking.intent.ts::a rich customer is not healthy']))
+
+  intent('a group gets the worst result of its steps once they have all reported')
+    .given(aProject('reuse'))
+    .when('running it and translating every event', async ({ dir }) => {
+      const { stdout: listed } = await cli(dir, ['list', '--json', 'checking.intent.ts'])
+      const groups = groupResults(buildTree((JSON.parse(listed) as { intents: IntentMeta[] }).intents))
+      const { stdout } = await cli(dir, ['checking.intent.ts', '--reporter', 'ndjson'])
+      const updates: Update[] = []
+      ndjsonParser((e) => toUpdates(e).forEach((u) => updates.push(u, ...groups(u))))(stdout)
+      return { results: Object.fromEntries(updates.flatMap((u) => (u.type === 'result' && u.id.includes('::group:') ? [[u.id, u.outcome]] : []))) }
+    })
+    .then('a passing setup passes and a check group with one failing step fails', ({ results }) => {
+      const id = 'checking.intent.ts::a rich customer is not healthy'
+      expect(results).toMatchObject({ [groupId(id, 0)]: 'passed', [groupId(id, 5)]: 'failed' })
+      expect(results[groupId('checking.intent.ts::checking: a deposit adds up', 5)]).toBe('passed')
     })
 
   intent('a run becomes per-step and per-intent results with diffs, locations and output')

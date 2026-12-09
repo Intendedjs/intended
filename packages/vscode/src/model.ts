@@ -3,17 +3,17 @@
 import type { ErrorInfo, IntentMeta, RunEvent } from 'intended'
 
 export type Loc = { file: string; line: number; column: number }
-export type NodeKind = 'file' | 'feature' | 'intent' | 'step'
+export type NodeKind = 'file' | 'feature' | 'intent' | 'group' | 'step'
 
 export interface Node {
   id: string
   kind: NodeKind
   label: string
-  /** Path relative to the project root, with forward slashes. */
+  /** Path relative to the project root, with forward slashes: where the node is written, which for shared steps and tests is not the intent file. */
   file: string
   loc?: Loc
   tags: string[]
-  /** The intent ID this node runs: itself for intents, its intent for steps. Undefined for files and features. */
+  /** The intent ID this node runs: itself for intents, its intent for groups and steps. Undefined for files and features. */
   intentId?: string
   children: Node[]
 }
@@ -25,6 +25,7 @@ export function parseLoc(loc: string | undefined): Loc | undefined {
 }
 
 export const stepId = (intentId: string, index: number) => `${intentId}::step:${index}`
+export const groupId = (intentId: string, firstStep: number) => `${intentId}::group:${firstStep}`
 
 /** Files → nested features → intents → steps, in declaration order. */
 export function buildTree(intents: IntentMeta[]): Node[] {
@@ -43,38 +44,61 @@ export function buildTree(intents: IntentMeta[]): Node[] {
       let node = nodes.get(id)
       if (!node) {
         // Older CLIs do not report where a feature is declared; its first intent is the next best place.
-        node = { id, kind: 'feature', label: feature, file: intent.file, ...locOf(intent.featureLocs?.[depth] ?? intent.loc), tags: [], children: [] }
+        node = { id, kind: 'feature', label: feature, ...at(intent.featureLocs?.[depth] ?? intent.loc, intent.file), tags: [], children: [] }
         nodes.set(id, node)
         parent.children.push(node)
       }
       parent = node
     }
-    parent.children.push({
-      id: intent.id,
-      kind: 'intent',
-      label: intent.title,
-      file: intent.file,
-      ...locOf(intent.loc),
-      tags: intent.tags,
-      intentId: intent.id,
-      children: intent.steps.map((s, i) => ({
-        id: stepId(intent.id, i),
-        kind: 'step' as const,
-        label: `${s.keyword} ${s.title}`,
-        file: intent.file,
-        ...locOf(s.loc),
-        tags: [],
-        intentId: intent.id,
-        children: [],
-      })),
+    const children: Node[] = []
+    let group: Node | undefined
+    intent.steps.forEach((s, i) => {
+      // Consecutive steps from one `steps()` group sit under a node for the group, where it was added.
+      if (s.group && !(group && i > 0 && intent.steps[i - 1]!.group?.title === s.group.title && intent.steps[i - 1]!.group?.loc === s.group.loc)) {
+        group = { id: groupId(intent.id, i), kind: 'group', label: `${s.keyword} ${s.group.title}`, ...at(s.group.loc, intent.file), tags: [], intentId: intent.id, children: [] }
+        children.push(group)
+      } else if (!s.group) group = undefined
+      // Inside its group, the first step reads as written there (`given a customer`), not as added (`and ...`).
+      const keyword = group && !group.children.length ? s.kind : s.keyword
+      const step: Node = { id: stepId(intent.id, i), kind: 'step', label: `${keyword} ${s.title}`, ...at(s.loc, intent.file), tags: [], intentId: intent.id, children: [] }
+      ;(group ? group.children : children).push(step)
     })
+    parent.children.push({ id: intent.id, kind: 'intent', label: intent.title, ...at(intent.loc, intent.file), tags: intent.tags, intentId: intent.id, children })
   }
   return [...files.values()]
 }
 
-const locOf = (loc: string | undefined) => {
+/** A node's file and position: where it is written, falling back to the intent file. */
+const at = (loc: string | undefined, fallback: string) => {
   const l = parseLoc(loc)
-  return l ? { loc: l } : {}
+  return l ? { file: l.file, loc: l } : { file: fallback }
+}
+
+const WORST: Outcome[] = ['errored', 'failed', 'skipped', 'passed']
+
+/**
+ * Results for group nodes: once every step of a group has a result, the group gets the worst of them and their total
+ * time. Feed it every update of a run; it returns the extra updates. A retried intent reports again; the last one wins.
+ */
+export function groupResults(nodes: Iterable<Node>): (u: Update) => Update[] {
+  const groupOf = new Map<string, Node>()
+  const walk = (n: Node) => {
+    if (n.kind === 'group') for (const c of n.children) groupOf.set(c.id, n)
+    n.children.forEach(walk)
+  }
+  for (const n of nodes) walk(n)
+  const seen = new Map<string, Map<string, { outcome: Outcome; durationMs: number }>>()
+  return (u) => {
+    const group = u.type === 'result' ? groupOf.get(u.id) : undefined
+    if (!group || u.type !== 'result') return []
+    const results = seen.get(group.id) ?? new Map()
+    seen.set(group.id, results)
+    results.set(u.id, { outcome: u.outcome, durationMs: u.durationMs })
+    if (results.size < group.children.length) return []
+    const all = [...results.values()]
+    const outcome = WORST.find((o) => all.some((r) => r.outcome === o))!
+    return [{ type: 'result', id: group.id, outcome, durationMs: all.reduce((sum, r) => sum + r.durationMs, 0), messages: [] }]
+  }
 }
 
 /** Every intent ID at or below these nodes. */

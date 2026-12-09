@@ -28,8 +28,10 @@ export interface StepMeta {
   kind: StepKind
   keyword: Keyword
   title: string
-  /** Where the step was added to its intent (`file:line:col`), for editors. */
+  /** Where the step was written (`file:line:col`), for editors. For a step from a `steps()` group, that is the group's file. */
   loc?: string
+  /** Set when the step came from a reusable `steps()` group: its title and where the group was added to this intent. */
+  group?: { title: string; loc?: string }
 }
 
 /** Serializable description of one intent, produced by discovery. */

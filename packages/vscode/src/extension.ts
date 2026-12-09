@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import * as vscode from 'vscode'
 import type { IntentMeta } from 'intended'
-import { buildTree, intentIds, ndjsonParser, parseLcov, toUpdates, type Loc, type Message, type Node, type Outcome, type Update } from './model.ts'
+import { buildTree, groupResults, intentIds, ndjsonParser, parseLcov, toUpdates, type Loc, type Message, type Node, type Outcome, type Update } from './model.ts'
 
 type Kind = 'run' | 'debug' | 'coverage' | 'update'
 
@@ -192,7 +192,11 @@ export function activate(context: vscode.ExtensionContext): Api {
         // ponytail: one --id per intent; a filter by file or tag would keep very large selections under OS command-line limits.
         const select = nodes === 'all' && !excluded.size ? [] : ids.flatMap((id) => ['--id', id])
         const args = [...select, ...(kind === 'coverage' ? ['--coverage'] : []), ...(kind === 'update' ? ['-u'] : [])]
-        const apply = (u: Update) => applyUpdate(project, run, summary, u)
+        const groups = groupResults([...project.items.values()].map((e) => e.node))
+        const apply = (u: Update) => {
+          applyUpdate(project, run, summary, u)
+          for (const g of groups(u)) applyUpdate(project, run, summary, g)
+        }
         const parse = ndjsonParser((e) => toUpdates(e).forEach(apply))
         log.info(`intended ${args.join(' ') || '(all intents)'} (${kind})`)
         if (kind === 'debug') await debug(project, args, parse, token)

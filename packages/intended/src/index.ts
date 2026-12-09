@@ -1,5 +1,5 @@
-export { intent, feature, step } from './dsl.ts'
-export type { Tools, Step, StepFn, StepOptions, IntentOptions, IntentStart, AfterGiven, AfterWhen, AfterThen, Merge } from './dsl.ts'
+export { intent, feature, step, steps } from './dsl.ts'
+export type { Tools, Step, Steps, StepFn, StepOptions, IntentOptions, IntentStart, AfterGiven, AfterWhen, AfterThen, Merge } from './dsl.ts'
 export { expect, AssertionError } from './expect.ts'
 export type { Matchers, Expectation } from './expect.ts'
 export { defineEnvironment, artifactPath } from './env.ts'

@@ -45,7 +45,7 @@ Tests are \`*.intent.ts\` files using given/when/then with typed context.
 - \`then\` steps only assert. They are soft: all of them run, so split independent outcomes into separate \`then\`/\`and\` steps.
 - Expected errors: \`.when.catching('...', fn)\` puts \`error\` in the context.
 - Teardown: \`(ctx, t) => { t.cleanup(() => ...) }\`. Unique data per intent: \`t.namespace\`.
-- Reusable steps: \`step(title, fn)\` values, parameterized by plain functions.
+- Reusable steps: \`step(title, fn)\` values, parameterized by plain functions. Several steps: \`steps(title, (it) => it.given(...).and(...))\`, added with \`.given(group)\` (or \`.when\`/\`.then\` for action and check groups). Shared intents: a function that declares them, called from each intent file.
 - Mocks and fake timers: \`t.mock.fn()\`, \`t.mock.method(obj, 'name')\`, \`t.mock.timers\`. Restored automatically.
 - Snapshots: \`expect(value).toMatchSnapshot()\`. Only run \`npx intended -u\` when the new output is intended, and say so: a snapshot diff is a behavior change.
 

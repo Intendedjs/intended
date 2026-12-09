@@ -126,6 +126,7 @@ function importFile(file: string) {
   if (!pending) {
     pending = (async () => {
       const before = new Set(registry.intents.keys())
+      registry.loading = rel(file)
       try {
         await import(pathToFileURL(file).href)
         // Async feature bodies, including ones they start in turn. ponytail: one pending list per worker, fine while files load one at a time.
@@ -134,6 +135,8 @@ function importFile(file: string) {
         registry.pending.length = 0
         const info = toErrorInfo(err, init.root)
         return { ids: [], error: { message: info.message, ...(info.stack ? { stack: info.stack } : {}) } }
+      } finally {
+        registry.loading = undefined
       }
       return { ids: [...registry.intents.keys()].filter((id) => !before.has(id)) }
     })()

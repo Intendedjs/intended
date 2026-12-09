@@ -97,7 +97,7 @@ feature('Checkout', () => {
 | Table | `intent.each(rows)('adds $a and $b', ({ a, b, sum }) => expect(a + b).toBe(sum))`, or chain steps: `intent.each(rows)('withdraw $amount').given(...)` |
 | Promises | Any step or single-step body can be `async` or return a promise. `await expect(p).resolves.toBe(x)` / `.rejects.toThrow()`. A step that never settles times out. Load data with top-level `await`, or in an `async` feature body: `feature('users', async () => { intent.each(await loadUsers())(...) })`. |
 | Selection | `intent.only`, `intent.skip`, `intent.todo`, `intent.concurrent`, `{ tags }` |
-| Reuse | `const anAccount = (n: number) => step(\`an account with $${n}\`, () => ({ account: new Account(n) }))` |
+| Reuse | One step: `const anAccount = (n: number) => step(\`an account with $${n}\`, () => ({ account: new Account(n) }))`. A group: `const aShopper = steps('a shopper', (it) => it.given(aUser()).and(loggedIn()))`, then `.given(aShopper)`; check groups go in `.then()`. Whole intents: a function that declares them, called from each intent file; each file gets its own copy and ID. |
 
 > **Typing tip.** To add a value to the context, return an object literal: `async () => ({ user: await createUser() })`. A function whose declared return type is an `interface` is merged at runtime but not in the types, because TypeScript cannot tell interfaces from class instances.
 
