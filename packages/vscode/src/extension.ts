@@ -2,11 +2,11 @@
 // stream, debugging through VS Code's Node debugger, coverage from LCOV. All logic that does not need VS Code
 // lives in model.ts.
 /// <reference types="vscode" />
-import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, openSync, readFileSync, readSync, closeSync, rmSync } from 'node:fs'
+import { execFile, spawn } from 'node:child_process'
+import { accessSync, constants, existsSync, mkdtempSync, openSync, readFileSync, readSync, closeSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { tmpdir, userInfo } from 'node:os'
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import * as vscode from 'vscode'
 import type { IntentMeta } from 'intended'
 import { buildTree, groupResults, intentIds, ndjsonParser, parseLcov, toUpdates, type Loc, type Message, type Node, type Outcome, type Update } from './model.ts'
@@ -73,14 +73,53 @@ function findCli(root: string): string | undefined {
   }
 }
 
-const nodePath = () => vscode.workspace.getConfiguration('intended').get<string>('nodePath') || 'node'
-// The editor is never CI: `.only` must work and snapshots may be written.
-const childEnv = () => ({ ...process.env, CI: '', FORCE_COLOR: '0', NO_COLOR: '1' })
+const isExecutable = (file: string) => {
+  try {
+    accessSync(file, constants.X_OK)
+    return statSync(file).isFile()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Node on VS Code's PATH, else the one the user's login shell finds. Opened from the Dock, VS Code only has the shell's
+ * PATH when it managed to read it at startup; when it did not, Node from nvm, Homebrew, fnm or Volta is missing.
+ */
+async function findNode(): Promise<string | undefined> {
+  const exe = process.platform === 'win32' ? 'node.exe' : 'node'
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) if (dir && isExecutable(join(dir, exe))) return join(dir, exe)
+  if (process.platform === 'win32') return undefined
+  const shell = process.env.SHELL || userInfo().shell || '/bin/sh'
+  // Interactive and login, as in a terminal: nvm and friends hook into the shell's rc files.
+  return new Promise((done) =>
+    execFile(shell, ['-ilc', 'command -v node'], { timeout: 10_000 }, (_err, stdout) =>
+      // rc files may print their own lines; the path is the last absolute one.
+      done(String(stdout ?? '').split('\n').map((l) => l.trim()).reverse().find((l) => isAbsolute(l) && isExecutable(l))),
+    ),
+  )
+}
+let found: Promise<string | undefined> | undefined
+
+/** The Node.js that runs Intended: `intended.nodePath`, else what `findNode` finds (looked up once per session). */
+async function nodePath(): Promise<string> {
+  const configured = vscode.workspace.getConfiguration('intended').get<string>('nodePath')
+  if (configured) return configured
+  found ??= findNode()
+  return (await found) ?? 'node'
+}
+
+/**
+ * The environment for the CLI. The editor is never CI: `.only` must work and snapshots may be written. Node's folder
+ * goes first on PATH, so tests that start `node` or `npx` themselves find the same one.
+ */
+const childEnv = (node: string) => ({ ...process.env, ...(isAbsolute(node) ? { PATH: [dirname(node), process.env.PATH].filter(Boolean).join(delimiter) } : {}), CI: '', FORCE_COLOR: '0', NO_COLOR: '1' })
 
 /** Runs the CLI (no shell: arguments go straight to the process) and collects its output. */
-function runCli(project: Project, args: string[], token?: vscode.CancellationToken, onStdout?: (s: string) => void, onStderr?: (s: string) => void) {
+async function runCli(project: Project, args: string[], token?: vscode.CancellationToken, onStdout?: (s: string) => void, onStderr?: (s: string) => void) {
+  const node = await nodePath()
   return new Promise<{ code: number | null; stdout: string; stderr: string }>((done, fail) => {
-    const child = spawn(nodePath(), [project.cli, ...args], { cwd: project.root, env: childEnv() })
+    const child = spawn(node, [project.cli, ...args], { cwd: project.root, env: childEnv(node) })
     let stdout = ''
     let stderr = ''
     child.stdout.setEncoding('utf8').on('data', (s: string) => {
@@ -111,16 +150,19 @@ export function activate(context: vscode.ExtensionContext): Api {
   // Which project and tree node each item stands for. Not encoded in item IDs: VS Code reserves characters in those.
   const owners = new WeakMap<vscode.TestItem, { project: Project; entry?: { item: vscode.TestItem; node: Node } }>()
   let warnedNode = false
+  void nodePath().then((node) => log.info(`Node.js: ${node}`))
 
   async function discover(project: Project) {
     let res: Awaited<ReturnType<typeof runCli>>
     try {
       res = await runCli(project, ['list', '--json'])
     } catch (err) {
-      log.error(`could not start ${nodePath()}: ${(err as Error).message}`)
+      const node = await nodePath()
+      log.error(`could not start ${node}: ${(err as Error).message}`)
       if (!warnedNode) {
         warnedNode = true
-        void vscode.window.showWarningMessage(`Intended needs Node.js 22.18 or newer. "${nodePath()}" could not be started; set intended.nodePath.`)
+        const where = node === 'node' ? 'Node.js was not found on PATH or by your login shell' : `"${node}" could not be started`
+        void vscode.window.showWarningMessage(`Intended: ${where}. Set intended.nodePath to Node.js 22.18 or newer.`)
       }
       return
     }
@@ -344,15 +386,16 @@ export function activate(context: vscode.ExtensionContext): Api {
         done()
       })
     })
+    const node = await nodePath()
     const started = await vscode.debug.startDebugging(project.folder, {
       type: 'node',
       request: 'launch',
       name,
-      runtimeExecutable: nodePath(),
+      runtimeExecutable: node,
       program: project.cli,
       args: [...args, '--inspect', '--reporter', 'compact', '--reporter', `ndjson=${events}`],
       cwd: project.root,
-      env: { CI: '', FORCE_COLOR: '0', NO_COLOR: '1' },
+      env: childEnv(node),
       console: 'internalConsole',
       autoAttachChildProcesses: true,
       skipFiles: ['<node_internals>/**'],

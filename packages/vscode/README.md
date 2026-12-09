@@ -13,7 +13,7 @@ Run, debug and measure the coverage of [Intended](https://github.com/intendedjs/
 ## Requirements
 
 - `intended` installed in the workspace folder (`npm i -D intended`).
-- Node.js 22.18 or newer on your `PATH`, or set `intended.nodePath`.
+- Node.js 22.18 or newer. The extension uses `node` on VS Code's `PATH`, or else the one your login shell finds, so Node from nvm, Homebrew, fnm or Volta works even when VS Code was opened from the Dock. Set `intended.nodePath` to pick a specific one.
 
 The extension runs your project's own `intended` with its config. It is a view over the CLI, so results match what `npx intended` prints.
 
@@ -21,7 +21,7 @@ The extension runs your project's own `intended` with its config. It is a view o
 
 | Setting | Default | |
 | --- | --- | --- |
-| `intended.nodePath` | `node` | Node.js executable used to run Intended |
+| `intended.nodePath` | (empty) | Node.js executable used to run Intended. Empty: `node` on `PATH`, else your login shell's |
 
 ## How it works
 

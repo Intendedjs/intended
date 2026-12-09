@@ -40,8 +40,8 @@
       "properties": {
         "intended.nodePath": {
           "type": "string",
-          "default": "node",
-          "markdownDescription": "Node.js executable used to run Intended (22.18 or newer). Defaults to `node` on your `PATH`."
+          "default": "",
+          "markdownDescription": "Node.js executable used to run Intended (22.18 or newer). When empty, Intended uses `node` on VS Code's `PATH`, or else the one your login shell finds (nvm, Homebrew, fnm, Volta)."
         }
       }
     }

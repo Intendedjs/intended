@@ -1,10 +1,10 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runTests } from '@vscode/test-electron'
 import { build } from 'esbuild'
-import { defineEnvironment, intent, expect } from 'intended'
+import { defineEnvironment, intent, expect, step, type Tools } from 'intended'
 import type { RunSummary } from '../src/extension.ts'
 import { removeDir } from '../../intended/test/helpers.ts'
 
@@ -20,9 +20,19 @@ const bundles = defineEnvironment('bundles', {
     const common = { bundle: true, platform: 'node' as const, format: 'cjs' as const, target: 'node20', external: ['vscode'], logLevel: 'error' as const }
     await build({ ...common, entryPoints: [join(PACKAGE, 'src/extension.ts')], outfile: join(PACKAGE, 'dist/extension.cjs') })
     await build({ ...common, entryPoints: [join(PACKAGE, 'test/suite.ts')], outfile: join(out, 'suite.cjs') })
-    return { suite: join(out, 'suite.cjs'), out }
+    await build({ ...common, entryPoints: [join(PACKAGE, 'test/suite-node.ts')], outfile: join(out, 'suite-node.cjs') })
+    return { suite: join(out, 'suite.cjs'), nodeSuite: join(out, 'suite-node.cjs'), out }
   },
   teardown: ({ out }) => removeDir(out),
+})
+
+const aWorkspace = step('a workspace with intents, a source file and a file that fails to load', (_: unknown, t: Tools) => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'intended-vscode-ws-')))
+  cpSync(join(PACKAGE, 'test/fixtures/workspace'), workspace, { recursive: true })
+  mkdirSync(join(workspace, 'node_modules'))
+  symlinkSync(INTENDED, join(workspace, 'node_modules/intended'), process.platform === 'win32' ? 'junction' : 'dir')
+  t.cleanup(() => removeDir(workspace))
+  return { workspace }
 })
 
 type Seen = { id: string; label: string; line?: number; error?: string; children?: Seen[] }
@@ -35,14 +45,7 @@ const outcomes = (s: RunSummary) => Object.fromEntries(Object.entries(s.results)
 intent
   .each([{ version: '1.96.0' }, { version: 'stable' }])('the extension runs, debugs, measures and continuously reruns intents in VS Code $version', e2e)
     .given(bundles)
-    .and('a workspace with intents, a source file and a file that fails to load', (_, t) => {
-      const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'intended-vscode-ws-')))
-      cpSync(join(PACKAGE, 'test/fixtures/workspace'), workspace, { recursive: true })
-      mkdirSync(join(workspace, 'node_modules'))
-      symlinkSync(INTENDED, join(workspace, 'node_modules/intended'), process.platform === 'win32' ? 'junction' : 'dir')
-      t.cleanup(() => removeDir(workspace))
-      return { workspace }
-    })
+    .and(aWorkspace)
     .when('VS Code opens it and the suite drives the Testing view', async ({ bundles, workspace, version }, t) => {
       const results = join(bundles.out, `observed-${version}.json`)
       const profile = mkdtempSync(join(tmpdir(), 'intended-vscode-profile-'))
@@ -185,6 +188,35 @@ intent
     .and('a new intent file appears without a refresh', ({ seen }) =>
       expect(seen.rediscovered).toEqual({ id: 'added.intent.ts', label: 'added.intent.ts', children: [{ id: 'added.intent.ts::added later', label: 'added later', line: 2, children: [{ id: 'added.intent.ts::added later::step:0', label: 'then added later', line: 2 }] }] }),
     )
+
+// Opened from the Dock, VS Code may fail to read the login shell's PATH (it gives up after 10s and keeps that for the
+// session); Node from nvm or Homebrew is then not on the PATH the extension gets.
+intent('without Node on its PATH, the extension finds it through the login shell', e2e)
+  .given(bundles)
+  .and(aWorkspace)
+  .and('a login shell that prints startup noise and knows where Node is', ({ bundles }) => {
+    const shell = join(bundles.out, 'login-shell.sh')
+    writeFileSync(shell, `#!/bin/sh\necho 'welcome to this shell'\necho '/not/a/node'\necho '${process.execPath}'\n`)
+    chmodSync(shell, 0o755)
+    return { shell }
+  })
+  .when('VS Code starts without the shell environment and a PATH that has no Node', async ({ bundles, workspace, shell }, t) => {
+    const results = join(bundles.out, 'observed-node.json')
+    const profile = mkdtempSync(join(tmpdir(), 'intended-vscode-profile-'))
+    t.cleanup(() => removeDir(profile))
+    await runTests({
+      version: 'stable',
+      cachePath: join(PACKAGE, '.vscode-test'),
+      extensionDevelopmentPath: PACKAGE,
+      extensionTestsPath: bundles.nodeSuite,
+      extensionTestsEnv: { INTENDED_VSCODE_OUT: results, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', SHELL: shell },
+      launchArgs: [workspace, '--force-disable-user-env', '--disable-extensions', '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', '--user-data-dir', profile],
+    })
+    return { seen: JSON.parse(readFileSync(results, 'utf8')) as { error?: string; files: string[]; trace: string[]; run?: RunSummary } }
+  })
+  .then('the extension uses the Node the shell named', ({ seen }) => expect(seen.trace).toContain(`Node.js: ${process.execPath}`))
+  .and('discovery found the intent files', ({ seen }) => expect(seen.files).toEqual(['broken.intent.ts', 'cart.intent.ts', 'checkout.intent.ts']))
+  .and('a run reports results', ({ seen }) => expect(seen.run?.results).toMatchObject({ [`${CART}a discount applies`]: 'failed', [`${CART}totals add up`]: 'passed' }))
 
 /** The load error names the missing module; its exact wording is Node's. */
 function expect_loadError(seen: Observed): string {
