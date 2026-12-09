@@ -1,3 +1,3 @@
-import { intent } from "intended";
+import { intent } from 'intended'
 
-intent.each([{ a: 1 }])("uses $b", () => {});
+intent.each([{ a: 1 }])('uses $b', () => {})

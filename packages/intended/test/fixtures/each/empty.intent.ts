@@ -1,3 +1,3 @@
-import { intent } from "intended";
+import { intent } from 'intended'
 
-intent.each([])("nothing", () => {});
+intent.each([])('nothing', () => {})
