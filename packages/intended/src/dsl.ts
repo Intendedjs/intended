@@ -1,5 +1,6 @@
 import type { MockTracker } from 'node:test'
 import type { IntentMeta, Keyword, Status, StepKind } from './events.ts'
+import { short } from './format.ts'
 import { userLocation } from './stack.ts'
 
 /** Framework services for the running intent. Passed to every step as the second argument. */
@@ -118,6 +119,8 @@ export interface StepDef {
 
 export interface IntentDef extends Omit<IntentMeta, 'steps'> {
   steps: StepDef[]
+  /** Starting context: the row of a table intent. Not part of the serializable meta. */
+  start?: Record<string, unknown>
 }
 
 interface Registry {
@@ -232,22 +235,98 @@ function declare(mode: Mode, concurrent: boolean, title: string, options: Intent
   return def
 }
 
+/** The starting context of a table intent: a plain-object row as it is, any other row as `{ value }`. */
+export type RowContext<Row> = Row extends readonly unknown[] ? { value: Row } : Row extends Record<string, unknown> ? Row : { value: Row }
+
+/** `intent.each(rows)` returns this: the same three forms as `intent()`, once per row, with the row as context. */
+export interface EachFn<C> {
+  (title: string, options?: IntentOptions): IntentStart<C>
+  /** Single-step form: `intent.each(rows)('adds $a and $b', ({ a, b, sum }) => expect(a + b).toBe(sum))`. */
+  (title: string, body: StepFn<C, unknown>): void
+  (title: string, options: IntentOptions, body: StepFn<C, unknown>): void
+}
+
 export interface IntentFn {
   (title: string, options?: IntentOptions): IntentStart<{}>
   /** Single-step form for pure checks: reported as one `then` step. */
   (title: string, body: Body): void
   (title: string, options: IntentOptions, body: Body): void
+  /**
+   * Table intents: one intent per row, with the row as the starting context.
+   * Titles (intent and steps) interpolate `$key`, `$a.b`, `$index`; `$$` is a literal `$`.
+   * `intent.each(rows)('adds $a and $b', ({ a, b, sum }) => expect(a + b).toBe(sum))`
+   */
+  each<Row>(rows: readonly Row[]): EachFn<Simplify<RowContext<Row>>>
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === 'object' && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null)
+
+/** Replaces `$key`, `$a.b` and `$index` with values from the row; `$$` is a literal `$`. */
+function interpolator(start: Record<string, unknown>, index: number): (text: string) => string {
+  return (text) =>
+    text.replace(/\$\$|\$(\d+|[A-Za-z_]\w*(?:\.\w+)*)/g, (match, path: string | undefined) => {
+      if (match === '$$') return '$'
+      // `$5` is a price, not a key.
+      if (!path || /^\d/.test(path)) return match
+      if (path === 'index') return String(index)
+      let value: unknown = start
+      for (const key of path.split('.')) {
+        if (value === null || (typeof value !== 'object' && typeof value !== 'function') || !(key in value))
+          throw new DeclarationError(`"${text}": $${path} is not in the row (keys: ${Object.keys(start).join(', ')}). Write $$ for a literal $.`)
+        value = (value as Record<string, unknown>)[key]
+      }
+      return typeof value === 'string' ? value : short(value)
+    })
+}
+
+/** Forwards every step to the builder of each row, so a table reads like a single intent. */
+function fanOut(builders: Builder[]): unknown {
+  const self: Record<string, unknown> = {}
+  const forward = (call: (b: Builder) => unknown) => {
+    for (const b of builders) call(b)
+    return self
+  }
+  for (const m of ['given', 'then', 'and', 'but'] as const) self[m] = (...args: unknown[]) => forward((b) => b[m](...args))
+  self.when = Object.assign((...args: unknown[]) => forward((b) => b.when(...args)), {
+    catching: (...args: unknown[]) => forward((b) => (b.when as unknown as { catching: (...a: unknown[]) => unknown }).catching(...args)),
+  })
+  return self
+}
+
+function makeEach(mode: Mode, concurrent: boolean) {
+  return (rows: readonly unknown[]) =>
+    (template: string, a?: IntentOptions | Body, b?: Body) => {
+      if (!Array.isArray(rows) || !rows.length) throw new DeclarationError(`intent.each("${template}") needs a non-empty array of rows`)
+      const options = typeof a === 'object' ? a : undefined
+      const body = typeof a === 'function' ? a : b
+      const seen = new Map<string, number>()
+      const builders = rows.map((row, index) => {
+        const start = isPlainObject(row) ? row : { value: row }
+        const interpolate = interpolator(start, index)
+        let hash = fnv1a(stableJson(row))
+        const n = seen.get(hash) ?? 0
+        seen.set(hash, n + 1)
+        if (n > 0) hash += `#${n}`
+        const def = declare(mode, concurrent, interpolate(template), options, ` [${hash}]`)
+        def.start = start
+        return new Builder(def, interpolate)
+      })
+      if (!body) return fanOut(builders)
+      for (const builder of builders) builder.then(template, body)
+    }
 }
 
 function make(mode: Mode, concurrent: boolean): IntentFn {
-  return ((title: string, a?: IntentOptions | Body, b?: Body) => {
+  const fn = (title: string, a?: IntentOptions | Body, b?: Body) => {
     const options = typeof a === 'object' ? a : undefined
     const body = typeof a === 'function' ? a : b
     const def = declare(mode, concurrent, title, options)
     const builder = new Builder(def)
     if (body) builder.then(title, body)
     else return builder
-  }) as IntentFn
+  }
+  return Object.assign(fn, { each: makeEach(mode, concurrent) }) as unknown as IntentFn
 }
 
 export interface IntentApi extends IntentFn {
@@ -257,11 +336,6 @@ export interface IntentApi extends IntentFn {
   concurrent: IntentFn
   /** Placeholder for a behavior you intend to specify. */
   todo(title: string, options?: IntentOptions): void
-  /**
-   * Parameterized intents. `$key` in the title is replaced with the row's value.
-   * `intent.each(rows)('withdraw $amount', (it, row) => it.given(...))`
-   */
-  each<Row>(rows: readonly Row[]): (title: string, body: (it: IntentStart<{}>, row: Row) => unknown, options?: IntentOptions) => void
 }
 
 export const intent: IntentApi = Object.assign(make('run', false), {
@@ -269,27 +343,6 @@ export const intent: IntentApi = Object.assign(make('run', false), {
   skip: make('skip', false),
   concurrent: make('run', true),
   todo: (title: string, options?: IntentOptions) => void declare('todo', false, title, options),
-  each:
-    <Row>(rows: readonly Row[]) =>
-    (template: string, body: (it: IntentStart<{}>, row: Row) => unknown, options?: IntentOptions) => {
-      const seen = new Map<string, number>()
-      rows.forEach((row, index) => {
-        // `$key` reads the row; `$index` is the row number; `$value` is a primitive row.
-        const interpolate = (text: string) =>
-          text.replace(/\$(\w+)/g, (m, key: string) => {
-            if (key === 'index') return String(index)
-            if (row !== null && typeof row === 'object' && key in row) return String((row as Record<string, unknown>)[key])
-            return key === 'value' ? String(row) : m
-          })
-        const title = interpolate(template)
-        let hash = fnv1a(stableJson(row))
-        const n = seen.get(hash) ?? 0
-        seen.set(hash, n + 1)
-        if (n > 0) hash += `#${n}`
-        const def = declare('run', false, title, options, ` [${hash}]`)
-        body(new Builder(def, interpolate) as unknown as IntentStart<{}>, row)
-      })
-    },
 })
 
 export function stableJson(value: unknown): string {
@@ -308,6 +361,6 @@ export function fnv1a(text: string): string {
   return (h >>> 0).toString(36).padStart(7, '0')
 }
 
-export function toMeta(def: IntentDef): IntentMeta {
+export function toMeta({ start: _start, ...def }: IntentDef): IntentMeta {
   return { ...def, steps: def.steps.map(({ kind, keyword, title, loc }) => ({ kind, keyword, title, ...(loc ? { loc } : {}) })) }
 }

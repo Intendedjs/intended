@@ -12,12 +12,10 @@ feature('Filters', () => {
     { flag: '--id', args: ['--id', 'tags.intent.ts::untagged'], expected: ['untagged'] },
     { flag: '--id feature prefix', args: ['--id', 'tags.intent.ts::Billing > '], expected: ['charges a card', 'refunds a card'] },
     { flag: 'path argument', args: ['more.intent.ts', '--grep', 'numbered [12]$'], expected: ['numbered 1', 'numbered 2'] },
-  ])('$flag selects the right intents', (it, row) =>
-    it
-      .given(aProject('selection'))
-      .when(`running with ${row.args.join(' ')}`, async ({ dir }) => ({ run: await runEvents(dir, row.args) }))
-      .then('exactly the expected intents ran', ({ run }) => expect(ran(run.events)).toEqual(row.expected)),
-  )
+  ])('$flag selects the right intents')
+    .given(aProject('selection'))
+    .when('running with $flag', async ({ dir, args }) => ({ run: await runEvents(dir, args) }))
+    .then('exactly the expected intents ran', ({ run, expected }) => expect(ran(run.events)).toEqual(expected))
 
   intent('skip and todo are reported, not run')
     .given(aProject('selection'))

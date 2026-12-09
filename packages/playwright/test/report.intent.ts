@@ -115,17 +115,17 @@ feature('HTML report', () => {
       await expect(passed.locator('.step')).toHaveCount(3)
     })
 
-  intent.each([
+  for (const { scheme, width } of [
     { scheme: 'light', width: 1280 },
     { scheme: 'dark', width: 1280 },
     { scheme: 'dark', width: 375 },
-  ] as const)('the $scheme layout at $width px fits and stays legible', (it, row) =>
-    it
+  ] as const) {
+    intent(`the ${scheme} layout at ${width} px fits and stays legible`, e2e)
       .given(report)
-      .and(browser({ viewport: { width: row.width, height: 900 }, colorScheme: row.scheme }))
+      .and(browser({ viewport: { width, height: 900 }, colorScheme: scheme }))
       .when('opening it', ({ page, report }) => page.goto(report.url))
       .then('nothing scrolls sideways', async ({ page }) =>
-        check(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(row.width),
+        check(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width),
       )
       .and('the Copy button text has at least 4.5:1 contrast', async ({ page }) => {
         const ratio = await page.locator('.copy').first().evaluate((el) => {
@@ -139,7 +139,6 @@ feature('HTML report', () => {
           return (a! + 0.05) / (b! + 0.05)
         })
         check(ratio).toBeGreaterThanOrEqual(4.5)
-      }),
-    e2e,
-  )
+      })
+  }
 })

@@ -18,12 +18,10 @@ feature('Golden output', () => {
     { reporter: 'compact', file: 'compact.txt' },
     { reporter: 'tree', file: 'tree.txt' },
     { reporter: 'junit', file: 'junit.xml' },
-  ])('the $reporter reporter output is stable', (it, row) =>
-    it
-      .given(aProject('basic'))
-      .when(`running with --reporter ${row.reporter}`, async ({ dir }) => ({ out: await cli(dir, ['--reporter', row.reporter, '--isolation', 'serial']) }))
-      .then('it matches the golden file', ({ out }) => matchesGolden(row.file, normalize(out.stdout))),
-  )
+  ])('the $reporter reporter output is stable')
+    .given(aProject('basic'))
+    .when('running with --reporter $reporter', async ({ dir, reporter }) => ({ out: await cli(dir, ['--reporter', reporter, '--isolation', 'serial']) }))
+    .then('it matches the golden file', ({ out, file }) => matchesGolden(file, normalize(out.stdout)))
 
   intent('the spec command output is stable')
     .given(aProject('basic'))

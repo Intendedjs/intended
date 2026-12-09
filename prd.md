@@ -115,16 +115,20 @@ intent('withdrawing cash')
 ### 5.4 Parameterized intents
 
 ```ts
-intent.each([
-  { balance: 100, amount: 30, expected: 70 },
-  { balance: 50, amount: 50, expected: 0 },
-])('withdraw $amount from $balance', (it, row) => it
-  .given('an account', () => ({ account: new Account(row.balance) }))
-  .when('withdrawing', ({ account }) => account.withdraw(row.amount))
-  .then('the balance is correct', ({ account }) => expect(account.balance).toBe(row.expected)))
+intent
+  .each([
+    { balance: 100, amount: 30, expected: 70 },
+    { balance: 50, amount: 50, expected: 0 },
+  ])('withdraw $amount from $balance')
+  .given('an account', ({ balance }) => ({ account: new Account(balance) }))
+  .when('withdrawing', ({ account, amount }) => account.withdraw(amount))
+  .then('the balance is $expected', ({ account, expected }) => expect(account.balance).toBe(expected))
+
+// One check per row:
+intent.each([{ a: 1, b: 2, sum: 3 }])('adding $a and $b', ({ a, b, sum }) => expect(a + b).toBe(sum))
 ```
 
-`$key` in the intent title and in step titles is replaced by the row value (`$index` is the row number). Each row is its own intent. Its ID is `file::<interpolated title> [<hash of row>]`.
+`intent.each(rows)` takes the same forms as `intent()` (chain, single step, options) and works on `.only`, `.skip` and `.concurrent`. The row is the intent's starting context, fully typed; a row that is not a plain object arrives as `{ value }`. `$key`, `$a.b` and `$index` in the intent and step titles are replaced by row values, `$$` is a literal `$`, and a `$key` the row lacks is a load error (a `$` followed by a digit, like `$5`, is left alone). Each row is its own intent. Its ID is `file::<interpolated title> [<hash of row>]`. When a row has to shape the steps themselves (an environment per viewport, a fixture per row), a `for` loop over `intent()` is the plain answer.
 
 ### 5.5 Selection and metadata
 

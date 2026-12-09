@@ -86,7 +86,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
   }
   let tracker: MockTracker | undefined
 
-  let ctx: Record<string, unknown> = Object.freeze({})
+  let ctx: Record<string, unknown> = Object.freeze({ ...def.start })
   let status: Status = 'passed'
   let error: ErrorInfo | undefined
   let blocked = false

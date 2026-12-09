@@ -98,14 +98,25 @@ intent('order 3').and('a', () => {})
 // @ts-expect-error - single-step form is not chainable
 intent('single', () => {}).given('x', () => {})
 
-// each rows are typed.
-intent.each([
-  { balance: 100, amount: 30 },
-  { balance: 50, amount: 50 },
-])('withdraw $amount from $balance', (it, row) => {
-  expectTypeOf(row.balance).toEqualTypeOf<number>()
-  return it.given('acct', () => ({ account: new Account(row.balance) }))
-})
+// each: the row is the starting context, typed, and later steps see it merged with what they return.
+intent
+  .each([
+    { balance: 100, amount: 30 },
+    { balance: 50, amount: 50 },
+  ])('withdraw $amount from $balance')
+  .given('an account', ({ balance }) => ({ account: new Account(balance) }))
+  .when('withdrawing', ({ account, amount }) => {
+    expectTypeOf(amount).toEqualTypeOf<number>()
+    account.withdraw(amount)
+  })
+  .then('the balance drops', ({ account, balance }) => expectTypeOf({ account, balance }).toEqualTypeOf<{ account: Account; balance: number }>())
+
+// each single-step form gets the row; primitive rows arrive as `value`.
+intent.each([{ a: 1, b: 2, sum: 3 }])('adds $a and $b', ({ a, b, sum }) => expectTypeOf(a + b).toEqualTypeOf(sum))
+intent.each([1, 2])('$value is positive', ({ value }) => expectTypeOf(value).toEqualTypeOf<number>())
+intent.skip.each(['x'])('skipped $value', { tags: ['slow'] }, ({ value }) => expectTypeOf(value).toEqualTypeOf<string>())
+// @ts-expect-error - the row has no such key
+intent.each([{ a: 1 }])('no key', ({ missing }) => missing)
 
 // Environments merge `{ [name]: handle }`.
 import { defineEnvironment } from 'intended'

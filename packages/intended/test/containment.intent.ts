@@ -18,10 +18,9 @@ const misbehaving = step('a project whose intents hang, crash and throw', (_, t)
   return { dir }
 })
 
-intent.each([{ pool: 'threads' }, { pool: 'processes' }])('failures are contained in the $pool pool', (it, row) =>
-  it
+intent.each([{ pool: 'threads' }, { pool: 'processes' }])('failures are contained in the $pool pool')
     .given(misbehaving)
-    .when('running in one worker', async ({ dir }) => ({ run: await runEvents(dir, ['--pool', row.pool, '--workers', '1']) }))
+    .when('running in one worker', async ({ dir, pool }) => ({ run: await runEvents(dir, ['--pool', pool, '--workers', '1']) }))
     .then('a busy loop is stopped by the coordinator and reported as timeout', ({ run }) => {
       const end = finalEnd(run.events, 'hangs in a busy loop')
       expect(end.status).toBe('timeout')
@@ -39,5 +38,4 @@ intent.each([{ pool: 'threads' }, { pool: 'processes' }])('failures are containe
       expect(finalEnd(run.events, 'rejects unhandled')).toMatchObject({ status: 'failed', error: { message: 'forgotten' } }),
     )
     .and('the run continues on a replacement worker', ({ run }) => expect(finalEnd(run.events, 'runs after all of that').status).toBe('passed'))
-    .and('the summary counts every intent once', ({ run }) => expect(run.events.at(-1)).toMatchObject({ type: 'run:end', total: 5, failed: 4, passed: 1 })),
-)
+    .and('the summary counts every intent once', ({ run }) => expect(run.events.at(-1)).toMatchObject({ type: 'run:end', total: 5, failed: 4, passed: 1 }))

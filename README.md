@@ -94,7 +94,7 @@ feature('Checkout', () => {
 | Errors you expect | `.when.catching(title, fn)` puts `error` in the context. |
 | Tools | Steps get `(ctx, t)`. `t.cleanup(fn)`, `t.signal`, `t.attach(name, path)`, `t.namespace`, `t.worker`, `t.random()`, `t.mock`. |
 | Single step | `intent('adds', () => expect(add(1, 2)).toBe(3))` for pure checks. |
-| Parameterized | `intent.each(rows)('withdraw $amount', (it, row) => it.given(...))` |
+| Table | `intent.each(rows)('adds $a and $b', ({ a, b, sum }) => expect(a + b).toBe(sum))`, or chain steps: `intent.each(rows)('withdraw $amount').given(...)` |
 | Selection | `intent.only`, `intent.skip`, `intent.todo`, `intent.concurrent`, `{ tags }` |
 | Reuse | `const anAccount = (n: number) => step(\`an account with $${n}\`, () => ({ account: new Account(n) }))` |
 

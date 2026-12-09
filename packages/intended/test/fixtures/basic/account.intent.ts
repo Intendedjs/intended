@@ -33,7 +33,7 @@ feature('Statements', () => {
 intent.each([
   { a: 1, b: 2, sum: 3 },
   { a: 2, b: 2, sum: 4 },
-])('adding $a and $b', (it, row) => it.then('gives $sum', () => expect(row.a + row.b).toBe(row.sum)))
+])('adding $a and $b').then('gives $sum', ({ a, b, sum }) => expect(a + b).toBe(sum))
 
 intent.skip('closing an account').then('is not built yet', () => {})
 intent.todo('interest accrues monthly')

@@ -4,7 +4,7 @@ Source of truth for build progress. Each task names its verification. Spec: `prd
 
 Run everything from the repo root:
 
-- `pnpm test` - self-hosted suite (Intended running its own tests): 153 intents
+- `pnpm test` - self-hosted suite (Intended running its own tests): 156 intents
 - `pnpm typecheck` - `tsc --noEmit`, including the type-level tests
 - `pnpm e2e` - Playwright suites for `examples/shop` (20 intents), `site` (8 intents) and the HTML report (`packages/playwright`, 6 intents), plus the VS Code extension in real VS Code 1.96 and stable (`packages/vscode`, 2 intents)
 - `pnpm bench` - synthetic benchmark
@@ -103,6 +103,8 @@ Test files below are in `packages/intended/test/` unless a path is given.
 - [x] Core support: `list --json` reports where each step and feature is declared; `--reporter ndjson=<file>` streams events as they happen; `intended/package.json` is exported; `--inspect` under VS Code's debugger reuses its auto-attach.
 
 ## Next
+
+- [x] Table intents read like any other intent: `intent.each(rows)('title')` chains steps or takes a single-step body, the row is the typed starting context, titles interpolate `$a.b` and `$$`, a typo in `$key` is a load error, and `.only`/`.skip`/`.concurrent` take `.each`. *Verify:* `each.intent.ts`, `types.test-d.ts`.
 
 - [ ] `expect` parity with Jest/Vitest: `toContainEqual` and asymmetric matchers (`expect.objectContaining`, `expect.any`, ...).
 - [ ] Inline snapshots (`toMatchInlineSnapshot`).

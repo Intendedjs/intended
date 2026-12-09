@@ -212,7 +212,7 @@ export function transform(source: string, fileName = 'file.ts'): Result {
     if (ts.isCallExpression(callee) && ts.isPropertyAccessExpression(callee.expression) && callee.expression.name.text === 'each') {
       const owner = callee.expression.expression
       if (!ts.isIdentifier(owner) || !(TEST.has(owner.text) || SUITE.has(owner.text))) return false
-      note(call, `${owner.text}.each: rewrite as intent.each(rows)('title $key', (it, row) => it.then(...))`)
+      note(call, `${owner.text}.each: rewrite as intent.each(rows)('title $key', ({ key }) => ...)`)
       const target = ts.isExpressionStatement(call.parent) ? call.parent : call
       edits.push({ start: target.getStart(sf), end: target.getEnd(), text: commented(`${owner.text}.each is not converted. Use intent.each.`, target.getText(sf)) })
       return true

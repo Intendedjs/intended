@@ -31,8 +31,8 @@ type Observed = { error?: string; activatedByWorkspace: boolean; tree: Seen[]; r
 const CART = 'cart.intent.ts::Cart > '
 const outcomes = (s: RunSummary) => Object.fromEntries(Object.entries(s.results).map(([id, o]) => [id.replace(CART, ''), o]))
 
-intent.each([{ version: '1.96.0' }, { version: 'stable' }])('the extension runs, debugs and measures intents in VS Code $version', (it, row) =>
-  it
+intent
+  .each([{ version: '1.96.0' }, { version: 'stable' }])('the extension runs, debugs and measures intents in VS Code $version', e2e)
     .given(bundles)
     .and('a workspace with intents, a source file and a file that fails to load', (_, t) => {
       const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'intended-vscode-ws-')))
@@ -42,12 +42,12 @@ intent.each([{ version: '1.96.0' }, { version: 'stable' }])('the extension runs,
       t.cleanup(() => removeDir(workspace))
       return { workspace }
     })
-    .when('VS Code opens it and the suite drives the Testing view', async ({ bundles, workspace }, t) => {
-      const results = join(bundles.out, `observed-${row.version}.json`)
+    .when('VS Code opens it and the suite drives the Testing view', async ({ bundles, workspace, version }, t) => {
+      const results = join(bundles.out, `observed-${version}.json`)
       const profile = mkdtempSync(join(tmpdir(), 'intended-vscode-profile-'))
       t.cleanup(() => removeDir(profile))
       await runTests({
-        version: row.version,
+        version,
         cachePath: join(PACKAGE, '.vscode-test'),
         extensionDevelopmentPath: PACKAGE,
         extensionTestsPath: bundles.suite,
@@ -124,9 +124,7 @@ intent.each([{ version: '1.96.0' }, { version: 'stable' }])('the extension runs,
     })
     .and('a new intent file appears without a refresh', ({ seen }) =>
       expect(seen.rediscovered).toEqual({ id: 'added.intent.ts', label: 'added.intent.ts', children: [{ id: 'added.intent.ts::added later', label: 'added later', line: 2, children: [{ id: 'added.intent.ts::added later::step:0', label: 'then added later', line: 2 }] }] }),
-    ),
-  e2e,
-)
+    )
 
 /** The load error names the missing module; its exact wording is Node's. */
 function expect_loadError(seen: Observed): string {

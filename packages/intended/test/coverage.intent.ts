@@ -12,10 +12,9 @@ const TABLE = [
 ].join('\n')
 
 feature('Coverage', () => {
-  intent.each([{ pool: 'threads' }, { pool: 'processes' }])('--coverage reports uncovered lines with $pool', (it, { pool }) =>
-    it
+  intent.each([{ pool: 'threads' }, { pool: 'processes' }])('--coverage reports uncovered lines with $pool')
       .given(aProject('coverage'))
-      .when('running with --coverage', async ({ dir }) => ({ dir, res: await cli(dir, ['--coverage', '--reporter', 'compact', '--pool', pool]) }))
+      .when('running with --coverage', async ({ dir, pool }) => ({ dir, res: await cli(dir, ['--coverage', '--reporter', 'compact', '--pool', pool]) }))
       .then('the run passes', ({ res }) => expect(res.code).toBe(0))
       .and('the table shows lines, branches and functions, lists the file no intent loads, and skips type-only lines', ({ res }) =>
         expect(res.stdout).toContain(TABLE),
@@ -29,8 +28,7 @@ feature('Coverage', () => {
         expect(lcov).toContain('BRF:4\nBRH:2\n')
         expect(lcov).toContain('DA:12,0\n')
         expect(lcov).toContain('LF:13\nLH:8\nend_of_record\n')
-      }),
-  )
+      })
 
   intent('--coverage-min fails a green run below the threshold')
     .given(aProject('coverage'))

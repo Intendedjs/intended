@@ -74,16 +74,16 @@ feature('Landing page', () => {
 })
 
 feature('Responsive layout', () => {
-  intent.each([
+  for (const { device, width, height } of [
     { device: 'phone', width: 375, height: 740 },
     { device: 'tablet', width: 768, height: 1024 },
     { device: 'desktop', width: 1280, height: 800 },
-  ])('the $device layout does not overflow', (it, row) =>
-    it
+  ]) {
+    intent(`the ${device} layout does not overflow`, e2e)
       .given(site)
-      .and(browser({ viewport: { width: row.width, height: row.height } }))
+      .and(browser({ viewport: { width: width, height: height } }))
       .when('the page loads', ({ page, site }) => page.goto(site.url))
-      .then('nothing scrolls sideways', async ({ page }) => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(row.width))
+      .then('nothing scrolls sideways', async ({ page }) => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width))
       .and('the hero lines up with the section headings', async ({ page }) => {
         const hero = await page.getByRole('heading', { level: 1 }).boundingBox()
         const section = await page.getByRole('heading', { name: 'Quickstart' }).boundingBox()
@@ -94,13 +94,12 @@ feature('Responsive layout', () => {
         expect(await page.locator('pre code').first().evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)'),
       )
       .and('code samples fit their panels on wide screens', async ({ page }) => {
-        if (row.width < 1024) return // phones scroll code horizontally by design
+        if (width < 1024) return // phones scroll code horizontally by design
         for (const pre of await page.locator('pre').all()) expect(await pre.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
       })
       .and('the install command fits', async ({ page }) => {
         const box = await page.locator('.install').boundingBox()
-        expect(box!.x + box!.width).toBeLessThanOrEqual(row.width)
-      }),
-    e2e,
-  )
+        expect(box!.x + box!.width).toBeLessThanOrEqual(width)
+      })
+  }
 })

@@ -35,11 +35,9 @@ feature('Matchers', () => {
     { name: 'toBeLessThan', pass: () => expect(1n).toBeLessThan(2n), fail: () => expect(2).toBeLessThan(1) },
     { name: 'toBeLessThanOrEqual', pass: () => expect(1).toBeLessThanOrEqual(1), fail: () => expect(2).toBeLessThanOrEqual(1) },
     { name: 'toThrow', pass: () => expect(() => { throw new RangeError('out of range') }).toThrow(/range/), fail: () => expect(() => {}).toThrow() },
-  ])('$name passes and fails correctly', (it, row) =>
-    it
-      .then('the passing case passes', () => row.pass())
-      .and('the failing case throws an AssertionError', () => expect(row.fail).toThrow(AssertionError)),
-  )
+  ])('$name passes and fails correctly')
+    .then('the passing case passes', ({ pass }) => pass())
+    .and('the failing case throws an AssertionError', ({ fail }) => expect(fail).toThrow(AssertionError))
 
   intent('.not inverts a matcher')
     .then('not.toBe passes for different values', () => expect(1).not.toBe(2))
