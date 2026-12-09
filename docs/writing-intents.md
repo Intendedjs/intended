@@ -1,0 +1,236 @@
+# Writing intents
+
+An intent is a title plus an ordered list of steps. The runner calls each step with the context so far and a tools object. A step that returns a plain object adds those fields to the context. Any other return value is kept for that step only.
+
+```ts
+import { intent, expect } from 'intended'
+
+intent('a discount lowers the total')
+  .given('a cart', () => ({ cart: { total: 50, codes: [] as string[] } }))
+  .and('a code', () => ({ code: 'SAVE10' }))
+  .when('the code is applied', ({ cart, code }) => {
+    cart.total = 45
+    cart.codes.push(code)
+  })
+  .then('the total is $45', ({ cart }) => expect(cart.total).toBe(45))
+  .and('the code is listed', ({ cart }) => expect(cart.codes).toContain('SAVE10'))
+```
+
+## Context
+
+Return an object literal when the next step should see a new field:
+
+```ts
+.given('a user', async () => ({ user: await createUser() }))
+```
+
+Class instances do not merge. `() => new Account(10)` does not put `account` on the context. Return `{ account: new Account(10) }`.
+
+Later keys replace earlier ones. `and` and `but` continue the current phase, so a second `given` can add fields the first one did not have.
+
+A value with `Symbol.dispose` or `Symbol.asyncDispose` is disposed after the cleanups that same step registered. The cleanups can still use the resource.
+
+TypeScript follows the same rule. Object literals show up on the next step. An `interface` return type merges at runtime and stays off the context type, because TypeScript cannot tell an interface from a class. The types are the smaller set. The reason is [ADR 0002](adr/0002-plain-object-merge-rule.md).
+
+## Order
+
+The order is `given`, then `when`, then `then`. The types reject a `given` after a `when`, and the loader rejects it too, so a `.js` file gets the same error.
+
+| Phase | On failure |
+| --- | --- |
+| `given`, `when` | Later steps are `blocked`. |
+| `then` | Later `then` steps still run. |
+| `when.catching` | The thrown value is stored as `error` and the step passes. If the function returns, the step fails. |
+
+```ts
+intent('overdrawing is refused')
+  .given('an account with $10', () => ({ account: new Account(10) }))
+  .when.catching('the user withdraws $30', ({ account }) => account.withdraw(30))
+  .then('it threw', ({ error }) => expect(error).toBeInstanceOf(Error))
+  .and('the balance is unchanged', ({ account }) => expect(account.balance).toBe(10))
+```
+
+A step may be `async` or return a promise. A step that never settles hits the intent timeout. The timeout aborts `t.signal`.
+
+## One step
+
+A pure check does not need the chain:
+
+```ts
+intent('adds', () => expect(1 + 2).toBe(3))
+```
+
+That form is one `then`. It is not chainable.
+
+## Features
+
+```ts
+feature('Checkout', () => {
+  intent('a discount code lowers the total', { tags: ['pricing'], timeout: 2_000 })
+    .given(/* ... */)
+})
+```
+
+`tags` are strings you select with `--tag` and skip with `--exclude-tag`. `timeout` overrides the config for this intent, in milliseconds.
+
+The id is the file, the feature names, and the title, joined so a person can read it:
+
+```
+test/checkout.intent.ts::Checkout > a discount code lowers the total
+```
+
+Titles are unique inside a file and feature. A duplicate is a load error.
+
+`feature` may be `async`. The loader waits for the body. Intents declared after an `await` belong to that feature. A body that throws, or never settles, is a load error.
+
+```ts
+feature('users', async () => {
+  const rows = await loadUsers()
+  intent.each(rows)('$name can sign in', ({ name }) => expect(name).toBeTruthy())
+})
+```
+
+Nested features join the id with ` > `.
+
+## Tables
+
+`intent.each(rows)` declares one intent per row. A plain-object row is the starting context. An array or a primitive becomes `{ value }`.
+
+```ts
+intent.each([
+  { a: 1, b: 2, sum: 3 },
+  { a: 2, b: 2, sum: 4 },
+])('adds $a and $b', ({ a, b, sum }) => expect(a + b).toBe(sum))
+```
+
+Titles and step titles replace `$key`, `$a.b` and `$index`. `$$` is a literal `$`. A `$key` that is not on the row is a load error. `$5` stays as text, because a leading digit is a price, not a key.
+
+The same modifiers as `intent` apply in front of `.each`:
+
+```ts
+intent.only.each(rows)('focus $name', ({ name }) => expect(name).toBeTruthy())
+intent.skip.each(rows)('later $name', ({ name }) => expect(name).toBeTruthy())
+intent.concurrent.each(rows)('parallel $name', async ({ name }) => {
+  await work(name)
+})
+```
+
+Chain steps when one row needs setup:
+
+```ts
+intent.each([{ amount: 30, left: 70 }])('withdraw $amount')
+  .given('an account with $100', () => ({ account: new Account(100) }))
+  .when('the user withdraws', ({ account, amount }) => account.withdraw(amount))
+  .then('the balance remains', ({ account, left }) => expect(account.balance).toBe(left))
+```
+
+Each row gets its own id, with a short hash of the row so two identical rows stay distinct. An empty array is a load error.
+
+## Reuse
+
+A step is a value. Its argument type is the context it requires.
+
+```ts
+import { step, steps, type IntentStart } from 'intended'
+
+const anAccount = (n: number) =>
+  step(`an account with $${n}`, () => ({ account: new Account(n) }))
+
+intent('withdrawing cash')
+  .given(anAccount(100))
+  .when('the user withdraws $30', ({ account }) => account.withdraw(30))
+  .then('the balance is $70', ({ account }) => expect(account.balance).toBe(70))
+```
+
+`steps()` groups several steps of one kind. Each step reports on its own. Setup groups go in `.given()`, actions in `.when()`, checks in `.then()`. A group that mixes kinds is a load error.
+
+```ts
+const funded = steps('a funded account', (it) =>
+  it.given(anAccount(100)).and('a note', () => ({ note: 'payroll' })),
+)
+
+const stillSolvent = steps('still solvent', (it: IntentStart<{ account: Account }>) =>
+  it.then('the balance is positive', ({ account }) => expect(account.balance).toBeGreaterThan(0)),
+)
+
+intent('payroll lands')
+  .given(funded)
+  .when('interest is applied', ({ account }) => {
+    account.balance += 1
+  })
+  .then(stillSolvent)
+```
+
+A function in another file may declare whole intents. Call it from each intent file that should run them. Each file gets its own copy and its own id. The step locations stay in the shared file, so an editor opens the source that was written.
+
+## Tools
+
+The second argument is the same for every step:
+
+```ts
+.given('a tenant', (_, t) => {
+  t.cleanup(() => dropTenant(t.namespace))
+  return { email: `${t.namespace}@example.test` }
+})
+```
+
+| Field | Use |
+| --- | --- |
+| `t.id`, `t.title`, `t.attempt` | The intent id, its title, and the 1-based attempt (`--retries`, `--repeat`). |
+| `t.signal` | Aborted when the intent times out. Pass it to `fetch` and other cancelable work. |
+| `t.worker` | `{ index, port }`. `port` is `basePort + index * 10` (default base 40000). |
+| `t.namespace` | Unique per attempt. Put it in emails, schema names and tenant ids so parallel intents do not collide. |
+| `t.random()` | A float in `[0, 1)`. The same `--seed` and intent id produce the same sequence. |
+| `t.cleanup(fn)` | Runs after the intent, last registered first, including on failure. `fn` receives `{ status }`. |
+| `t.attach(name, path, contentType?)` | Adds a file to the intent result. Reporters and `get_failure` can show it. |
+| `t.mock` | Node's `node:test` mock tracker, private to this intent. Restored after cleanups. |
+
+`artifactPath(t, file)` from `intended` returns a path under `.intended/artifacts/<id>/attempt-N/`. Create the file, then `t.attach` it.
+
+```ts
+import { artifactPath } from 'intended'
+
+.when('a trace is written', (_, t) => {
+  const path = artifactPath(t, 'notes.txt')
+  writeFileSync(path, 'hello')
+  t.attach('notes', path, 'text/plain')
+})
+```
+
+### Mocks and time
+
+```ts
+intent('a retry waits a second')
+  .given('fake timers and a flaky fetch', (_, t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const fetch = t.mock.fn(async () => ({ ok: false }))
+    return { fetch, tick: (ms: number) => t.mock.timers.tick(ms) }
+  })
+  .when('the client retries', ({ fetch, tick }) => {
+    void retry(fetch)
+    tick(1_000)
+  })
+  .then('it fetched twice', ({ fetch }) => expect(fetch.mock.callCount()).toBe(2))
+```
+
+`t.mock.fn()` builds a spy. `t.mock.method(obj, 'name', impl)` replaces a method. `t.mock.timers` covers `setTimeout`, `setInterval` and `Date`. `t.mock.module` needs Node's `--experimental-test-module-mocks` flag.
+
+Intended does not patch `Date` globally. For code you own, pass `createClock()` from `intended` into the subject. `clock.tick(ms)` fires due timers in order.
+
+## Selection inside the file
+
+| Form | Effect |
+| --- | --- |
+| `intent.only` | Run only these intents. In CI this is an error unless `--allow-only` is set. |
+| `intent.skip` | Report as skipped. |
+| `intent.todo(title)` | A title with no body. Reported as todo, not as a failure. |
+| `intent.concurrent` | May run beside other concurrent intents in the same worker, up to `maxConcurrency` (default 5). |
+| `{ tags: ['serial'] }` | Runs after every other selected intent, one at a time. |
+
+`intent.concurrent` is for intents that are safe to overlap inside one worker. Intents in different files already run in parallel across workers. See [configuration](configuration.md) for isolation.
+
+## Shared data
+
+Intents in one file do not share `let` bindings in a useful way: two workers can load the file, and two intents in one worker can be concurrent. Put per-intent data on the context, and name it with `t.namespace`. Put process-wide services in an [environment](configuration.md#environments).
+
+Top-level `await` is allowed. The loader waits until the module settles, then reads the registry.

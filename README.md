@@ -181,7 +181,7 @@ The [Intended extension](packages/vscode) puts intents in VS Code's Testing view
 
 ## End-to-end testing
 
-[`@intendedjs/playwright`](packages/playwright) gives each intent a fresh browser context, keeps traces, screenshots and an accessibility snapshot on failure, and caches logins per worker. [`@intendedjs/http`](packages/http) covers API tests. See [`examples/shop`](examples/shop) for a full parallel E2E suite.
+[`@intendedjs/playwright`](packages/playwright) gives each intent a fresh browser context, keeps traces, screenshots and an accessibility snapshot on failure, and caches logins per worker. [`@intendedjs/http`](packages/http) covers API tests. The [shop example](examples/shop/README.md) walks through a unit suite, an HTTP suite and a parallel browser suite.
 
 ## Benchmarks
 
@@ -213,8 +213,10 @@ Read it with care. It is one synthetic suite of plain JavaScript on one machine.
 
 ## Docs
 
-- [Product requirements](prd.md) and [roadmap](docs/ROADMAP.md)
+- [Documentation index](docs/index.md): [getting started](docs/getting-started.md), [writing intents](docs/writing-intents.md), [assertions](docs/assertions.md), [configuration](docs/configuration.md), [CLI](docs/cli.md), [agents and editors](docs/agents.md)
+- [Shop example](examples/shop/README.md)
 - [Architecture](docs/ARCHITECTURE.md) and [decision log](docs/adr)
+- [Product requirements](prd.md) and [roadmap](docs/ROADMAP.md)
 
 ## Contributing
 

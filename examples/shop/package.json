@@ -5,6 +5,7 @@
   "description": "Demo app and parallel Playwright E2E suite for Intended.",
   "scripts": {
     "start": "node src/main.ts",
+    "test": "intended test --exclude-tag e2e",
     "e2e": "intended --tag e2e"
   },
   "devDependencies": {
