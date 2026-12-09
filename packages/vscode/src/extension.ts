@@ -177,21 +177,15 @@ export function activate(context: vscode.ExtensionContext): Api {
     const make = (node: Node): vscode.TestItem => {
       const item = controller.createTestItem(node.id, node.label, project.uri(node.file))
       if (node.loc) item.range = new vscode.Range(node.loc.line - 1, node.loc.column - 1, node.loc.line - 1, node.loc.column - 1)
+      if (node.error) item.error = node.error
       item.tags = node.tags.map((t) => new vscode.TestTag(t))
       item.children.replace(node.children.map(make))
       project.items.set(node.id, { item, node })
       owners.set(item, { project, entry: { item, node } })
       return item
     }
-    const files = buildTree(listed.intents).map(make)
     // A file that fails to load still shows up, with its error, so the problem is visible in the tree.
-    for (const e of listed.errors ?? []) {
-      const node: Node = { id: e.file, kind: 'file', label: e.file.split('/').at(-1)!, file: e.file, tags: [], children: [] }
-      const item = make(node)
-      item.error = e.message
-      files.push(item)
-    }
-    files.sort((a, b) => a.uri!.fsPath.localeCompare(b.uri!.fsPath))
+    const files = buildTree(listed.intents, listed.errors).map(make)
     if (vscode.workspace.workspaceFolders!.length === 1) controller.items.replace(files)
     else {
       const folderItem = controller.createTestItem(project.root, project.folder.name, project.folder.uri)

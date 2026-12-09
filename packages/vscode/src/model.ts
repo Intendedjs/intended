@@ -3,7 +3,7 @@
 import type { ErrorInfo, IntentMeta, RunEvent } from 'intended'
 
 export type Loc = { file: string; line: number; column: number }
-export type NodeKind = 'file' | 'feature' | 'intent' | 'group' | 'step'
+export type NodeKind = 'folder' | 'file' | 'feature' | 'intent' | 'group' | 'step'
 
 export interface Node {
   id: string
@@ -13,8 +13,10 @@ export interface Node {
   file: string
   loc?: Loc
   tags: string[]
-  /** The intent ID this node runs: itself for intents, its intent for groups and steps. Undefined for files and features. */
+  /** The intent ID this node runs: itself for intents, its intent for groups and steps. Undefined for folders, files and features. */
   intentId?: string
+  /** Why a file could not be loaded. */
+  error?: string
   children: Node[]
 }
 
@@ -27,14 +29,19 @@ export function parseLoc(loc: string | undefined): Loc | undefined {
 export const stepId = (intentId: string, index: number) => `${intentId}::step:${index}`
 export const groupId = (intentId: string, firstStep: number) => `${intentId}::group:${firstStep}`
 
-/** Files → nested features → intents → steps, in declaration order. */
-export function buildTree(intents: IntentMeta[]): Node[] {
+const fileNode = (file: string): Node => ({ id: file, kind: 'file', label: file.split('/').at(-1)!, file, tags: [], children: [] })
+
+/**
+ * Folders → files → nested features → intents → steps. Folders and files are sorted by name, folders first; features,
+ * intents and steps keep their declaration order. A file that failed to load is a file node with its `error`.
+ */
+export function buildTree(intents: IntentMeta[], loadErrors: Array<{ file: string; message: string }> = []): Node[] {
   const files = new Map<string, Node>()
   const nodes = new Map<string, Node>()
   for (const intent of intents) {
     let parent = files.get(intent.file)
     if (!parent) {
-      parent = { id: intent.file, kind: 'file', label: intent.file.split('/').at(-1)!, file: intent.file, tags: [], children: [] }
+      parent = fileNode(intent.file)
       files.set(intent.file, parent)
     }
     const path: string[] = []
@@ -65,7 +72,34 @@ export function buildTree(intents: IntentMeta[]): Node[] {
     })
     parent.children.push({ id: intent.id, kind: 'intent', label: intent.title, ...at(intent.loc, intent.file), tags: intent.tags, intentId: intent.id, children })
   }
-  return [...files.values()]
+  for (const e of loadErrors) files.set(e.file, { ...fileNode(e.file), error: e.message })
+  return inFolders([...files.values()])
+}
+
+/** Puts each file under a node per folder of its path (`e2e` › `auth` › `login.intent.ts`), as on disk. */
+function inFolders(files: Node[]): Node[] {
+  const top: Node[] = []
+  const folders = new Map<string, Node>()
+  for (const file of files) {
+    const parts = file.file.split('/')
+    let siblings = top
+    for (let i = 1; i < parts.length; i++) {
+      const id = parts.slice(0, i).join('/')
+      let folder = folders.get(id)
+      if (!folder) {
+        folder = { id, kind: 'folder', label: parts[i - 1]!, file: id, tags: [], children: [] }
+        folders.set(id, folder)
+        siblings.push(folder)
+      }
+      siblings = folder.children
+    }
+    siblings.push(file)
+  }
+  const sort = (level: Node[]) =>
+    level.sort((a, b) => Number(b.kind === 'folder') - Number(a.kind === 'folder') || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0))
+  sort(top)
+  for (const folder of folders.values()) sort(folder.children)
+  return top
 }
 
 /** A node's file and position: where it is written, falling back to the intent file. */

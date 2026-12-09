@@ -68,7 +68,7 @@ Test files below are in `packages/intended/test/` unless a path is given.
 - [x] `@intendedjs/http` client and `api()` step. *Verify:* `packages/http/test/http.intent.ts`.
 - [x] `@intendedjs/playwright`: browser per worker, context per intent, trace, screenshot, aria snapshot and console errors on failure, `session()`. *Verify:* `examples/shop/e2e/*`.
 - [x] Demo shop with namespaced data, login, cart, checkout, pro discount. *Verify:* `pnpm e2e`.
-- [x] Parallel E2E without data collisions. *Verify:* `examples/shop/e2e/isolation.intent.ts` under `--isolation intent` and the processes pool.
+- [x] Parallel E2E without data collisions. *Verify:* `examples/shop/e2e/cart/isolation.intent.ts` under `--isolation intent` and the processes pool.
 - [x] Seeded failure diagnosable from compact output and `get_failure`. *Verify:* `examples/shop/test/diagnosis.intent.ts`.
 - [x] `intended init --e2e`. *Verify:* `onboarding.intent.ts`.
 
@@ -112,6 +112,7 @@ Test files below are in `packages/intended/test/` unless a path is given.
 - [x] Reusable setup and tests: `steps()` groups of given, when or then steps, each step reporting on its own; intents declared by shared helpers belong to the intent file that calls them. VS Code nests groups with their own status and opens shared code where it is written. *Verify:* `reuse.intent.ts`, `types.test-d.ts`, `packages/vscode/test/model.intent.ts` and the VS Code E2E (`checkout.intent.ts` with `shared/checkout.ts`).
 - [x] Inline snapshots: `toMatchInlineSnapshot()` written into the call site by the coordinator (final attempt only), `-u`, CI guard, a call site with conflicting values reported instead of written. *Verify:* `inline-snapshots.intent.ts` (write, check, diff, `-u` in place, CI, retries, tables, literal round-trip at any indentation).
 - [x] VS Code continuous run: the Run profile's continuous toggle runs `intended --watch --reporter ndjson`; each rerun is its own test run; turning it off stops the process. `--watch` keeps its status lines off stdout when a machine-readable reporter owns it. *Verify:* `devloop.intent.ts` (pure NDJSON across reruns) and the VS Code E2E (first run, a saved fix reruns only its file, stop).
+- [x] Tests grouped by folder: the VS Code tree nests intent files under a node per folder, sorted folders first, and running a folder runs everything under it (the CLI already took folders). The shop's e2e tests live in `e2e/{api,auth,cart,ui}`. *Verify:* `packages/vscode/test/model.intent.ts` (folders) and the VS Code E2E (`auth/login.intent.ts`, folder run).
 
 ## Needs a human
 

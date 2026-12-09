@@ -8,6 +8,32 @@ import { buildTree, groupId, groupResults, intentIds, ndjsonParser, parseLcov, s
 const shape = (n: Node): unknown => ({ kind: n.kind, label: n.label, line: n.loc?.line, ...(n.children.length ? { children: n.children.map(shape) } : {}) })
 
 feature('VS Code extension model', () => {
+  intent('files sit in a node per folder, folders first, and a folder runs every intent under it')
+    .given('intents in e2e/auth, e2e/cart and at the top, and a file in e2e/cart that fails to load', () => {
+      const meta = (file: string, title: string) => ({ id: `${file}::${title}`, title, file, loc: `${file}:1:1`, features: [], tags: [], steps: [] }) as unknown as IntentMeta
+      return {
+        intents: [meta('e2e/cart/checkout.intent.ts', 'buys a mug'), meta('smoke.intent.ts', 'starts'), meta('e2e/auth/login.intent.ts', 'logs in'), meta('e2e/auth/logout.intent.ts', 'logs out')],
+        errors: [{ file: 'e2e/cart/broken.intent.ts', message: 'Cannot find module' }],
+      }
+    })
+    .when('building the tree', ({ intents, errors }) => ({ tree: buildTree(intents, errors) }))
+    .then('folders nest like the paths, sorted by name, before the files beside them', ({ tree }) => {
+      const outline = (n: Node): unknown => ({ [`${n.kind} ${n.label}`]: n.kind === 'file' ? n.id : n.children.map(outline) })
+      expect(tree.map(outline)).toEqual([
+        { 'folder e2e': [{ 'folder auth': [{ 'file login.intent.ts': 'e2e/auth/login.intent.ts' }, { 'file logout.intent.ts': 'e2e/auth/logout.intent.ts' }] }, { 'folder cart': [{ 'file broken.intent.ts': 'e2e/cart/broken.intent.ts' }, { 'file checkout.intent.ts': 'e2e/cart/checkout.intent.ts' }] }] },
+        { 'file smoke.intent.ts': 'smoke.intent.ts' },
+      ])
+    })
+    .and('a folder points at its directory and keeps a load error on its file', ({ tree }) => {
+      const cart = tree[0]!.children[1]!
+      expect(cart).toMatchObject({ id: 'e2e/cart', file: 'e2e/cart' })
+      expect(cart.children[0]!.error).toBe('Cannot find module')
+    })
+    .and('running a folder runs the intents in it and below it', ({ tree }) => {
+      expect(intentIds([tree[0]!.children[0]!])).toEqual(['e2e/auth/login.intent.ts::logs in', 'e2e/auth/logout.intent.ts::logs out'])
+      expect(intentIds([tree[0]!])).toHaveLength(3)
+    })
+
   intent('the tree follows files, features, intents and steps, with source lines')
     .given(aProject('basic'))
     .when('listing it like the extension does', async ({ dir }) => {

@@ -1,7 +1,7 @@
-import { intent, feature, expect as check } from 'intended'
+import { intent, feature } from 'intended'
 import { http } from '@intendedjs/http'
-import { browser, expect } from '@intendedjs/playwright'
-import { addToCart, aLoggedInShopper, aUser, loggedIn, shop, theCartShows } from './support.ts'
+import { expect } from '@intendedjs/playwright'
+import { addToCart, aLoggedInShopper, theCartShows } from '../support.ts'
 
 const e2e = { tags: ['e2e'] }
 
@@ -34,42 +34,4 @@ feature('Checkout', () => {
     .when('the user opens the cart', ({ page, shop }) => page.goto(`${shop.url}/cart`))
     .then('it says the cart is empty', ({ page }) => expect(page.getByRole('main')).toContainText('Your cart is empty.'))
     .and('it links to the products', ({ page }) => expect(page.getByRole('main').getByRole('link', { name: 'Browse products' })).toBeVisible())
-})
-
-feature('Accessibility', () => {
-  intent('the home page has a clear structure', e2e)
-    .given(shop)
-    .and(browser())
-    .when('a visitor opens the home page', ({ page, shop }) => page.goto(shop.url))
-    // Playwright's toMatchAriaSnapshot only runs inside its own runner; core expect gives a line diff instead.
-    .then('landmarks, heading and links are exposed', async ({ page }) =>
-      check(await page.locator('body').ariaSnapshot()).toBe(
-        [
-          '- banner:',
-          '  - link "Intended Shop":',
-          '    - /url: /',
-          '  - navigation "Main":',
-          '    - link "Products":',
-          '      - /url: /products',
-          '    - link "Cart":',
-          '      - /url: /cart',
-          '    - link "Log in":',
-          '      - /url: /login',
-          '- main:',
-          '  - heading "Intended Shop" [level=1]',
-          '  - paragraph: Small goods for people who write tests first.',
-          '  - paragraph:',
-          '    - link "Browse products":',
-          '      - /url: /products',
-        ].join('\n'),
-      ),
-    )
-
-  intent('the layout does not overflow on a phone', e2e)
-    .given(shop)
-    .and(browser({ viewport: { width: 375, height: 667 } }))
-    .and(aUser({ plan: 'pro' }))
-    .and(loggedIn())
-    .when(addToCart('Logo tee'))
-    .then('nothing scrolls sideways', async ({ page }) => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375))
 })

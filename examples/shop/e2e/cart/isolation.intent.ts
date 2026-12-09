@@ -1,7 +1,7 @@
 import { intent } from 'intended'
 import { http } from '@intendedjs/http'
 import { browser, expect } from '@intendedjs/playwright'
-import { addToCart, aUser, loggedIn, shop } from './support.ts'
+import { addToCart, aUser, loggedIn, shop } from '../support.ts'
 
 /** Many users shopping at once: if data leaked between intents, the quantities would be wrong. */
 for (const [i, mugs] of [1, 2, 3, 1, 2, 3].entries()) {

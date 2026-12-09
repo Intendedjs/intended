@@ -36,7 +36,7 @@ const aWorkspace = step('a workspace with intents, a source file and a file that
 })
 
 type Seen = { id: string; label: string; line?: number; error?: string; children?: Seen[] }
-type Observed = { error?: string; activatedByWorkspace: boolean; tree: Seen[]; run: RunSummary; coverage: RunSummary; debug: RunSummary; stops: Array<{ file: string; line: number }>; rediscovered?: Seen; continuousSupported: boolean; continuousFirst: RunSummary; continuousRerun: RunSummary; continuousStopped: boolean }
+type Observed = { error?: string; activatedByWorkspace: boolean; tree: Seen[]; run: RunSummary; coverage: RunSummary; debug: RunSummary; stops: Array<{ file: string; line: number }>; rediscovered?: Seen; folderRun: RunSummary; continuousSupported: boolean; continuousFirst: RunSummary; continuousRerun: RunSummary; continuousStopped: boolean }
 
 const CART = 'cart.intent.ts::Cart > '
 const CHECKOUT = 'checkout.intent.ts::'
@@ -62,8 +62,20 @@ intent
     })
     .then('the suite finished without an error', ({ seen }) => expect(seen.error).toBeUndefined())
     .and('the extension activated because the workspace has intents', ({ seen }) => expect(seen.activatedByWorkspace).toBe(true))
-    .and('the tree has files, features, intents, reusable groups and steps on their source lines, opening shared code where it is written', ({ seen }) =>
+    .and('the tree has folders, files, features, intents, reusable groups and steps on their source lines, opening shared code where it is written', ({ seen }) =>
       expect(seen.tree).toEqual([
+        {
+          id: 'auth',
+          label: 'auth',
+          children: [
+            {
+              id: 'auth/login.intent.ts',
+              label: 'login.intent.ts',
+              file: 'auth/login.intent.ts',
+              children: [{ id: 'auth/login.intent.ts::a user logs in', label: 'a user logs in', line: 3, children: [{ id: 'auth/login.intent.ts::a user logs in::step:0', label: 'then a user logs in', line: 3 }] }],
+            },
+          ],
+        },
         { id: 'broken.intent.ts', label: 'broken.intent.ts', error: expect_loadError(seen) },
         {
           id: 'cart.intent.ts',
@@ -157,6 +169,8 @@ intent
         [`${CHECKOUT}checking out`]: 'failed',
         [`${CHECKOUT}an empty cart totals 0::step:0`]: 'passed',
         [`${CHECKOUT}an empty cart totals 0`]: 'passed',
+        'auth/login.intent.ts::a user logs in::step:0': 'passed',
+        'auth/login.intent.ts::a user logs in': 'passed',
       }),
     )
     .and('the failure carries the expected and actual values at the failing line', ({ seen }) =>
@@ -185,6 +199,9 @@ intent
       expect(Object.keys(seen.continuousRerun.results).every((id) => id.startsWith('cart.intent.ts::'))).toBe(true)
     })
     .and('turning continuous run off stops the watcher', ({ seen }) => expect(seen.continuousStopped).toBe(true))
+    .and('running a folder runs only the intents in it', ({ seen }) =>
+      expect(seen.folderRun.results).toEqual({ 'auth/login.intent.ts::a user logs in::step:0': 'passed', 'auth/login.intent.ts::a user logs in': 'passed' }),
+    )
     .and('a new intent file appears without a refresh', ({ seen }) =>
       expect(seen.rediscovered).toEqual({ id: 'added.intent.ts', label: 'added.intent.ts', children: [{ id: 'added.intent.ts::added later', label: 'added later', line: 2, children: [{ id: 'added.intent.ts::added later::step:0', label: 'then added later', line: 2 }] }] }),
     )
@@ -215,12 +232,12 @@ intent('without Node on its PATH, the extension finds it through the login shell
     return { seen: JSON.parse(readFileSync(results, 'utf8')) as { error?: string; files: string[]; trace: string[]; run?: RunSummary } }
   })
   .then('the extension uses the Node the shell named', ({ seen }) => expect(seen.trace).toContain(`Node.js: ${process.execPath}`))
-  .and('discovery found the intent files', ({ seen }) => expect(seen.files).toEqual(['broken.intent.ts', 'cart.intent.ts', 'checkout.intent.ts']))
+  .and('discovery found the folder and the intent files', ({ seen }) => expect(seen.files).toEqual(['auth', 'broken.intent.ts', 'cart.intent.ts', 'checkout.intent.ts']))
   .and('a run reports results', ({ seen }) => expect(seen.run?.results).toMatchObject({ [`${CART}a discount applies`]: 'failed', [`${CART}totals add up`]: 'passed' }))
 
 /** The load error names the missing module; its exact wording is Node's. */
 function expect_loadError(seen: Observed): string {
-  const error = seen.tree[0]?.error ?? ''
+  const error = seen.tree.find((n) => n.id === 'broken.intent.ts')?.error ?? ''
   expect(error).toContain('missing.ts')
   return error
 }

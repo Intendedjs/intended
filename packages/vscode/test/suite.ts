@@ -108,6 +108,12 @@ export async function run(): Promise<void> {
     tracker.dispose()
     vscode.debug.removeBreakpoints(vscode.debug.breakpoints)
 
+    save('folder')
+    // Running a folder item (the run button on `auth`) runs the intents under it.
+    done = next()
+    await a.runProfile.runHandler(new vscode.TestRunRequest([a.controller.items.get('auth')!]), new vscode.CancellationTokenSource().token)
+    out.folderRun = await done
+
     save('rediscovery')
     // A new intent file shows up without a manual refresh.
     writeFileSync(join(root, 'added.intent.ts'), "import { intent } from 'intended'\nintent('added later', () => {})\n")

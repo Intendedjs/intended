@@ -21,12 +21,25 @@ From a published install the same commands are `npx intended test` and `npx inte
 | [`src/server.ts`](src/server.ts) | The app. `priceCart` is a pure function. `createShop()` is the HTTP server. |
 | [`test/pricing.intent.ts`](test/pricing.intent.ts) | Tables, a reusable step, a `steps()` group, `when.catching`, a snapshot, `expect.any`. |
 | [`e2e/support.ts`](e2e/support.ts) | One server for the whole run. A user per intent. A login cached per worker. Shared `steps()` groups: `aLoggedInShopper` (setup) and `theCartShows` (checks). |
-| [`e2e/api.intent.ts`](e2e/api.intent.ts) | HTTP, including 400 and 409, without a browser. |
-| [`e2e/auth.intent.ts`](e2e/auth.intent.ts) | The login form, a bad password, a redirect back, and the session cache. |
-| [`e2e/checkout.intent.ts`](e2e/checkout.intent.ts) | A purchase, the cart totals, an empty cart, an accessibility snapshot, a phone viewport. Setup and checks come from the groups in `support.ts`. |
-| [`e2e/isolation.intent.ts`](e2e/isolation.intent.ts) | Six shoppers at once. Each cart count would be wrong if data leaked. |
+| [`e2e/api/endpoints.intent.ts`](e2e/api/endpoints.intent.ts) | HTTP, including 400 and 409, without a browser. |
+| [`e2e/auth/login.intent.ts`](e2e/auth/login.intent.ts) | The login form, a bad password, and a redirect back. |
+| [`e2e/auth/session.intent.ts`](e2e/auth/session.intent.ts) | The session cache: a second browser context logs in without the form. |
+| [`e2e/cart/checkout.intent.ts`](e2e/cart/checkout.intent.ts) | A purchase, the cart totals and an empty cart. Setup and checks come from the groups in `support.ts`. |
+| [`e2e/cart/isolation.intent.ts`](e2e/cart/isolation.intent.ts) | Six shoppers at once. Each cart count would be wrong if data leaked. |
+| [`e2e/ui/accessibility.intent.ts`](e2e/ui/accessibility.intent.ts) | An accessibility snapshot of the home page and a phone viewport. |
 | [`seeded/discount.intent.ts`](seeded/discount.intent.ts) | A wrong expectation, on purpose, for the agent demo. |
 | [`intended.config.ts`](intended.config.ts) | The shared server, a 20s timeout, and process isolation for the `e2e` tag. |
+
+## Tests grouped by folder
+
+The browser and HTTP intents live in a folder per area: `e2e/api`, `e2e/auth`, `e2e/cart` and `e2e/ui`. Shared setup stays in `e2e/support.ts`, imported as `../support.ts`. Run one area by naming its folder:
+
+```sh
+pnpm intended e2e/auth     # every intent under e2e/auth
+pnpm intended e2e          # all of them
+```
+
+The VS Code Testing view shows the same folders, and its run button on a folder runs what is inside.
 
 ## Pricing, without a browser
 
@@ -77,11 +90,11 @@ projects: {
 const user = { email: `${t.namespace}@example.test`, password: 'correct horse battery', plan }
 ```
 
-`isolation.intent.ts` runs six of these at once. Each shopper adds a different number of mugs and then asserts that exact quantity, plus an empty order list. A shared cart would fail those checks.
+`cart/isolation.intent.ts` runs six of these at once. Each shopper adds a different number of mugs and then asserts that exact quantity, plus an empty order list. A shared cart would fail those checks.
 
 ## Login once per worker
 
-`loggedIn` is `session()` from `@intendedjs/playwright`. The first intent for an email fills the form. Later intents on that worker reuse the cookies. `auth.intent.ts` checks the cache by opening a second context and reading `logins` from `GET /api/me`. The server counts logins, and the assertion is `1`.
+`loggedIn` is `session()` from `@intendedjs/playwright`. The first intent for an email fills the form. Later intents on that worker reuse the cookies. `auth/session.intent.ts` checks the cache by opening a second context and reading `logins` from `GET /api/me`. The server counts logins, and the assertion is `1`.
 
 `browser()` gives the intent a fresh context and page. On failure it attaches a trace, a screenshot, an accessibility snapshot and any console errors. `HEADED=1` shows the window. `SLOWMO=250` slows it down.
 

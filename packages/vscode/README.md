@@ -2,7 +2,8 @@
 
 Run, debug and measure the coverage of [Intended](https://github.com/intendedjs/intended#readme) tests from VS Code's Testing view.
 
-- **Every step in the tree.** Files, features and intents, down to each `given`, `when` and `then`, each linked to its line. A failure marks the exact step that failed. Reusable `steps()` groups nest their steps under the group, each with its own status, and steps and tests written in shared files open there.
+- **Every step in the tree.** Folders, files, features and intents, down to each `given`, `when` and `then`, each linked to its line. A failure marks the exact step that failed. Reusable `steps()` groups nest their steps under the group, each with its own status, and steps and tests written in shared files open there.
+- **Folders as on disk.** Intent files sit under their folders (`e2e` › `auth` › `login.intent.ts`). Run, debug or measure a folder to cover everything in it.
 - **Failures where they happened.** The assertion message, an expected/actual diff and the failing line show inline in the editor. Console output is attached to the intent that wrote it.
 - **Debugging that stops where you expect.** Debug runs one intent at a time in a single process with timeouts off, so a breakpoint in a step never times out.
 - **Coverage in the editor.** Run with Coverage shows covered and uncovered lines, branches and functions, including source files no intent loads.
