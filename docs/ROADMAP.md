@@ -6,7 +6,7 @@ Run everything from the repo root:
 
 - `pnpm test` - self-hosted suite (Intended running its own tests): 189 intents
 - `pnpm typecheck` - `tsc --noEmit`, including the type-level tests
-- `pnpm e2e` - Playwright suites for `examples/shop` (20 intents), `site` (8 intents) and the HTML report (`packages/playwright`, 6 intents), plus the VS Code extension in real VS Code 1.96 and stable (`packages/vscode`, 2 intents)
+- `pnpm e2e` - Playwright suites for `examples/shop` (20 intents), `site` (10 intents) and the HTML report (`packages/playwright`, 6 intents), plus the VS Code extension in real VS Code 1.96 and stable (`packages/vscode`, 3 intents)
 - `pnpm bench` - synthetic benchmark
 
 Test files below are in `packages/intended/test/` unless a path is given.
@@ -113,6 +113,7 @@ Test files below are in `packages/intended/test/` unless a path is given.
 - [x] Inline snapshots: `toMatchInlineSnapshot()` written into the call site by the coordinator (final attempt only), `-u`, CI guard, a call site with conflicting values reported instead of written. *Verify:* `inline-snapshots.intent.ts` (write, check, diff, `-u` in place, CI, retries, tables, literal round-trip at any indentation).
 - [x] VS Code continuous run: the Run profile's continuous toggle runs `intended --watch --reporter ndjson`; each rerun is its own test run; turning it off stops the process. `--watch` keeps its status lines off stdout when a machine-readable reporter owns it. *Verify:* `devloop.intent.ts` (pure NDJSON across reruns) and the VS Code E2E (first run, a saved fix reruns only its file, stop).
 - [x] Tests grouped by folder: the VS Code tree nests intent files under a node per folder, sorted folders first, and running a folder runs everything under it (the CLI already took folders). The shop's e2e tests live in `e2e/{api,auth,cart,ui}`. *Verify:* `packages/vscode/test/model.intent.ts` (folders) and the VS Code E2E (`auth/login.intent.ts`, folder run).
+- [x] Intended explorer in VS Code (its own activity bar container): Features (intents by feature across files, tag filter, run and debug from any row), Steps (each `steps()` group where it is defined, its uses and how each went) and an Inspector (the selected intent or latest failure: steps with times, failure with expected and received or a line diff, context, kept files, rerun command). `list --json` reports where each `steps()` group is defined (`group.defined`). *Verify:* `packages/vscode/test/explorer.intent.ts` (trees, results, Inspector page) and the VS Code E2E (both trees after Run All, a feature run from the explorer, Inspector on selection and latest failure); `reuse.intent.ts` (`group.defined`).
 
 ## Needs a human
 

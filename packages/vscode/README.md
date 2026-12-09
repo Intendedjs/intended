@@ -1,6 +1,17 @@
 # Intended for VS Code
 
-Run, debug and measure the coverage of [Intended](https://github.com/intendedjs/intended#readme) tests from VS Code's Testing view.
+Run, debug and measure the coverage of [Intended](https://github.com/intendedjs/intended#readme) tests from VS Code's Testing view, and browse them in the Intended explorer.
+
+## The Intended explorer
+
+The Intended icon in the activity bar opens three views. Runs started there also show in the Testing view, and the other way round.
+
+- **Features.** Intents grouped by `feature()` instead of by file: a feature declared in several files is one node, and intents outside any feature sit under "No feature". Each intent shows its tags and last result, and opens its steps. Filter by a tag from the view's title bar, and run or debug any feature or intent from its row.
+- **Steps.** Your shared `steps()` groups, each listed where it is defined with how many intents use it. Under each group, every intent that uses it shows how the group's steps went there. Run a group to run every intent that uses it.
+- **Inspector.** The selected intent's last result: each step with its time, the failure with expected and received values (or a line diff for nested values), the context, files the run kept (screenshots, traces) and the command that reruns it. With nothing selected, it shows the latest failure. Click a step or a location to open it.
+
+## The Testing view
+
 
 - **Every step in the tree.** Folders, files, features and intents, down to each `given`, `when` and `then`, each linked to its line. A failure marks the exact step that failed. Reusable `steps()` groups nest their steps under the group, each with its own status, and steps and tests written in shared files open there.
 - **Folders as on disk.** Intent files sit under their folders (`e2e` › `auth` › `login.intent.ts`). Run, debug or measure a folder to cover everything in it.
@@ -40,4 +51,4 @@ pnpm --filter intended-vscode build   # bundle to dist/extension.cjs
 pnpm --filter intended-vscode e2e     # drive the extension in real VS Code 1.96 (the minimum) and stable
 ```
 
-The model (tree, results, coverage parsing) is tested on its own in `test/model.intent.ts` as part of `pnpm test`.
+The model (tree, results, coverage parsing) and the explorer's trees and Inspector page are tested on their own in `test/model.intent.ts` and `test/explorer.intent.ts` as part of `pnpm test`.

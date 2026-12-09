@@ -1,6 +1,6 @@
 // Everything the extension knows about Intended, without VS Code: the test tree from `intended list --json`,
 // results from the `--reporter ndjson` event stream, and coverage from LCOV. Unit-tested on its own.
-import type { ErrorInfo, IntentMeta, RunEvent } from 'intended'
+import type { Artifact, ErrorInfo, IntentMeta, RunEvent, Status } from 'intended'
 
 export type Loc = { file: string; line: number; column: number }
 export type NodeKind = 'folder' | 'file' | 'feature' | 'intent' | 'group' | 'step'
@@ -9,6 +9,8 @@ export interface Node {
   id: string
   kind: NodeKind
   label: string
+  /** Shown after the label, dimmed. */
+  description?: string
   /** Path relative to the project root, with forward slashes: where the node is written, which for shared steps and tests is not the intent file. */
   file: string
   loc?: Loc
@@ -263,4 +265,143 @@ export function parseLcov(text: string): FileCoverage[] {
     }
   }
   return out
+}
+
+// The Intended explorer: the same intents seen by feature and by shared steps, and the results of the last run.
+
+/** Every intent node in a tree from `buildTree`, by intent ID. */
+function intentNodes(nodes: Node[], out = new Map<string, Node>()): Map<string, Node> {
+  for (const n of nodes) {
+    if (n.kind === 'intent') out.set(n.id, n)
+    else intentNodes(n.children, out)
+  }
+  return out
+}
+
+/**
+ * Features → nested features → intents (with their steps), across files: a feature declared in two files is one node.
+ * Intents outside any feature come last, under "No feature". Declaration order throughout.
+ */
+export function featureTree(intents: IntentMeta[]): Node[] {
+  const byId = intentNodes(buildTree(intents))
+  const top: Node[] = []
+  const features = new Map<string, Node>()
+  const loose: Node[] = []
+  for (const intent of intents) {
+    if (!intent.features.length) {
+      loose.push(byId.get(intent.id)!)
+      continue
+    }
+    let siblings = top
+    intent.features.forEach((name, depth) => {
+      const path = intent.features.slice(0, depth + 1).join(' > ')
+      let feature = features.get(path)
+      if (!feature) {
+        feature = { id: `feature:${path}`, kind: 'feature', label: name, ...at(intent.featureLocs?.[depth] ?? intent.loc, intent.file), tags: [], children: [] }
+        features.set(path, feature)
+        siblings.push(feature)
+      }
+      siblings = feature.children
+    })
+    siblings.push(byId.get(intent.id)!)
+  }
+  if (loose.length) top.push({ id: 'feature:', kind: 'feature', label: 'No feature', file: '', tags: [], children: loose })
+  return top
+}
+
+/** Every tag, sorted. */
+export const allTags = (intents: IntentMeta[]) => [...new Set(intents.flatMap((i) => i.tags))].sort()
+
+/** Only the intents with `tag`, and the features and folders that still hold one. */
+export function withTag(nodes: Node[], tag: string): Node[] {
+  return nodes.flatMap((n) => {
+    if (n.kind === 'intent') return n.tags.includes(tag) ? [n] : []
+    const children = withTag(n.children, tag)
+    return children.length ? [{ ...n, children }] : []
+  })
+}
+
+/**
+ * The shared steps library: one node per `steps()` group, where it is defined, with a node per use: the intent, opening
+ * where the group is added, holding the group's steps as they ran there. A parameterized group (`aShopper('pro')`) is
+ * one group; a use shows its own title when it differs. Sorted by file and line.
+ */
+export function stepsLibrary(intents: IntentMeta[]): Node[] {
+  const byId = intentNodes(buildTree(intents))
+  const groups = new Map<string, Node>()
+  for (const intent of intents) {
+    // The intent's group nodes, from `buildTree`, hold its steps with their IDs, so their results apply.
+    for (const placed of byId.get(intent.id)!.children) {
+      if (placed.kind !== 'group') continue
+      const g = intent.steps[Number(placed.id.slice(placed.id.lastIndexOf(':') + 1))]!.group!
+      if (!g.defined) continue
+      let group = groups.get(g.defined)
+      if (!group) {
+        group = { id: `steps:${g.defined}`, kind: 'group', label: g.title, ...at(g.defined, intent.file), tags: [], children: [] }
+        groups.set(g.defined, group)
+      }
+      group.children.push({ ...placed, id: `steps:${g.defined}:${placed.id}`, label: intent.title, ...(g.title !== group.label ? { description: g.title } : {}), tags: intent.tags })
+    }
+  }
+  for (const g of groups.values()) g.description = `${g.file.split('/').at(-1)}:${g.loc?.line} · ${g.children.length} ${g.children.length === 1 ? 'use' : 'uses'}`
+  return [...groups.values()].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.loc!.line - b.loc!.line))
+}
+
+export interface StepResult {
+  index: number
+  status: Status
+  durationMs: number
+  error?: ErrorInfo
+}
+
+export interface IntentResult {
+  status: Status
+  durationMs: number
+  attempt: number
+  error?: ErrorInfo
+  context?: unknown
+  artifacts: Artifact[]
+  rerun?: string
+  steps: StepResult[]
+}
+
+export const FAILED: ReadonlySet<Status> = new Set(['failed', 'timeout', 'crashed'])
+
+/** The final result of each intent in the latest runs of a project, with its steps, from the event stream. */
+export class Results {
+  readonly intents = new Map<string, IntentResult>()
+  /** The intent that failed most recently and has not passed since, for the inspector when nothing is selected. */
+  lastFailure: string | undefined
+  private attempts = new Map<string, StepResult[]>()
+
+  /** Takes one event; true when a final result changed. */
+  add(e: RunEvent): boolean {
+    if (e.type === 'intent:start') this.attempts.set(e.id, [])
+    else if (e.type === 'step:end') this.attempts.get(e.id)?.push({ index: e.index, status: e.status, durationMs: e.durationMs, ...(e.error ? { error: e.error } : {}) })
+    else if (e.type === 'intent:end' && e.final) {
+      const { status, durationMs, attempt, error, context, artifacts, rerun } = e
+      this.intents.set(e.id, { status, durationMs, attempt, ...(error ? { error } : {}), ...(context !== undefined ? { context } : {}), artifacts, ...(rerun ? { rerun } : {}), steps: this.attempts.get(e.id) ?? [] })
+      this.attempts.delete(e.id)
+      if (FAILED.has(status)) this.lastFailure = e.id
+      else if (this.lastFailure === e.id) this.lastFailure = undefined
+      return true
+    }
+    return false
+  }
+
+  /** A node's status: its own result for intents and steps, else a summary of its children (failed wins, then flaky). */
+  status(node: Node): Status | undefined {
+    if (node.kind === 'step' && node.intentId) {
+      const index = Number(/::step:(\d+)$/.exec(node.id)?.[1])
+      const intent = this.intents.get(node.intentId)
+      // A skipped or todo intent runs no steps; they share its status.
+      return intent?.steps.find((s) => s.index === index)?.status ?? (intent?.status === 'skipped' || intent?.status === 'todo' ? intent.status : undefined)
+    }
+    if (node.kind === 'intent' && node.intentId) return this.intents.get(node.intentId)?.status
+    const all = node.children.map((c) => this.status(c))
+    if (all.some((s) => s && FAILED.has(s))) return 'failed'
+    if (!all.length || all.some((s) => s === undefined)) return undefined
+    if (all.includes('flaky')) return 'flaky'
+    return all.every((s) => s === 'skipped' || s === 'todo') ? 'skipped' : all.some((s) => s === 'blocked') ? 'blocked' : 'passed'
+  }
 }

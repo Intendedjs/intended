@@ -1,7 +1,7 @@
 {
   "name": "intended-vscode",
   "displayName": "Intended",
-  "description": "Run, debug and measure coverage of Intended tests in VS Code's Testing view, down to each given/when/then step.",
+  "description": "Run, debug and measure coverage of Intended tests in VS Code, down to each given/when/then step, with an explorer by feature, a shared steps library and a failure inspector.",
   "version": "0.1.0",
   "private": true,
   "publisher": "intendedjs",
@@ -35,6 +35,148 @@
     "workspaceContains:**/intended.config.{ts,mts,js,mjs}"
   ],
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "intended",
+          "title": "Intended",
+          "icon": "media/intended.svg"
+        }
+      ]
+    },
+    "views": {
+      "intended": [
+        {
+          "id": "intended.features",
+          "name": "Features",
+          "icon": "media/intended.svg"
+        },
+        {
+          "id": "intended.steps",
+          "name": "Steps"
+        },
+        {
+          "type": "webview",
+          "id": "intended.inspector",
+          "name": "Inspector"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "intended.features",
+        "contents": "No intents found yet. Install the `intended` package in this workspace and add a `.intent.ts` file.\n[Read the guide](https://intendedjs.com/getting-started/)\n[Refresh](command:intended.explorer.refresh)"
+      },
+      {
+        "view": "intended.steps",
+        "contents": "No shared steps yet. A `steps()` group bundles steps that several intents use, such as setup.\n[How to share steps](https://intendedjs.com/writing-intents/#reuse)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "intended.explorer.run",
+        "title": "Run",
+        "category": "Intended",
+        "icon": "$(play)"
+      },
+      {
+        "command": "intended.explorer.debug",
+        "title": "Debug",
+        "category": "Intended",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "intended.explorer.runAll",
+        "title": "Run All Intents",
+        "category": "Intended",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "intended.explorer.refresh",
+        "title": "Refresh Intents",
+        "category": "Intended",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "intended.explorer.filterByTag",
+        "title": "Filter by Tag…",
+        "category": "Intended",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "intended.explorer.clearTagFilter",
+        "title": "Clear Tag Filter",
+        "category": "Intended",
+        "icon": "$(filter-filled)"
+      },
+      {
+        "command": "intended.explorer.showLatestFailure",
+        "title": "Show Latest Failure",
+        "category": "Intended",
+        "icon": "$(target)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "intended.explorer.runAll",
+          "when": "view == intended.features || view == intended.steps",
+          "group": "navigation@1"
+        },
+        {
+          "command": "intended.explorer.filterByTag",
+          "when": "view == intended.features && !intended.tagFilter",
+          "group": "navigation@2"
+        },
+        {
+          "command": "intended.explorer.clearTagFilter",
+          "when": "view == intended.features && intended.tagFilter",
+          "group": "navigation@2"
+        },
+        {
+          "command": "intended.explorer.refresh",
+          "when": "view == intended.features || view == intended.steps",
+          "group": "navigation@3"
+        },
+        {
+          "command": "intended.explorer.showLatestFailure",
+          "when": "view == intended.inspector",
+          "group": "navigation@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "intended.explorer.run",
+          "when": "(view == intended.features || view == intended.steps) && viewItem == runnable",
+          "group": "inline@1"
+        },
+        {
+          "command": "intended.explorer.debug",
+          "when": "(view == intended.features || view == intended.steps) && viewItem == runnable",
+          "group": "inline@2"
+        },
+        {
+          "command": "intended.explorer.run",
+          "when": "(view == intended.features || view == intended.steps) && viewItem == runnable",
+          "group": "run@1"
+        },
+        {
+          "command": "intended.explorer.debug",
+          "when": "(view == intended.features || view == intended.steps) && viewItem == runnable",
+          "group": "run@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "intended.explorer.run",
+          "when": "false"
+        },
+        {
+          "command": "intended.explorer.debug",
+          "when": "false"
+        }
+      ]
+    },
     "configuration": {
       "title": "Intended",
       "properties": {

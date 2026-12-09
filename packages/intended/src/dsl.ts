@@ -49,6 +49,7 @@ export interface Step<In, R> {
 declare const CTX: unique symbol
 declare const IN: unique symbol
 const GROUP = Symbol.for('intended.steps')
+const DEFINED = Symbol.for('intended.steps.loc')
 
 /**
  * A reusable group of steps from `steps()`, all of one kind: setup goes in `.given()`, actions in `.when()`, checks in
@@ -137,7 +138,7 @@ export interface StepDef {
   timeout?: number
   catching?: boolean
   loc?: string
-  group?: { title: string; loc?: string }
+  group?: { title: string; loc?: string; defined?: string }
 }
 
 export interface IntentDef extends Omit<IntentMeta, 'steps'> {
@@ -226,7 +227,8 @@ class Builder {
     const defs = group[GROUP]
     if (group.kind !== kind) throw new DeclarationError(`"${this.def.title}": steps("${group.title}") holds ${group.kind} steps, so it goes in .${group.kind}()`)
     const loc = userLocation(new Error().stack, registry.root)
-    const info = { title: this.interpolate(group.title), ...(loc ? { loc } : {}) }
+    const defined = group[DEFINED]
+    const info = { title: this.interpolate(group.title), ...(loc ? { loc } : {}), ...(defined ? { defined } : {}) }
     // The group's steps keep their own titles and locations; the first takes the keyword it was added with.
     defs.forEach((s, i) => this.def.steps.push({ ...s, keyword: i ? s.keyword : keyword, title: this.interpolate(s.title), group: info }))
     this.phase = kind
@@ -234,7 +236,7 @@ class Builder {
   }
 }
 
-type Group = Steps<unknown, unknown, StepKind> & { readonly [GROUP]: StepDef[] }
+type Group = Steps<unknown, unknown, StepKind> & { readonly [GROUP]: StepDef[]; readonly [DEFINED]?: string }
 const isGroup = (x: unknown): x is Group => typeof x === 'object' && x !== null && GROUP in x
 
 type CtxOf<R> = R extends { readonly [CTX]?: infer C } ? Exclude<C, undefined> : never
@@ -254,7 +256,8 @@ export function steps<In = {}, R = unknown>(title: string, build: (it: IntentSta
   if (!def.steps.length) throw new DeclarationError(`steps("${title}") adds no steps`)
   const kinds = [...new Set(def.steps.map((s) => s.kind))]
   if (kinds.length > 1) throw new DeclarationError(`steps("${title}") mixes ${kinds.join(' and ')} steps. A group holds one kind, so it fits in .given(), .when() or .then()`)
-  return { title, kind: kinds[0]!, [GROUP]: def.steps } as unknown as GroupOf<In, R>
+  const defined = userLocation(new Error().stack, registry.root)
+  return { title, kind: kinds[0]!, [GROUP]: def.steps, ...(defined ? { [DEFINED]: defined } : {}) } as unknown as GroupOf<In, R>
 }
 
 /** A reusable step: `step('an account with $10', () => ({ account: new Account(10) }))`. */

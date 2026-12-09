@@ -30,8 +30,11 @@ export interface StepMeta {
   title: string
   /** Where the step was written (`file:line:col`), for editors. For a step from a `steps()` group, that is the group's file. */
   loc?: string
-  /** Set when the step came from a reusable `steps()` group: its title and where the group was added to this intent. */
-  group?: { title: string; loc?: string }
+  /**
+   * Set when the step came from a reusable `steps()` group: its title, where the group was added to this intent (`loc`)
+   * and where its `steps()` call is written (`defined`), which is the same for every intent that uses it.
+   */
+  group?: { title: string; loc?: string; defined?: string }
 }
 
 /** Serializable description of one intent, produced by discovery. */

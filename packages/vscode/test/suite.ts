@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as vscode from 'vscode'
 import type { Api, RunSummary } from '../src/extension.ts'
+import type { Element, Tree } from '../src/explorer.ts'
 
 type Seen = { id: string; label: string; file?: string; line?: number; error?: string; children?: Seen[] }
 
@@ -25,6 +26,14 @@ const tree = (items: vscode.TestItemCollection, parentFile?: string): Seen[] => 
   })
   return out.sort((a, b) => a.id.localeCompare(b.id))
 }
+
+/** An explorer tree as its view shows it: label, description and icon (a status once results are in). */
+const explorerTree = (t: Tree, parent?: Element): unknown[] =>
+  t.getChildren(parent).map((e) => {
+    const item = t.getTreeItem(e)
+    const children = explorerTree(t, e)
+    return { label: item.label, ...(item.description ? { description: item.description } : {}), icon: (item.iconPath as vscode.ThemeIcon).id, ...(children.length ? { children } : {}) }
+  })
 
 const waitFor = async <T>(what: string, check: () => T | undefined, ms = 20_000): Promise<T> => {
   for (const until = Date.now() + ms; Date.now() < until; await new Promise((r) => setTimeout(r, 100))) {
@@ -78,6 +87,23 @@ export async function run(): Promise<void> {
     let done = next()
     await trigger('testing.runAll', 'run')
     out.run = await done
+
+    save('explorer')
+    // The Intended container opens with its views; the trees and the Inspector reflect the run.
+    await vscode.commands.executeCommand('workbench.view.extension.intended')
+    await vscode.commands.executeCommand('intended.inspector.focus')
+    out.explorer = { features: explorerTree(a.explorer.features), steps: explorerTree(a.explorer.steps), latestFailure: a.explorer.inspector() }
+    // Run a feature from the explorer, as its inline Run button does.
+    const cartFeature = a.explorer.features.getChildren().find((e) => e.node.label === 'Cart')!
+    done = next()
+    await vscode.commands.executeCommand('intended.explorer.run', cartFeature)
+    out.explorerRun = await done
+    // Selecting an intent shows it; the Inspector's title button goes back to the latest failure.
+    const totals = cartFeature.node.children.find((n) => n.label === 'totals add up')!
+    a.explorer.inspect(cartFeature.project, totals.intentId!)
+    out.inspected = a.explorer.inspector()
+    await vscode.commands.executeCommand('intended.explorer.showLatestFailure')
+    out.backToFailure = a.explorer.inspector()
 
     save('coverage')
     done = next()

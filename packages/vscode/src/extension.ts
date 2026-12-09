@@ -9,7 +9,8 @@ import { tmpdir, userInfo } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import * as vscode from 'vscode'
 import type { IntentMeta } from 'intended'
-import { buildTree, groupResults, intentIds, ndjsonParser, parseLcov, toUpdates, type Loc, type Message, type Node, type Outcome, type Update } from './model.ts'
+import { buildTree, groupResults, intentIds, ndjsonParser, parseLcov, Results, toUpdates, type Loc, type Message, type Node, type Outcome, type Update } from './model.ts'
+import { registerExplorer, type ExplorerApi } from './explorer.ts'
 
 type Kind = 'run' | 'debug' | 'coverage' | 'update'
 
@@ -35,6 +36,8 @@ export interface Api {
   runProfile: vscode.TestRunProfile
   /** What the extension did, newest last (also in the Intended output channel). */
   trace: string[]
+  /** The Intended explorer's views. */
+  explorer: ExplorerApi
 }
 
 /** The test output terminal needs CRLF line endings. */
@@ -44,6 +47,9 @@ const INTENT_GLOB = '**/*.intent.{ts,mts,cts,js,mjs,cjs}'
 
 class Project {
   readonly items = new Map<string, { item: vscode.TestItem; node: Node }>()
+  /** What the last discovery found, and the final result of each intent in the runs since. */
+  intents: IntentMeta[] = []
+  readonly results = new Results()
   readonly folder: vscode.WorkspaceFolder
   readonly cli: string
   constructor(folder: vscode.WorkspaceFolder, cli: string) {
@@ -52,6 +58,9 @@ class Project {
   }
   get root() {
     return this.folder.uri.fsPath
+  }
+  get name() {
+    return this.folder.name
   }
   uri(file: string) {
     return vscode.Uri.file(resolve(this.root, file))
@@ -150,6 +159,17 @@ export function activate(context: vscode.ExtensionContext): Api {
   // Which project and tree node each item stands for. Not encoded in item IDs: VS Code reserves characters in those.
   const owners = new WeakMap<vscode.TestItem, { project: Project; entry?: { item: vscode.TestItem; node: Node } }>()
   let warnedNode = false
+  // Explorer refreshes, batched: a run reports many results in a burst.
+  const explorerChanged = new vscode.EventEmitter<void>()
+  let pending: NodeJS.Timeout | undefined
+  const explorerUpdate = () => (pending ??= setTimeout(() => ((pending = undefined), explorerChanged.fire()), 100))
+  context.subscriptions.push(explorerChanged, { dispose: () => clearTimeout(pending) })
+  /** Every event of a run: the Testing view's updates, and the explorer's results. */
+  const consumer = (project: Project, apply: (u: Update) => void) =>
+    ndjsonParser((e) => {
+      toUpdates(e).forEach(apply)
+      if (project.results.add(e)) explorerUpdate()
+    })
   void nodePath().then((node) => log.info(`Node.js: ${node}`))
 
   async function discover(project: Project) {
@@ -174,6 +194,8 @@ export function activate(context: vscode.ExtensionContext): Api {
       return
     }
     project.items.clear()
+    project.intents = listed.intents
+    explorerUpdate()
     const make = (node: Node): vscode.TestItem => {
       const item = controller.createTestItem(node.id, node.label, project.uri(node.file))
       if (node.loc) item.range = new vscode.Range(node.loc.line - 1, node.loc.column - 1, node.loc.line - 1, node.loc.column - 1)
@@ -242,7 +264,7 @@ export function activate(context: vscode.ExtensionContext): Api {
         }
         const args = [...select, ...(kind === 'coverage' ? ['--coverage'] : []), ...(kind === 'update' ? ['-u'] : [])]
         const apply = applier(project, run, summary)
-        const parse = ndjsonParser((e) => toUpdates(e).forEach(apply))
+        const parse = consumer(project, apply)
         log.info(`intended ${args.join(' ') || '(all intents)'} (${kind})`)
         if (kind === 'debug') await debug(project, args, parse, token)
         else {
@@ -286,6 +308,7 @@ export function activate(context: vscode.ExtensionContext): Api {
           }
           const { run, summary, apply } = batch
           toUpdates(e).forEach(apply)
+          if (project.results.add(e)) explorerUpdate()
           if (e.type !== 'run:end') return
           run.end()
           finished.fire(summary)
@@ -442,7 +465,7 @@ export function activate(context: vscode.ExtensionContext): Api {
   // The "continuous run" toggle: rerun on save through `intended --watch`.
   runProfile.supportsContinuousRun = true
   profile('Run and update snapshots', vscode.TestRunProfileKind.Run, 'update', false)
-  profile('Debug', vscode.TestRunProfileKind.Debug, 'debug', true)
+  const debugProfile = profile('Debug', vscode.TestRunProfileKind.Debug, 'debug', true)
   profile('Coverage', vscode.TestRunProfileKind.Coverage, 'coverage', true).loadDetailedCoverage = async (_run, coverage) =>
     coverageDetails.get(coverage) ?? []
   controller.refreshHandler = () => discoverAll()
@@ -462,7 +485,18 @@ export function activate(context: vscode.ExtensionContext): Api {
   }
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(changed), { dispose: () => clearTimeout(timer) })
 
-  return { ready: discoverAll(), controller, onDidFinishRun: finished.event, runProfile, trace }
+  const explorer = registerExplorer(context, {
+    projects: () => [...projects.values()],
+    async run(kind, project, ids) {
+      const p = project as Project
+      const items = ids.flatMap((id) => p.items.get(id)?.item ?? [])
+      if (items.length) await runHandler(kind, new vscode.TestRunRequest(items, undefined, kind === 'debug' ? debugProfile : runProfile), new vscode.CancellationTokenSource().token)
+    },
+    refresh: () => discoverAll(),
+    onDidChange: explorerChanged.event,
+  })
+
+  return { ready: discoverAll(), controller, onDidFinishRun: finished.event, runProfile, trace, explorer }
 }
 
 export function deactivate() {}

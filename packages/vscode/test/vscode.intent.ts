@@ -36,7 +36,8 @@ const aWorkspace = step('a workspace with intents, a source file and a file that
 })
 
 type Seen = { id: string; label: string; line?: number; error?: string; children?: Seen[] }
-type Observed = { error?: string; activatedByWorkspace: boolean; tree: Seen[]; run: RunSummary; coverage: RunSummary; debug: RunSummary; stops: Array<{ file: string; line: number }>; rediscovered?: Seen; folderRun: RunSummary; continuousSupported: boolean; continuousFirst: RunSummary; continuousRerun: RunSummary; continuousStopped: boolean }
+type Observed = { error?: string; activatedByWorkspace: boolean; tree: Seen[]; run: RunSummary; coverage: RunSummary; debug: RunSummary; stops: Array<{ file: string; line: number }>; rediscovered?: Seen; folderRun: RunSummary; continuousSupported: boolean; continuousFirst: RunSummary; continuousRerun: RunSummary; continuousStopped: boolean; explorer: { features: Shown[]; steps: Shown[]; latestFailure: string }; explorerRun: RunSummary; inspected: string; backToFailure: string }
+type Shown = { label: string; description?: string; icon: string; children?: Shown[] }
 
 const CART = 'cart.intent.ts::Cart > '
 const CHECKOUT = 'checkout.intent.ts::'
@@ -202,6 +203,53 @@ intent
     .and('running a folder runs only the intents in it', ({ seen }) =>
       expect(seen.folderRun.results).toEqual({ 'auth/login.intent.ts::a user logs in::step:0': 'passed', 'auth/login.intent.ts::a user logs in': 'passed' }),
     )
+    .and('the Intended explorer shows intents by feature across files, with each result', ({ seen }) =>
+      expect(seen.explorer.features).toEqual([
+        {
+          label: 'Cart',
+          icon: 'error',
+          children: [
+            { label: 'totals add up', icon: 'pass', children: [{ label: 'given two items', icon: 'pass' }, { label: 'when totalling them', icon: 'pass' }, { label: 'then the sum is 5', icon: 'pass' }] },
+            { label: 'a discount applies', icon: 'error', children: [{ label: 'given a cart of 10', icon: 'pass' }, { label: 'then the total is 9', icon: 'error' }] },
+            { label: 'gift cards', icon: 'circle-slash', children: [{ label: 'then gift cards', icon: 'circle-slash' }] },
+          ],
+        },
+        {
+          label: 'No feature',
+          icon: 'error',
+          children: [
+            { label: 'a user logs in', icon: 'pass', children: [{ label: 'then a user logs in', icon: 'pass' }] },
+            {
+              label: 'checking out',
+              icon: 'error',
+              children: [
+                { label: 'given a cart of two', icon: 'pass', children: [{ label: 'given a mug', icon: 'pass' }, { label: 'and a pen', icon: 'pass' }] },
+                { label: 'then a valid total', icon: 'error', children: [{ label: 'then it is positive', icon: 'pass' }, { label: 'and it is 6', icon: 'error' }] },
+              ],
+            },
+            { label: 'an empty cart totals 0', icon: 'pass', children: [{ label: 'then an empty cart totals 0', icon: 'pass' }] },
+          ],
+        },
+      ]),
+    )
+    .and('its steps library lists each shared group where it is defined, with how each use went', ({ seen }) =>
+      expect(seen.explorer.steps).toEqual([
+        { label: 'a cart of two', description: 'checkout.ts:4 · 1 use', icon: 'pass', children: [{ label: 'checking out', icon: 'pass', children: [{ label: 'given a mug', icon: 'pass' }, { label: 'and a pen', icon: 'pass' }] }] },
+        { label: 'a valid total', description: 'checkout.ts:10 · 1 use', icon: 'error', children: [{ label: 'checking out', icon: 'error', children: [{ label: 'then it is positive', icon: 'pass' }, { label: 'and it is 6', icon: 'error' }] }] },
+      ]),
+    )
+    .and('after a run, the Inspector shows the latest failure with its diff', ({ seen }) => {
+      expect(seen.explorer.latestFailure).toContain('a discount applies</h2>')
+      expect(seen.explorer.latestFailure).toContain('<h4>Expected</h4><pre class="expected">9</pre></div><div><h4>Received</h4><pre class="actual">10</pre>')
+    })
+    .and('running a feature from the explorer runs its intents', ({ seen }) =>
+      expect(Object.keys(seen.explorerRun.results).filter((id) => !id.includes('::step:')).sort()).toEqual([`${CART}a discount applies`, `${CART}gift cards`, `${CART}totals add up`]),
+    )
+    .and('selecting an intent shows it, and Show Latest Failure goes back', ({ seen }) => {
+      expect(seen.inspected).toContain('totals add up</h2>')
+      expect(seen.inspected).not.toContain('Failure')
+      expect(seen.backToFailure).toContain('a discount applies</h2>')
+    })
     .and('a new intent file appears without a refresh', ({ seen }) =>
       expect(seen.rediscovered).toEqual({ id: 'added.intent.ts', label: 'added.intent.ts', children: [{ id: 'added.intent.ts::added later', label: 'added later', line: 2, children: [{ id: 'added.intent.ts::added later::step:0', label: 'then added later', line: 2 }] }] }),
     )
