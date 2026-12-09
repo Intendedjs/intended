@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { diffLines } from './diff.ts'
 import { pretty, short } from './format.ts'
+import { isUserFrame, parseFrames } from './stack.ts'
 
 export class AssertionError extends Error {
   override name = 'AssertionError'
@@ -45,6 +46,11 @@ export interface Matchers<R = void> {
    * `intended -u` updates it; CI fails when it is missing. Strings are stored verbatim.
    */
   toMatchSnapshot(name?: string): R
+  /**
+   * Compares with the snapshot written in the call itself. The first run (or `intended -u`) writes the value into the
+   * test file: `expect(cart).toMatchInlineSnapshot(\`{ total: 3 }\`)`. CI fails when it is empty.
+   */
+  toMatchInlineSnapshot(snapshot?: string): R
   /** Passes if the function throws. `expected` matches message text, a RegExp, an error class or a subset object. */
   toThrow(expected?: string | RegExp | (abstract new (...args: never[]) => unknown) | object): R
 }
@@ -64,6 +70,8 @@ const multiline = (a: unknown, b: unknown) => typeof a === 'string' && typeof b 
 /** Installed by the worker; absent when `expect` runs outside Intended. */
 const SNAPSHOT_HOOK = Symbol.for('intended.snapshot')
 type SnapshotHook = (value: unknown, name?: string) => { pass: boolean; message: string; expected?: string; actual?: string }
+const INLINE_HOOK = Symbol.for('intended.inlineSnapshot')
+type InlineHook = (value: unknown, stored: string | undefined, at: { file: string; line: number; column: number }) => ReturnType<SnapshotHook>
 
 const matchers: Record<keyof Matchers, MatcherImpl> = {
   toMatchSnapshot: (actual, name?: string) => {
@@ -73,6 +81,20 @@ const matchers: Record<keyof Matchers, MatcherImpl> = {
     return {
       pass: r.pass,
       message: (not) => (not ? 'toMatchSnapshot cannot be negated' : r.message),
+      ...(r.expected !== undefined ? { expected: r.expected, actual: r.actual, diff: true } : {}),
+    }
+  },
+  toMatchInlineSnapshot: (actual, snapshot?: string) => {
+    const hook = (globalThis as { [INLINE_HOOK]?: InlineHook })[INLINE_HOOK]
+    if (!hook) throw new Error('toMatchInlineSnapshot only works inside an intent run by Intended')
+    if (snapshot !== undefined && typeof snapshot !== 'string') throw new TypeError('toMatchInlineSnapshot takes the snapshot as a string literal')
+    // The call site is where the snapshot gets written.
+    const at = parseFrames(new Error().stack).find(isUserFrame)
+    if (!at) throw new Error('toMatchInlineSnapshot could not find its call site')
+    const r = hook(actual, snapshot, at)
+    return {
+      pass: r.pass,
+      message: (not) => (not ? 'toMatchInlineSnapshot cannot be negated' : r.message),
       ...(r.expected !== undefined ? { expected: r.expected, actual: r.actual, diff: true } : {}),
     }
   },

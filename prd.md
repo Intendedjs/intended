@@ -64,7 +64,7 @@ intent('withdrawing cash')
 
 - Mocha/Jest API compatibility. A best-effort codemod covers migration (§12, M5).
 - A browser engine, a browser runner of its own, or component testing. E2E is supported through Playwright as a library (§16).
-- A custom mocking library. `t.mock` exposes Node's own `node:test` mock tracker per intent, restored automatically. (Snapshots moved into scope in M6: `toMatchSnapshot` with Markdown snapshot files.)
+- A custom mocking library. `t.mock` exposes Node's own `node:test` mock tracker per intent, restored automatically. (Snapshots moved into scope in M6: `toMatchSnapshot` with Markdown snapshot files, and `toMatchInlineSnapshot` written into the test file.)
 - A custom coverage engine. `--coverage` collects V8's own precise coverage from each worker (through `node:inspector`) and only maps it to lines and LCOV.
 - Gherkin `.feature` parsing. Possible later as an optional adapter.
 - CommonJS, and any Node version without default type stripping.

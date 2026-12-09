@@ -6,7 +6,7 @@ import { readDurations, readLastRun, writeDurations, writeLastRun, type FailureR
 import { affectedTestFiles, gitChangedFiles } from './changed.ts'
 import { findConfig, loadConfig, type Config, type Pool, type RunSettings } from './config.ts'
 import { completeCoverage, merge, type Coverage } from './coverage.ts'
-import { reconcileSnapshots, type SnapshotReport, type SnapshotSummary } from './snapshots.ts'
+import { reconcileSnapshots, writeInlineSnapshots, type SnapshotReport, type SnapshotSummary } from './snapshots.ts'
 import type { FromWorker } from './worker.ts'
 import { FAILING, SCHEMA_VERSION, type EventOf, type IntentMeta, type Isolation, type RunEvent, type Unversioned } from './events.ts'
 import { rerunCommand } from './execute.ts'
@@ -499,6 +499,10 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
       const intentsByFile = new Map<string, string[]>()
       for (const [id, file] of d.sources) intentsByFile.set(file, [...(intentsByFile.get(file) ?? []), id])
       const s = reconcileSnapshots({ testFiles: prep.files, intentsByFile, reports: snapshotReports, passed, update: !!opts.updateSnapshots })
+      const inline = writeInlineSnapshots(snapshotReports, prep.root)
+      for (const message of inline.errors) emit({ type: 'run:error', message })
+      s.written += inline.written
+      s.updated += inline.updated
       if (s.written || s.updated || s.obsolete || s.removed) snapshots = s
       return counts.failed || hadError ? 1 : 0
     })

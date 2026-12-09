@@ -75,6 +75,12 @@ let snapshots: SnapshotMatcher
   if (!def) throw new Error('toMatchSnapshot must be called while an intent is running')
   return snapshots.match({ id: def.id, absFile: resolve(init.root, def.file) }, value, name)
 }
+// ponytail: the stored literal arrives as the matcher argument, so only writes need the source.
+;(globalThis as Record<symbol, unknown>)[Symbol.for('intended.inlineSnapshot')] = (value: unknown, stored: string | undefined, at: { file: string; line: number; column: number }) => {
+  const def = registry.intents.get(currentIntent.getStore() ?? '')
+  if (!def) throw new Error('toMatchInlineSnapshot must be called while an intent is running')
+  return snapshots.matchInline({ id: def.id }, value, stored, at)
+}
 const imported = new Map<string, Promise<{ ids: string[]; error?: { message: string; stack?: string } }>>()
 
 const emit = (event: Unversioned<RunEvent>) => send({ type: 'event', event })

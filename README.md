@@ -134,7 +134,8 @@ intent('the receipt')
 - In CI (`CI` set) a missing snapshot fails instead of being written.
 - Snapshots of deleted intents, or ones an intent stopped checking, are reported as obsolete and removed with `-u`. A filtered run never removes snapshots of intents it did not run.
 - Parallel workers never write files: the coordinator applies every change at the end, so the result is the same with any isolation or pool.
-- `toMatchSnapshot('name')` names a snapshot instead of numbering it. Inline snapshots (`toMatchInlineSnapshot`) are not supported.
+- `toMatchSnapshot('name')` names a snapshot instead of numbering it.
+- `toMatchInlineSnapshot()` keeps the snapshot in the test itself: the first run (or `-u`) writes the value into the call as a template literal, indented under it. The same CI and `-u` rules apply. A call that sees different values in one run (a loop or an `intent.each` table) is reported and not written; use `toMatchSnapshot` there.
 
 ## CLI
 

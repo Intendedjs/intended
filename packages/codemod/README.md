@@ -36,4 +36,5 @@ Differences to know:
 
 - `after` hooks run when the worker shuts down, not right after their suite. `before` runs once per worker that runs an intent from the suite.
 - Mocha runs a suite's own tests before its nested suites. Intended runs intents in declaration order.
+- `toMatchSnapshot` and `toMatchInlineSnapshot` calls are kept, but Jest and Vitest store values in another format (quoted strings, `Object {`), so run `intended -u` once after converting and review the diff.
 - `.mocharc` settings (`require`, `spec`, root hook plugins) are not converted. Move setup files into an environment and set `timeout` in `intended.config.ts`.
