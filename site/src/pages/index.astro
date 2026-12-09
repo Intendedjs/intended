@@ -1,0 +1,156 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
+import { Card, CardGrid, Code, LinkCard, TabItem, Tabs } from '@astrojs/starlight/components'
+
+const example = `import { intent, expect } from 'intended'
+
+intent('withdrawing cash')
+  .given('an account with $100', () =>
+    ({ account: new Account(100) }))
+  .when('the user withdraws $30', ({ account }) =>
+    account.withdraw(30))
+  .then('the balance is $70', ({ account }) =>
+    expect(account.balance).toBe(70))`
+
+const e2e = `intent('a pro user gets 10% off')
+  .given(aLoggedInShopper('pro'))
+  .when(addToCart('Logo tee', 'Canvas cap'))
+  .then(theCartShows({ subtotal: '$48.00', discount: '−$4.80', total: '$43.20' }))`
+
+const installs = [
+  ['npm', 'npm i -D intended'],
+  ['pnpm', 'pnpm add -D intended'],
+  ['yarn', 'yarn add -D intended'],
+  ['bun', 'bun add -d intended'],
+] as const
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'Tests that say what you intended',
+    description: 'A TypeScript test framework where state flows through typed context, scenarios run in parallel safely, and output is built for people and AI agents.',
+    template: 'splash',
+    hero: {
+      title: 'Tests that say what you intended.',
+      tagline: 'Given/when/then scenarios where state flows through typed context instead of closures. They run in parallel safely, and their output works for people and for AI agents.',
+      actions: [
+        { text: 'Get started', link: '/getting-started/', icon: 'right-arrow' },
+        { text: 'Read the guides', link: '/writing-intents/', variant: 'minimal' },
+      ],
+    },
+  }}
+>
+  <h2 id="install">Install</h2>
+  <p>Node 22.18 or newer runs <code>.intent.ts</code> files directly: no config and no build step.</p>
+  <Tabs syncKey="pkg">
+    {installs.map(([label, command]) => (
+      <TabItem label={label}>
+        <Code code={command} lang="sh" frame="terminal" />
+      </TabItem>
+    ))}
+  </Tabs>
+
+  <h2 id="quickstart">Quickstart</h2>
+  <p>Write a <code>.intent.ts</code> file and run <code>npx intended</code>. A failure names the broken step, the values and the command that reruns just that intent.</p>
+  <div class="split">
+    <Code code={example} lang="ts" title="test/account.intent.ts" />
+    <figure class="terminal" aria-label="Output of npx intended">
+      <figcaption>npx intended</figcaption>
+      <pre><code><span class="f">✗ withdrawing cash</span>  <span class="c">test/account.intent.ts:3:1</span>
+  <span class="p">✓</span> given an account with $100
+  <span class="p">✓</span> when the user withdraws $30
+  <span class="f">✗</span> then the balance is $70
+      expected 100 to be 70
+      <span class="c">at test/account.intent.ts:6:28</span>
+  context: {'{'} account: Account {'{'} balance: 100 {'}'} {'}'}
+  rerun: intended run --id '…::withdrawing cash'
+
+<span class="f">1 failed</span>, <span class="p">0 passed</span> (1) in 212ms</code></pre>
+    </figure>
+  </div>
+
+  <h2 id="why">Why Intended</h2>
+  <CardGrid>
+    <Card title="Typed context" icon="puzzle">
+      Each step returns what it creates, and later steps receive it typed. There are no <code>let</code> variables and no <code>beforeEach</code>.
+    </Card>
+    <Card title="Safe parallelism" icon="rocket">
+      Scenarios share nothing, so they run across threads or processes. Busy loops, crashes and uncaught errors are contained per scenario.
+    </Card>
+    <Card title="Agent-native output" icon="seti:json">
+      A versioned event stream, stable IDs, compact failures with exact rerun commands, and an MCP server.
+    </Card>
+    <Card title="In your editor" icon="laptop">
+      The VS Code extension shows folders, files, intents and every step, runs and debugs them, draws coverage and reruns on save.
+    </Card>
+  </CardGrid>
+
+  <h2 id="agents">Built for agents</h2>
+  <p>Agents write and run tests in a loop. Intended gives them structure instead of terminal scraping.</p>
+  <ul>
+    <li><code>intended list --json</code> shows what is covered without running anything.</li>
+    <li>The compact reporter prints one line on green, and only the failing step, diff and context on red.</li>
+    <li><code>@intendedjs/mcp</code> offers <code>list_intents</code>, <code>run_intents</code>, <code>get_failure</code> and <code>rerun_failed</code>.</li>
+    <li><code>intended init --agents</code> teaches your agent the idioms through <code>AGENTS.md</code> and a skill file.</li>
+  </ul>
+
+  <h2 id="e2e">End-to-end, without collisions</h2>
+  <p><code>@intendedjs/playwright</code> gives every scenario a fresh browser context and a unique data namespace. On failure it keeps a trace, a screenshot and an accessibility snapshot. Shared setup and checks are <code>steps()</code> groups you import.</p>
+  <Code code={e2e} lang="ts" title="e2e/cart/checkout.intent.ts" />
+
+  <h2 id="next">Next steps</h2>
+  <CardGrid>
+    <LinkCard title="Write your first intent" description="Install, run two intents and read a failure." href="/getting-started/" />
+    <LinkCard title="Writing intents" description="Context, order, features, tables, reuse and tools." href="/writing-intents/" />
+    <LinkCard title="Migrate a suite" description="Convert Jest, Vitest, Mocha or node:test files with the codemod." href="/migrating/" />
+    <LinkCard title="The shop example" description="A worked project: pricing, an HTTP suite and browser tests." href="/shop-example/" />
+  </CardGrid>
+</StarlightPage>
+
+<style>
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+  }
+  .split > :global(*) {
+    margin-top: 0 !important;
+  }
+  .terminal {
+    margin: 0;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.5rem;
+    overflow: hidden;
+    background: var(--sl-color-gray-6);
+  }
+  .terminal figcaption {
+    padding: 0.5rem 1rem;
+    font: 600 var(--sl-text-xs) / 1.5 var(--__sl-font-mono);
+    color: var(--sl-color-gray-3);
+    border-bottom: 1px solid var(--sl-color-gray-5);
+  }
+  .terminal pre {
+    margin: 0;
+    padding: 1rem;
+    border: 0;
+    background: transparent;
+    overflow-x: auto;
+    font-size: var(--sl-text-code-sm);
+    line-height: 1.6;
+  }
+  .terminal .p {
+    color: var(--intended-pass);
+  }
+  .terminal .f {
+    color: var(--intended-fail);
+  }
+  .terminal .c {
+    color: var(--sl-color-gray-3);
+  }
+  @media (max-width: 50rem) {
+    .split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

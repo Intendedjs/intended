@@ -76,7 +76,7 @@ Test files below are in `packages/intended/test/` unless a path is given.
 
 - [x] `@intendedjs/codemod` for `describe/it/test`; `.each` flagged. *Verify:* `packages/codemod/test/codemod.intent.ts` converts a Vitest suite and runs it.
 - [x] Mocha migration: hooks to environments and steps, `this.timeout`, shared `this` as per-suite objects, `done`, `xit`/`xdescribe`, CommonJS, Chai diffs. *Verify:* `codemod.intent.ts` runs a CommonJS Mocha + Chai suite under real Mocha, converts it, and gets the same 8 passed / 4 pending under Intended.
-- [x] Docs site (`site/`). *Verify:* `site/e2e/site.intent.ts` (content, navigation, clipboard, alignment, overflow at three widths).
+- [x] Docs site (`site/`): Astro Starlight, built from the repository Markdown, with sidebar, search and themes. *Verify:* `site/e2e/site.intent.ts` (home page, install tabs and copy, sidebar and contents, search, every page loads with no broken links, 404, theme, overflow at three widths).
 - [x] Architecture doc, ADR log, contributing guide, package READMEs. *Verify:* linked from README.
 - [x] CI workflow: 3 OS × Node 22 and 24, plus E2E. *Verify:* `.github/workflows/ci.yml` parses. Not yet run on GitHub (see below).
 - [x] Publishable build. *Verify:* `pnpm build`, then `pnpm pack` installed into a fresh project runs.

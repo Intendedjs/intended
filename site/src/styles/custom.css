@@ -1,0 +1,16 @@
+/* Intended's teal, in Starlight's accent scale. Dark first (Starlight's default), then light. */
+:root {
+  --sl-color-accent-low: #0b3b37;
+  --sl-color-accent: #14b8a6;
+  --sl-color-accent-high: #99f6e4;
+  /* Pass and fail in terminal samples. */
+  --intended-pass: #4ade80;
+  --intended-fail: #f87171;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #ccfbf1;
+  --sl-color-accent: #0f766e;
+  --sl-color-accent-high: #134e4a;
+  --intended-pass: #15803d;
+  --intended-fail: #b91c1c;
+}

@@ -1,115 +1,145 @@
-import type { Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
-import { defineEnvironment, intent, feature } from 'intended'
+import { intent, feature } from 'intended'
 import { browser, expect } from '@intendedjs/playwright'
-import { serveSite } from '../serve.ts'
-
-const servers = new Map<string, Server>()
-
-/** The static site, one server per worker. */
-const site = defineEnvironment('site', {
-  scope: 'worker',
-  async setup() {
-    const server = serveSite()
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
-    servers.set(url, server)
-    return { url }
-  },
-  teardown: ({ url }) => new Promise<void>((r) => servers.get(url)!.close(() => r())),
-})
+import { site } from './support.ts'
 
 const e2e = { tags: ['e2e'] }
 
-feature('Landing page', () => {
-  intent('the hero states the pitch and the install command', e2e)
-    .given(site)
-    .and(browser())
-    .when('a visitor opens the site', ({ page, site }) => page.goto(site.url))
-    .then('the title is set', ({ page }) => expect(page).toHaveTitle('Intended: given/when/then tests with typed context'))
-    .and('there is one h1', ({ page }) => expect(page.getByRole('heading', { level: 1 })).toHaveText('Tests that say what you intended.'))
-    .and('the install command is shown', ({ page }) => expect(page.locator('#install-cmd')).toHaveText('npm i -D intended'))
+/** Every page in the build, from the sitemap. */
+async function allPages(url: string): Promise<string[]> {
+  const xml = await (await fetch(`${url}sitemap-0.xml`)).text()
+  return [...xml.matchAll(/<loc>https:\/\/intendedjs\.com(\/[^<]*)<\/loc>/g)].map((m) => m[1]!)
+}
 
-  intent('section links scroll to their sections', e2e)
+feature('Home page', () => {
+  intent('the hero states the pitch and leads to the guide', e2e)
     .given(site)
     .and(browser())
-    .when('a visitor clicks Agents', async ({ page, site }) => {
+    .when('a visitor opens the site and clicks Get started', async ({ page, site }) => {
       await page.goto(site.url)
-      await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Agents' }).click()
+      const before = { title: await page.title(), h1: await page.getByRole('heading', { level: 1 }).innerText() }
+      await page.getByRole('link', { name: 'Get started' }).click()
+      return before
     })
-    .then('the URL has the anchor', ({ page }) => expect(page).toHaveURL(/#agents$/))
-    .and('the section heading is in view', ({ page }) => expect(page.getByRole('heading', { name: 'Built for agents' })).toBeInViewport())
+    .then('the title is set', ({ title }) => expect(title).toBe('Tests that say what you intended | Intended'))
+    .and('there is one h1 with the pitch', ({ h1 }) => expect(h1).toBe('Tests that say what you intended.'))
+    .and('Get started opens the tutorial', async ({ page }) => {
+      await expect(page).toHaveURL(/\/getting-started\/$/)
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Write your first intent')
+    })
 
-  intent('the copy button copies the install command', e2e)
+  intent('the install tabs switch package managers and copy the command', e2e)
     .given(site)
     .and(browser({ permissions: ['clipboard-read', 'clipboard-write'] }))
-    .when('a visitor clicks Copy', async ({ page, site }) => {
+    .when('a visitor picks pnpm and copies', async ({ page, site }) => {
       await page.goto(site.url)
-      await page.getByRole('button', { name: 'Copy' }).click()
+      await page.getByRole('tab', { name: 'pnpm' }).click()
+      const panel = page.getByRole('tabpanel')
+      await panel.hover()
+      await panel.getByRole('button', { name: 'Copy to clipboard' }).click()
+      return { panel }
     })
-    .then('the button confirms', ({ page }) => expect(page.getByRole('button', { name: 'Copied' })).toBeVisible())
-    .and('the clipboard holds the command', async ({ page }) => expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('npm i -D intended'))
-
-  intent('dark mode and color-safe colors switch, persist, and still fit', e2e)
-    .given(site)
-    .and(browser({ colorScheme: 'light', viewport: { width: 1280, height: 800 } }))
-    .when('a visitor turns both options on', async ({ page, site }) => {
-      await page.goto(site.url)
-      await page.getByRole('button', { name: 'Dark' }).click()
-      await page.getByRole('button', { name: 'Color-safe' }).click()
-    })
-    .then('the page is dark and passes are blue', async ({ page }) => {
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-      await expect(page.locator('html')).toHaveAttribute('data-safe', 'on')
-      await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(28, 25, 23)')
-      await expect(page.locator('pre .p').first()).toHaveCSS('color', 'rgb(86, 180, 233)')
-      await expect(page.locator('pre .f').first()).toHaveCSS('color', 'rgb(230, 159, 0)')
-    })
-    .and('nothing scrolls sideways on desktop or phone', async ({ page }) => {
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280)
-      await page.setViewportSize({ width: 375, height: 740 })
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
-    })
-    .and('the choice survives a reload', async ({ page }) => {
+    .then('the pnpm command shows', ({ panel }) => expect(panel).toContainText('pnpm add -D intended'))
+    .and('the clipboard holds it', async ({ page }) => expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('pnpm add -D intended'))
+    .and('the choice holds on the next visit', async ({ page }) => {
       await page.reload()
-      await expect(page.getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true')
-      await expect(page.getByRole('button', { name: 'Color-safe' })).toHaveAttribute('aria-pressed', 'true')
-      await expect(page.locator('pre .p').first()).toHaveCSS('color', 'rgb(86, 180, 233)')
+      await expect(page.getByRole('tab', { name: 'pnpm' })).toHaveAttribute('aria-selected', 'true')
     })
-    .and('turning them off restores the light palette', async ({ page }) => {
-      await page.getByRole('button', { name: 'Dark' }).click()
-      await page.getByRole('button', { name: 'Color-safe' }).click()
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-      await expect(page.locator('html')).not.toHaveAttribute('data-safe')
-      await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(250, 250, 249)')
-      await expect(page.locator('pre .p').first()).toHaveCSS('color', 'rgb(74, 222, 128)')
-      await expect(page.locator('pre .f').first()).toHaveCSS('color', 'rgb(248, 113, 113)')
-    })
-
-  intent('the page loads without console errors and every section has a heading', e2e)
-    .given(site)
-    .and(browser())
-    .when('loading the page while listening to the console', async ({ page, site }) => {
-      const errors: string[] = []
-      page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-      page.on('pageerror', (e) => errors.push(e.message))
-      await page.goto(site.url)
-      return { errors }
-    })
-    .then('no errors', ({ errors }) => expect(errors).toEqual([]))
-    .and('four labelled sections', ({ page }) => expect(page.getByRole('region')).toHaveCount(4))
-
-  intent('a missing page is a 404 and the server stays inside its folder', e2e)
-    .given(site)
-    .when('requesting a missing page and a path traversal', async ({ site }) => ({
-      missing: (await fetch(`${site.url}nope.html`)).status,
-      traversal: (await fetch(`${site.url}..%2F..%2Fpackage.json`)).status,
-    }))
-    .then('404 for missing', ({ missing }) => expect(missing).toBe(404))
-    .and('no file outside public/', ({ traversal }) => expect([403, 404]).toContain(traversal))
 })
 
-feature('Responsive layout', () => {
+feature('Docs', () => {
+  intent('the sidebar opens a guide, and its contents list jumps to a section', e2e)
+    .given(site)
+    .and(browser({ viewport: { width: 1280, height: 800 } }))
+    .when('a reader opens CLI from the sidebar and picks Exit codes', async ({ page, site }) => {
+      await page.goto(`${site.url}getting-started/`)
+      await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'CLI', exact: true }).click()
+      await page.getByRole('navigation', { name: 'On this page' }).getByRole('link', { name: 'Exit codes' }).click()
+    })
+    .then('the CLI page opens, marked current in the sidebar', async ({ page }) => {
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('CLI')
+      await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'CLI', exact: true })).toHaveAttribute('aria-current', 'page')
+    })
+    .and('the section is in view', async ({ page }) => {
+      await expect(page).toHaveURL(/#exit-codes$/)
+      await expect(page.getByRole('heading', { name: 'Exit codes' })).toBeInViewport()
+    })
+    .and('the page links to its source for edits', ({ page }) =>
+      expect(page.getByRole('link', { name: 'Edit page' })).toHaveAttribute('href', 'https://github.com/intendedjs/intended/edit/main/docs/cli.md'),
+    )
+
+  intent('every page loads without console errors, and every link on it resolves', { ...e2e, timeout: 60_000 })
+    .given(site)
+    .and(browser())
+    .when('visiting each page in the sitemap', async ({ page, site }) => {
+      const pages = await allPages(site.url)
+      const errors: string[] = []
+      const links = new Set<string>()
+      page.on('console', (m) => m.type() === 'error' && errors.push(`${page.url()}: ${m.text()}`))
+      page.on('pageerror', (e) => errors.push(`${page.url()}: ${e.message}`))
+      for (const path of pages) {
+        await page.goto(site.url + path.slice(1), { waitUntil: 'load' })
+        for (const href of await page.locator('a[href^="/"]').evaluateAll((as) => as.map((a) => a.getAttribute('href')!))) links.add(href.split('#')[0]!)
+      }
+      const broken: string[] = []
+      for (const href of links) if ((await fetch(site.url + href.slice(1))).status !== 200) broken.push(href)
+      return { pages, errors, broken }
+    })
+    .then('every guide is built', ({ pages }) => expect(pages).toEqual(expect.arrayContaining(['/', '/getting-started/', '/writing-intents/', '/assertions/', '/configuration/', '/cli/', '/agents/', '/vscode/', '/migrating/', '/shop-example/', '/architecture/', '/decisions/'])))
+    .and('no page logs an error', ({ errors }) => expect(errors).toEqual([]))
+    .and('no link is broken', ({ broken }) => expect(broken).toEqual([]))
+
+  intent('search finds a guide by a word in it', e2e)
+    .given(site)
+    .and(browser())
+    .when('a reader searches for "snapshot"', async ({ page, site }) => {
+      await page.goto(site.url)
+      await page.getByRole('button', { name: 'Search' }).first().click()
+      await page.getByRole('dialog').getByRole('textbox', { name: 'Search' }).fill('snapshot')
+    })
+    .then('the assertions guide is a result', ({ page }) => expect(page.getByRole('dialog').getByRole('link', { name: 'Assertions and snapshots' })).toBeVisible())
+    .and('choosing it opens the page', async ({ page }) => {
+      await page.getByRole('dialog').getByRole('link', { name: 'Assertions and snapshots' }).click()
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Assertions and snapshots')
+    })
+
+  intent('a missing page is the site 404 and the server stays inside its folder', e2e)
+    .given(site)
+    .when('requesting a missing page and a path traversal', async ({ site }) => {
+      const missing = await fetch(`${site.url}nope/`)
+      return { missing: missing.status, text: await missing.text(), traversal: (await fetch(`${site.url}..%2F..%2Fpackage.json`)).status }
+    })
+    .then('404, with the site page', ({ missing, text }) => {
+      expect(missing).toBe(404)
+      expect(text).toContain('<title>404')
+    })
+    .and('no file outside dist/', ({ traversal }) => expect([403, 404]).toContain(traversal))
+})
+
+feature('Appearance', () => {
+  intent('the dark theme switches, holds on other pages, and switches back', e2e)
+    .given(site)
+    .and(browser({ colorScheme: 'light', viewport: { width: 1280, height: 800 } }))
+    .when('a visitor picks Dark', async ({ page, site }) => {
+      await page.goto(site.url)
+      await page.getByRole('combobox', { name: 'Select theme' }).selectOption('dark')
+    })
+    .then('the page is dark, with dark-theme pass and fail colors', async ({ page }) => {
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+      await expect(page.locator('.terminal .p').first()).toHaveCSS('color', 'rgb(74, 222, 128)')
+      await expect(page.locator('.terminal .f').first()).toHaveCSS('color', 'rgb(248, 113, 113)')
+    })
+    .and('the choice holds on another page', async ({ page, site }) => {
+      await page.goto(`${site.url}cli/`)
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    })
+    .and('picking Light restores the light colors', async ({ page, site }) => {
+      await page.getByRole('combobox', { name: 'Select theme' }).selectOption('light')
+      await page.goto(site.url)
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+      await expect(page.locator('.terminal .p').first()).toHaveCSS('color', 'rgb(21, 128, 61)')
+      await expect(page.locator('.terminal .f').first()).toHaveCSS('color', 'rgb(185, 28, 28)')
+    })
+
   for (const { device, width, height } of [
     { device: 'phone', width: 375, height: 740 },
     { device: 'tablet', width: 768, height: 1024 },
@@ -117,25 +147,23 @@ feature('Responsive layout', () => {
   ]) {
     intent(`the ${device} layout does not overflow`, e2e)
       .given(site)
-      .and(browser({ viewport: { width: width, height: height } }))
-      .when('the page loads', ({ page, site }) => page.goto(site.url))
-      .then('nothing scrolls sideways', async ({ page }) => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width))
-      .and('the hero lines up with the section headings', async ({ page }) => {
+      .and(browser({ viewport: { width, height } }))
+      .when('the home page and a guide load', async ({ page, site }) => {
+        const widths: number[] = []
+        for (const path of ['', 'writing-intents/', 'cli/']) {
+          await page.goto(site.url + path)
+          widths.push(await page.evaluate(() => document.documentElement.scrollWidth))
+        }
+        return { widths }
+      })
+      .then('nothing scrolls sideways', ({ widths }) => expect(Math.max(...widths)).toBeLessThanOrEqual(width))
+      .and('the hero lines up with the section headings', async ({ page, site }) => {
+        await page.goto(site.url)
         const hero = await page.getByRole('heading', { level: 1 }).boundingBox()
-        const section = await page.getByRole('heading', { name: 'Quickstart' }).boundingBox()
-        expect(Math.round(hero!.x)).toBe(Math.round(section!.x))
+        const section = await page.getByRole('heading', { name: 'Install' }).boundingBox()
+        // Centered on phones, left-aligned with the content from tablets up.
+        if (width >= 800) expect(Math.round(hero!.x)).toBe(Math.round(section!.x))
         expect(hero!.x).toBeGreaterThanOrEqual(16)
-      })
-      .and('code inside dark panels has no light background', async ({ page }) =>
-        expect(await page.locator('pre code').first().evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)'),
-      )
-      .and('code samples fit their panels on wide screens', async ({ page }) => {
-        if (width < 1024) return // phones scroll code horizontally by design
-        for (const pre of await page.locator('pre').all()) expect(await pre.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
-      })
-      .and('the install command fits', async ({ page }) => {
-        const box = await page.locator('.install').boundingBox()
-        expect(box!.x + box!.width).toBeLessThanOrEqual(width)
       })
   }
 })

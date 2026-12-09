@@ -1,0 +1,27 @@
+---
+// Starlight's footer (edit link, previous and next), plus the license and project links on every page.
+import Default from '@astrojs/starlight/components/Footer.astro'
+---
+
+<Default />
+<p class="project">
+  <span>Intended is MIT licensed.</span>
+  <span><a href="https://github.com/intendedjs/intended/blob/main/docs/ROADMAP.md">Roadmap</a> · <a href="https://github.com/intendedjs/intended/blob/main/prd.md">Product requirements</a> · <a href="https://github.com/intendedjs/intended">GitHub</a></span>
+</p>
+
+<style>
+  .project {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem 1.5rem;
+    margin-top: 2rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--sl-color-hairline);
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+  .project a {
+    color: var(--sl-color-gray-2);
+  }
+</style>

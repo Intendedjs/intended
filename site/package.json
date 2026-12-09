@@ -2,13 +2,20 @@
   "name": "site",
   "private": true,
   "type": "module",
-  "description": "intendedjs.com: static docs landing page.",
+  "description": "intendedjs.com: the docs site (Astro Starlight), built from the Markdown in the repository.",
   "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "check": "astro check",
     "start": "node serve.ts",
     "e2e": "intended --tag e2e"
   },
   "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@astrojs/starlight": "^0.43.2",
     "@intendedjs/playwright": "workspace:*",
-    "intended": "workspace:*"
+    "astro": "~7.3.8",
+    "intended": "workspace:*",
+    "typescript": "5.9.3"
   }
 }

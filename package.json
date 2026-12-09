@@ -9,7 +9,7 @@
   "scripts": {
     "test": "intended packages --exclude-tag e2e",
     "e2e": "pnpm --filter shop --filter site --filter @intendedjs/playwright --filter intended-vscode e2e",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && pnpm --filter site check",
     "build": "pnpm -r --filter './packages/*' build",
     "bench": "node bench/bench.ts"
   },
