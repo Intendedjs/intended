@@ -14,6 +14,8 @@ export interface ProHost {
   log(message: string): void
   /** The workspace folders with Intended, with their intents and latest results. */
   projects(): ExplorerProject[]
+  /** The Node.js that runs intents (`intended.nodePath`, else found on PATH or through the login shell). */
+  node(): Promise<string>
   /** Every event of every run, continuous runs included, as it arrives. */
   onDidRunEvent: vscode.Event<{ project: ExplorerProject; event: RunEvent }>
 }

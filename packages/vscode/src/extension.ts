@@ -508,7 +508,7 @@ export function activate(context: vscode.ExtensionContext): Api {
   })
 
   const pro = registerPro(context, log.info)
-  const proFeatures = activateProFeatures({ context, pro, log: log.info, projects: () => [...projects.values()], onDidRunEvent: runEvents.event })
+  const proFeatures = activateProFeatures({ context, pro, log: log.info, projects: () => [...projects.values()], node: nodePath, onDidRunEvent: runEvents.event })
 
   return { ready: discoverAll(), controller, onDidFinishRun: finished.event, runProfile, trace, explorer, pro, proFeatures }
 }
