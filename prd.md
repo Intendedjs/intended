@@ -91,7 +91,7 @@ intent('withdrawing cash')
 - **Step**: `given`, `when` or `then`, each with a human-readable title and a function `(ctx, t) => value`.
 - **Context (`ctx`)**: a frozen object accumulated across steps. A step may return a plain object, which is shallow-merged into a *new* frozen context for later steps. The bag is immutable. The values in it are not deep-frozen, so `account.withdraw()` still mutates the account.
 - **Tools (`t`)**: framework services for the running intent: `cleanup(fn)`, `signal` (aborted on timeout), `attach(name, path)`, `worker` (`{ index, port }`), `namespace` (a unique string per intent attempt), `random()` (seeded) and `id`.
-- **Feature**: optional grouping, `feature('Account', () => { intent(...) })`. Features are labels only, and they become part of the ID. There is no nested hook scope.
+- **Feature**: optional grouping, `feature('Account', () => { intent(...) })`. Features are labels only, and they become part of the ID. There is no nested hook scope. The body may be `async` (to load rows or data before declaring); the file finishes loading when it settles, bounded by the intent timeout, and a rejection is a load error for the file.
 - **Single-step form**: `intent('adds numbers', () => expect(add(1, 2)).toBe(3))`. It is reported as one `then` step with the intent's title. Use it for pure functions where GWT would be ceremony.
 
 ### 5.2 Step semantics

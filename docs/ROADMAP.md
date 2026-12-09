@@ -4,7 +4,7 @@ Source of truth for build progress. Each task names its verification. Spec: `prd
 
 Run everything from the repo root:
 
-- `pnpm test` - self-hosted suite (Intended running its own tests): 156 intents
+- `pnpm test` - self-hosted suite (Intended running its own tests): 159 intents
 - `pnpm typecheck` - `tsc --noEmit`, including the type-level tests
 - `pnpm e2e` - Playwright suites for `examples/shop` (20 intents), `site` (8 intents) and the HTML report (`packages/playwright`, 6 intents), plus the VS Code extension in real VS Code 1.96 and stable (`packages/vscode`, 2 intents)
 - `pnpm bench` - synthetic benchmark
@@ -105,6 +105,7 @@ Test files below are in `packages/intended/test/` unless a path is given.
 ## Next
 
 - [x] Table intents read like any other intent: `intent.each(rows)('title')` chains steps or takes a single-step body, the row is the typed starting context, titles interpolate `$a.b` and `$$`, a typo in `$key` is a load error, and `.only`/`.skip`/`.concurrent` take `.each`. *Verify:* `each.intent.ts`, `types.test-d.ts`.
+- [x] Async `feature()` bodies: intents declared after an `await` stay in their feature (async local scope), the loader waits for the body, and a body that throws or never settles is a load error. *Verify:* `promises.intent.ts` (also covers async steps, `resolves`/`rejects`, `when.catching` and top-level await).
 - [x] The codemod converts `it.each`/`test.each` tables (array, object and primitive rows, `const` tables in the file, template tables, `%s`/`%#`/`$key` titles) to `intent.each`. *Verify:* `packages/codemod/test/codemod.intent.ts` (the converted tables run and pass).
 
 - [ ] `expect` parity with Jest/Vitest: `toContainEqual` and asymmetric matchers (`expect.objectContaining`, `expect.any`, ...).

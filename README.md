@@ -95,6 +95,7 @@ feature('Checkout', () => {
 | Tools | Steps get `(ctx, t)`. `t.cleanup(fn)`, `t.signal`, `t.attach(name, path)`, `t.namespace`, `t.worker`, `t.random()`, `t.mock`. |
 | Single step | `intent('adds', () => expect(add(1, 2)).toBe(3))` for pure checks. |
 | Table | `intent.each(rows)('adds $a and $b', ({ a, b, sum }) => expect(a + b).toBe(sum))`, or chain steps: `intent.each(rows)('withdraw $amount').given(...)` |
+| Promises | Any step or single-step body can be `async` or return a promise. `await expect(p).resolves.toBe(x)` / `.rejects.toThrow()`. A step that never settles times out. Load data with top-level `await`, or in an `async` feature body: `feature('users', async () => { intent.each(await loadUsers())(...) })`. |
 | Selection | `intent.only`, `intent.skip`, `intent.todo`, `intent.concurrent`, `{ tags }` |
 | Reuse | `const anAccount = (n: number) => step(\`an account with $${n}\`, () => ({ account: new Account(n) }))` |
 
