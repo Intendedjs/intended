@@ -115,6 +115,6 @@ Test files below are in `packages/intended/test/` unless a path is given.
 - [ ] Create the `intendedjs` npm org (the `@intended` scope belongs to someone else), then publish `0.1.0`: `intended` and `@intendedjs/{mcp,playwright,http,codemod}`.
 - [ ] Create the `intendedjs` publisher on the VS Code Marketplace (and Open VSX), then `vsce publish` from `packages/vscode`.
 - [ ] Register `intendedjs.com` and set up `conduct@intendedjs.com` (named in the code of conduct).
-- [ ] When the repo is public: enable private vulnerability reporting (SECURITY.md links to it), Dependabot alerts, and branch protection on `main` requiring CI.
+- [ ] When the repo is public: enable private vulnerability reporting (SECURITY.md links to it), Dependabot alerts, and branch protection on `main` requiring CI. Restore `.github/dependabot.yml` from commit `10930a3` (removed to keep GitHub quiet while CI runs locally).
 - [ ] Record the agent demo; convert a real open-source project as a case study.
 - [ ] Trademark check.
