@@ -31,8 +31,14 @@ After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `inte
 | Standalone `spy.mockImplementation(f)`, `spy.mockReturnValue(v)`, `spy.mockClear()` | `spy.mock.mockImplementation(...)`, `spy.mock.resetCalls()` |
 | A single standalone `mockImplementationOnce` / `mockReturnValueOnce` per spy | `spy.mock.mockImplementationOnce(...)`. Aliases count as the same spy |
 | `spy.mock.calls`, `spy.mock.lastCall` | `spy.mock.calls.map((c) => c.arguments)`, `spy.mock.calls.at(-1)?.arguments`. `spy.mock.calls.length` stays as it is |
-| `useFakeTimers()` / `useRealTimers()` / `advanceTimersByTime(ms)` | `t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'setImmediate', 'Date'], now: Date.now() })`, `.reset()`, `.tick(ms)` |
-| Vitest's `useFakeTimers({ toFake: ['Date'] })` and numeric / `new Date(...)` `setSystemTime` with that clock | Date-only Node timers and `.setTime(milliseconds)` |
+| `useFakeTimers()` / `useRealTimers()` | `t.clock.install()` / `t.clock.uninstall()` |
+| `useFakeTimers({ now, toFake, shouldAdvanceTime, advanceTimeDelta })` | `t.clock.install({ now, apis, advanceWithRealTime })`. Literal `toFake` lists support Node's timer APIs and their clear functions; other APIs become TODOs. Real advancement defaults to 20 ms. |
+| `advanceTimersByTime(ms)` / `advanceTimersByTimeAsync(ms)` | `t.clock.tick(ms)` / `t.clock.tickAsync(ms)` |
+| `advanceTimersToNextTimer()` / `advanceTimersToNextTimerAsync()` | `t.clock.next()` / `t.clock.nextAsync()` |
+| `runAllTimers()` / `runAllTimersAsync()` | `t.clock.runAll()` / `t.clock.runAllAsync()` |
+| `runOnlyPendingTimers()` / `runOnlyPendingTimersAsync()` | `t.clock.runOnlyPending()` / `t.clock.runOnlyPendingAsync()` |
+| `getTimerCount()` / `setSystemTime(numberOrDate)` | `t.clock.pending()` / `t.clock.setTime(numberOrDate)` |
+| `getMockedSystemTime()` / `now()` | `t.clock.now()` (milliseconds) |
 | `restoreAllMocks()` when no `fn` implementation was changed | `t.mock.restoreAll()` |
 | `spyOn(obj, 'm').mockReturnValue(v)` (and `mockImplementation`, `mockResolvedValue`, `mockRejectedValue`) | `t.mock.method(obj, 'm', impl)`, restored when the intent ends |
 | Empty or repeated test titles in one suite | `'untitled'`, `'title (2)'`, printed as a NOTE (not a TODO): Intended ids come from titles |
@@ -53,9 +59,7 @@ Reported as TODOs, because they cannot be converted safely:
 - `mockRestore` and `mockReset`: Node restore keeps history and the detached spy's implementation, unlike Jest/Vitest; restore and reset explicitly
 - `mock.results`: Node's `result`/`error` records cannot distinguish `throw undefined` from returning `undefined`, or represent an incomplete call. Inspect records explicitly rather than silently changing `{ type, value }`
 - `mock.instances`, `mock.contexts`, mock naming, standalone resolved/rejected implementations, unsupported chains, and mock methods used for their return value
-- Async timer helpers, `runOnlyPendingTimers` and `runOnlyPendingTimersAsync`: Node cannot reproduce the timer/microtask draining behavior
-- `runAllTimers`: Node's `runAll` advances to the last currently scheduled timer; it does not drain recursively scheduled timers until the queue is empty
-- `setSystemTime` with a general clock, arbitrary fake-timer options, accessor spies, type arguments and spread arguments: review the Node signature and clock behavior
+- Unsupported or dynamic fake-timer options, accessor spies, type arguments and spread arguments: review the signature and clock behavior
 - Repeated fake-timer setup sharing a tracker: Node throws if timers are already enabled; combine setup in one `beforeEach`
 - `restoreAllMocks` after changing a `fn` implementation: Node also restores those implementations, whereas Jest/Vitest restore method spies
 - `clearAllMocks` / `resetAllMocks`: reset individual Node mock contexts explicitly
@@ -65,6 +69,8 @@ Reported as TODOs, because they cannot be converted safely:
 
 Differences to know:
 
+- Timer calls consistently target `t.clock`, preserving each original `await` or its absence. Timers fire in Vitest's order, each seeing its own deadline as the current time, and async advancement settles promise chains between callbacks. Both all-timer helpers stop after 10,000 callbacks.
+- `getMockedSystemTime()` converts to milliseconds, whereas Vitest returns a `Date` or `null`. Review callers that use Date methods. Node clocks require nonnegative wall time and do not fake `performance`, `hrtime`, `nextTick` or `queueMicrotask`. See [clock tools](../../docs/writing-intents.md#mocks-and-time).
 - `after` hooks run when the worker shuts down, not right after their suite. `before` runs once per worker that runs an intent from the suite.
 - Mocha runs a suite's own tests before its nested suites. Intended runs intents in declaration order.
 - Single-line inline snapshots of a string or a thrown error are rewritten to Intended's format. Other snapshots are kept, but Jest and Vitest store them in another format (quoted strings, `Object {`), so run `intended -u` once after converting and review the diff.

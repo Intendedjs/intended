@@ -1,5 +1,7 @@
 import { intent, expect, feature, type RunEvent } from 'intended'
-import { aProject, cli, runEvents } from './helpers.ts'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { aProject, cli, runEvents, tempProject } from './helpers.ts'
 
 const finals = (events: RunEvent[]) => Object.fromEntries(events.flatMap((e) => (e.type === 'intent:end' && e.final ? [[e.title, e]] : [])))
 const loadErrors = (events: RunEvent[]) => events.flatMap((e) => (e.type === 'run:error' ? [e.message] : []))
@@ -38,4 +40,16 @@ feature('Table intents', () => {
       expect(loadErrors(run.events)).toContain('failed to load typo.intent.ts: "uses $b": $b is not in the row (keys: a). Write $$ for a literal $.'),
     )
     .and('an empty table says so', ({ run }) => expect(loadErrors(run.events)).toContain('failed to load empty.intent.ts: intent.each("nothing") needs a non-empty array of rows'))
+})
+
+intent('options after the function are a load error instead of being ignored', async (_, t) => {
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  writeFileSync(join(dir, 'late.intent.ts'), "import { intent } from 'intended'\nintent('slow', () => {}, { timeout: 40 })\n")
+  writeFileSync(join(dir, 'late-each.intent.ts'), "import { intent } from 'intended'\nintent.each([1])('row $value', () => {}, { timeout: 40 })\n")
+  const run = await runEvents(dir)
+  expect(loadErrors(run.events)).toEqual(expect.arrayContaining([
+    'failed to load late.intent.ts: intent("slow"): options go before the function, as intent(title, options, fn)',
+    'failed to load late-each.intent.ts: intent("row $value"): options go before the function, as intent(title, options, fn)',
+  ]))
 })

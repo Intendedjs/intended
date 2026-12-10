@@ -6,6 +6,11 @@ import { diffLines } from './diff.ts'
 import { pretty, short, snapshot, type Redact } from './format.ts'
 import { seededRandom } from './random.ts'
 import { cleanStack, userLocation } from './stack.ts'
+import { Clock } from './clock.ts'
+
+// Intent, step and cleanup deadlines must keep running while user timers are mocked.
+const realSetTimeout = setTimeout
+const realClearTimeout = clearTimeout
 
 export interface ExecOptions {
   root: string
@@ -60,7 +65,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
 
   const timeoutMs = opts.debug ? opts.defaultTimeout : (def.timeout ?? opts.defaultTimeout)
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(new TimeoutError(`intent timed out after ${timeoutMs}ms`)), timeoutMs)
+  const timer = realSetTimeout(() => controller.abort(new TimeoutError(`intent timed out after ${timeoutMs}ms`)), timeoutMs)
   const handle: Running = { fail: (error, ambiguous) => controller.abort(new FatalError(error, ambiguous)) }
   running.add(handle)
 
@@ -84,8 +89,10 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
       }
       return tracker
     },
+    get clock() { return clock ??= new Clock(tools.mock.timers) },
   }
   let tracker: MockTracker | undefined
+  let clock: Clock | undefined
 
   let ctx: Record<string, unknown> = Object.freeze({ ...def.start })
   let status: Status = 'passed'
@@ -138,7 +145,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
     })
   }
 
-  clearTimeout(timer)
+  realClearTimeout(timer)
   running.delete(handle)
 
   for (const fn of cleanups.reverse()) {
@@ -150,6 +157,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
     }
   }
   // After the cleanups, which may still rely on what was mocked.
+  clock?.uninstall()
   tracker?.reset()
 
   return {
@@ -187,20 +195,20 @@ async function runStep(s: StepDef, ctx: Record<string, unknown>, t: Tools, contr
   })
   aborted.catch(() => {})
   let stepTimer: NodeJS.Timeout | undefined
-  if (s.timeout) stepTimer = setTimeout(() => controller.abort(new TimeoutError(`step "${s.title}" timed out after ${s.timeout}ms`)), s.timeout)
+  if (s.timeout) stepTimer = realSetTimeout(() => controller.abort(new TimeoutError(`step "${s.title}" timed out after ${s.timeout}ms`)), s.timeout)
   try {
     return await Promise.race([work, aborted])
   } finally {
-    clearTimeout(stepTimer)
+    realClearTimeout(stepTimer)
   }
 }
 
 async function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   try {
-    return await Promise.race([p, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new TimeoutError(`${what} timed out after ${ms}ms`)), ms)))])
+    return await Promise.race([p, new Promise<never>((_, reject) => (timer = realSetTimeout(() => reject(new TimeoutError(`${what} timed out after ${ms}ms`)), ms)))])
   } finally {
-    clearTimeout(timer)
+    realClearTimeout(timer)
   }
 }
 

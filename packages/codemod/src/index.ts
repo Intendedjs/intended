@@ -200,7 +200,7 @@ export function transform(source: string, fileName = 'file.ts'): Result {
     const cleanup = nextName('mockCleanup')
     root.beforeEach.push(cleanup)
     toolHooks.add(cleanup)
-    root.decls.push(`const ${cleanup} = (${typed ? `${mocks.contextName}: unknown, t: import('intended').Tools` : `${mocks.contextName}, t`}) => { t.cleanup(() => { ${mocks.globalName}.restoreAll(); ${mocks.globalName}.timers.reset() }) }`)
+    root.decls.push(`const ${cleanup} = (${typed ? `${mocks.contextName}: unknown, t: import('intended').Tools` : `${mocks.contextName}, t`}) => { t.cleanup(() => { ${mocks.globalName}.restoreAll() }) }`)
   }
 
   /** One reusable step per suite that runs the beforeEach hooks of the whole chain, outer first. */

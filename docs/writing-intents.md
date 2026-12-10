@@ -184,6 +184,7 @@ The second argument is the same for every step:
 | `t.cleanup(fn)` | Runs after the intent, last registered first, including on failure. `fn` receives `{ status }`. |
 | `t.attach(name, path, contentType?)` | Adds a file to the intent result. Reporters and `get_failure` can show it. |
 | `t.mock` | Node's `node:test` mock tracker, private to this intent. Restored after cleanups. |
+| `t.clock` | Fake timers with async advancement and automatic restoration after cleanups. |
 
 `artifactPath(t, file)` from `intended` returns a path under `.intended/artifacts/<id>/attempt-N/`. Create the file, then `t.attach` it.
 
@@ -202,20 +203,39 @@ import { artifactPath } from 'intended'
 ```ts
 intent('a retry waits a second')
   .given('fake timers and a flaky fetch', (_, t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] })
+    t.clock.install()
     const fetch = t.mock.fn(async () => ({ ok: false }))
-    return { fetch, tick: (ms: number) => t.mock.timers.tick(ms) }
+    return { fetch }
   })
-  .when('the client retries', ({ fetch, tick }) => {
+  .when('the client retries', async ({ fetch }, t) => {
     void retry(fetch)
-    tick(1_000)
+    await t.clock.tickAsync(1_000)
   })
   .then('it fetched twice', ({ fetch }) => expect(fetch.mock.callCount()).toBe(2))
 ```
 
-`t.mock.fn()` builds a spy. `t.mock.method(obj, 'name', impl)` replaces a method. `t.mock.timers` covers `setTimeout`, `setInterval` and `Date`. `t.mock.module` needs Node's `--experimental-test-module-mocks` flag.
+`t.mock.fn()` builds a spy. `t.mock.method(obj, 'name', impl)` replaces a method. `t.mock.module` needs Node's `--experimental-test-module-mocks` flag.
 
-Intended does not patch `Date` globally. For code you own, pass `createClock()` from `intended` into the subject. `clock.tick(ms)` fires due timers in order.
+`t.clock` wraps the intent's Node MockTimers. `install({ now, apis, advanceWithRealTime })` defaults to the real current time and `['setTimeout', 'setInterval', 'setImmediate', 'Date']`. It also replaces the corresponding `node:timers` and `node:timers/promises` exports, including named ESM imports. `advanceWithRealTime: true` advances every 20 real milliseconds; a positive number selects the interval. Intended's intent, step and cleanup timeouts keep using real timers.
+
+| Method | Behavior |
+| --- | --- |
+| `tick(ms)` | Fire due timers in deadline order, each seeing its own deadline as the current time, including timers scheduled within the window. Ends at start + ms. |
+| `tickAsync(ms)` | Fire due timers one by one in deadline order, breaking ties by creation order. Yield a real macrotask before and between callbacks so promise chains settle. Includes nested timers within the window. Ends at start + ms. |
+| `next()` / `nextAsync()` | Fire the earliest deadline, including ties. No-op with no pending timers. |
+| `runAll()` / `runAllAsync()` | Drain timers, including recursively scheduled timers. Throw after 10,000 callbacks to catch infinite intervals. |
+| `runOnlyPending()` / `runOnlyPendingAsync()` | Advance to the last deadline pending at the call, firing everything due by then, as Vitest's `runOnlyPendingTimers` does. |
+| `setTime(numberOrDate)` | Change wall time without firing timers or changing their remaining delays. Node requires nonnegative finite milliseconds. |
+| `now()` / `pending()` | Current fake wall time in milliseconds / pending timer count. An interval counts once. |
+| `uninstall()` | Restore globals and module exports, stop real advancement and cancel queued async advances. Safe to call again. Automatic after intent cleanups. |
+
+Async advances run in call order, so an unawaited `nextAsync()` still starts and can resolve a promise your test is awaiting. During deadline-based advancement, zero-delay timers created by callbacks wait one fake millisecond, as in Vitest. Await an async advance when you need its result or errors. Timer callback return values are not awaited.
+
+`tick` and `tickAsync` fire the same timers in the same order; the async version also lets promises settle between callbacks. The clock covers Node's four timer APIs, without faking `performance`, `hrtime`, `nextTick` or `queueMicrotask`. As with Node MockTimers, global clocks should be used in serial intents, and timer functions captured before installation remain real. Use `t.clock` to advance an installed clock rather than mixing it with direct `t.mock.timers` calls.
+
+An interval with an omitted or non-finite delay first fires immediately, then repeats every millisecond. This keeps wall time finite, unlike the omitted-delay interval behavior observed in Vitest 5.1.2. An explicit zero interval is subject to the 10,000-callback loop limit.
+
+For code you own, you can instead pass `createClock()` from `intended` into the subject. That injectable clock does not patch globals, and its `clock.tick(ms)` fires due timers in order.
 
 ## Selection inside the file
 

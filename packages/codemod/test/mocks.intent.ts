@@ -8,6 +8,60 @@ import { runEvents, tempProject } from '../../intended/test/helpers.ts'
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.test.ts`, import.meta.url), 'utf8')
 
+intent('timer scenarios pass unchanged in Vitest and after conversion to t.clock', async (_, t) => {
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  const vitest = fileURLToPath(new URL('../../../node_modules/vitest', import.meta.url))
+  symlinkSync(vitest, join(dir, 'node_modules/vitest'), process.platform === 'win32' ? 'junction' : 'dir')
+  const source = fixture('timers')
+  writeFileSync(join(dir, 'timers.test.ts'), source)
+  const out = execFileSync(process.execPath, [join(vitest, 'vitest.mjs'), 'run', '--maxWorkers', '1'], { cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
+  expect(out).toContain('8 passed')
+  for (const framework of ['vi', 'jest']) {
+    const result = transform(framework === 'vi' ? source : source.replaceAll('vitest', '@jest/globals').replaceAll(/\bvi\b/g, 'jest'))
+    expect(result.notes).toEqual([])
+    expect(result.code).toContain('t.clock.nextAsync()')
+    expect(result.code).toContain('await t.clock.tickAsync(10)')
+    writeFileSync(join(dir, 'timers.intent.ts'), result.code)
+    const run = await runEvents(dir)
+    expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 8, failed: 0 })
+    expect(run.code).toBe(0)
+  }
+})
+
+intent('timer options, expression bodies, aliases and result queries convert consistently', async (_, t) => {
+  const source = `import { vi as time, it, expect } from 'vitest'
+it('options', async () => {
+  const now = 100
+  time.useFakeTimers({ now, toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: false, advanceTimeDelta: 5 })
+  const done = new Promise(resolve => setTimeout(resolve, 2))
+  expect(time.getTimerCount()).toBe(1)
+  await time.advanceTimersByTimeAsync(2)
+  await done
+  expect(time.getMockedSystemTime()).toBe(102)
+  expect(time.now()).toBe(102)
+  time.useRealTimers()
+})
+it('real advancement', async () => {
+  time.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 5 })
+  await new Promise(resolve => setTimeout(resolve, 10))
+  time.useRealTimers()
+})
+it('expression body', () => time.useFakeTimers())`
+  const result = transform(source)
+  expect(result.notes).toEqual([])
+  expect(result.code).toContain("apis: ['setTimeout', 'Date']")
+  expect(result.code).toContain('advanceWithRealTime: 5')
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  writeFileSync(join(dir, 'options.intent.ts'), result.code)
+  expect((await runEvents(dir)).code).toBe(0)
+  for (const options of ["{ toFake: ['performance'] }", '{ toFake: apis }', '{ ...options }', '{ unknown: true }']) {
+    expect(transform(`it('manual', () => vi.useFakeTimers(${options}))`).notes).toHaveLength(1)
+  }
+  expect(transform("describe('suite', () => { vi.useFakeTimers(); it('test', () => {}) })").notes).toHaveLength(1)
+})
+
 for (const framework of ['vi', 'jest']) {
   const source = (name: string) => framework === 'vi' ? fixture(name) : fixture(name).replaceAll('vitest', '@jest/globals').replaceAll(/\bvi\b/g, 'jest')
 
@@ -26,11 +80,11 @@ for (const framework of ['vi', 'jest']) {
     expect(result.code).toContain("import { mock } from 'node:test'")
     expect(result.code).toContain('t.mock.fn(')
     expect(result.code).toContain("t.mock.method(service, 'read')")
-    expect(result.code).toContain("apis: ['setTimeout', 'setInterval', 'setImmediate', 'Date'], now: Date.now()")
-    expect(result.code).toContain('t.mock.timers.tick(19)')
+    expect(result.code).toContain('t.clock.install()')
+    expect(result.code).toContain('t.clock.tick(19)')
     expect(result.code).toContain('t.mock.restoreAll()')
-    expect(result.code).toContain('t.mock.timers.reset()')
-    expect(result.code).toContain('mock.restoreAll(); mock.timers.reset()')
+    expect(result.code).toContain('t.clock.uninstall()')
+    expect(result.code).toContain('mock.restoreAll()')
     expect(result.code).not.toMatch(new RegExp(`\\b${framework}\\.`))
     writeFileSync(join(dir, 'mocks.intent.ts'), result.code)
     const run = await runEvents(dir, ['--workers', '1'])
@@ -66,12 +120,12 @@ for (const framework of ['vi', 'jest']) {
   intent(`${framework} unsafe mocks are inert TODOs on their original lines`, async (_, t) => {
     const input = source('mock-todos')
     const result = transform(input)
-    const expected = [3, 4, ...Array.from({ length: 41 }, (_, i) => i + 7)]
+    const converted = new Set([18, 20, 21, 22, 23, 24, 25, 26])
+    const expected = [3, 4, ...Array.from({ length: 41 }, (_, i) => i + 7).filter((line) => !converted.has(line))]
     expect(result.notes.map((n) => n.line)).toEqual(expected)
     expect(result.code.match(/TODO\(intended\)/g)?.length).toBe(expected.length)
     expect(result.notes.some((n) => n.message.includes('call index, not a queue'))).toBe(true)
     expect(result.notes.some((n) => n.message.includes('throw undefined'))).toBe(true)
-    expect(result.notes.some((n) => n.message.includes('timer/microtask'))).toBe(true)
     expect(result.notes.some((n) => n.message.includes('declaration/worker-scoped'))).toBe(true)
     const dir = tempProject(t)
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
@@ -156,7 +210,7 @@ intent('repeated timer setup is reported and discarded creation chains need no t
 })
 
 intent('a Date-only clock can set a number or Date without changing timer deadlines', async (_, t) => {
-  expect(transform("it('options', () => { jest.useFakeTimers({ toFake: ['Date'] }) })").notes).toHaveLength(1)
+  expect(transform("it('options', () => { jest.useFakeTimers({ toFake: ['Date'] }) })").notes).toHaveLength(0)
   const source = `it('date', () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(100)
@@ -167,8 +221,8 @@ intent('a Date-only clock can set a number or Date without changing timer deadli
 })`
   const result = transform(source)
   expect(result.notes).toEqual([])
-  expect(result.code).toContain('t.mock.timers.setTime(100)')
-  expect(result.code).toContain('t.mock.timers.setTime(new Date(200).getTime())')
+  expect(result.code).toContain('t.clock.setTime(100)')
+  expect(result.code).toContain('t.clock.setTime(new Date(200))')
   const dir = tempProject(t)
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
   writeFileSync(join(dir, 'date.intent.ts'), result.code)
@@ -203,8 +257,8 @@ intent('globals are restored', async (_, t) => {
   expect(setTimeout).toBe(original.timeout)
   expect(Date).toBe(original.date)
   expect(shared()).toBe(1)
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  t.mock.timers.tick(100)
+  t.clock.install({ apis: ['setTimeout'] })
+  t.clock.tick(100)
 })`)
   const run = await runEvents(dir, ['--workers', '1'])
   expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 2, failed: 0 })

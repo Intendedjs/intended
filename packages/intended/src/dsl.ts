@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { MockTracker } from 'node:test'
+import type { Clock } from './clock.ts'
 import type { IntentMeta, Keyword, Status, StepKind } from './events.ts'
 import { short } from './format.ts'
 import { userLocation } from './stack.ts'
@@ -28,6 +29,8 @@ export interface Tools {
    * `t.mock.timers.enable()`. Everything is restored when the intent ends, after its cleanups.
    */
   readonly mock: MockTracker
+  /** Fake timers with async promise draining. Installed explicitly and restored after cleanups. */
+  readonly clock: Clock
 }
 
 export interface StepOptions {
@@ -334,6 +337,11 @@ export interface IntentFn {
   each<Row>(rows: readonly Row[]): EachFn<Simplify<RowContext<Row>>>
 }
 
+/** `intent(title, fn, options)` would silently drop the options (a timeout, tags), so it is an error. */
+function checkArgs(title: string, a: unknown, b: unknown) {
+  if (typeof a === 'function' && b !== undefined) throw new DeclarationError(`intent("${title}"): options go before the function, as intent(title, options, fn)`)
+}
+
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null)
 
@@ -373,6 +381,7 @@ function makeEach(mode: Mode, concurrent: boolean) {
   return (rows: readonly unknown[]) =>
     (template: string, a?: IntentOptions | Body, b?: Body) => {
       if (!Array.isArray(rows) || !rows.length) throw new DeclarationError(`intent.each("${template}") needs a non-empty array of rows`)
+      checkArgs(template, a, b)
       const options = typeof a === 'object' ? a : undefined
       const body = typeof a === 'function' ? a : b
       const seen = new Map<string, number>()
@@ -394,6 +403,7 @@ function makeEach(mode: Mode, concurrent: boolean) {
 
 function make(mode: Mode, concurrent: boolean): IntentFn {
   const fn = (title: string, a?: IntentOptions | Body, b?: Body) => {
+    checkArgs(title, a, b)
     const options = typeof a === 'object' ? a : undefined
     const body = typeof a === 'function' ? a : b
     const def = declare(mode, concurrent, title, options)

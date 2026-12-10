@@ -29,7 +29,7 @@ export interface ManualClock {
 }
 
 /**
- * An injectable manual clock. Intended never patches globals: pass this to the code under test
+ * An injectable manual clock that never patches globals: pass this to the code under test
  * (for example `new Session({ clock })`) to make time-dependent behavior deterministic.
  */
 export function createClock(start = 0): ManualClock {

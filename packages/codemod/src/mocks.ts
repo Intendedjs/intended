@@ -63,6 +63,7 @@ export function convertMocks(sf: ts.SourceFile) {
     if (!name) tools.set(scope, name = toolName)
     return `${name}.mock`
   }
+  const clock = (n: ts.Node) => `${tracker(n).slice(0, -5)}.clock`
   const frameworkKind = (n: ts.Node) => ts.isIdentifier(n) ? symbol(n) ? namespaces.get(symbol(n)!) : ['vi', 'jest'].includes(n.text) ? n.text : undefined : undefined
   const framework = (n: ts.Node) => frameworkKind(n) !== undefined
   const member = (n: ts.Node) => {
@@ -156,14 +157,49 @@ export function convertMocks(sf: ts.SourceFile) {
     waitFor: 'use an explicit async retry loop with t.signal',
     mockRestore: 'Node restore preserves history and the detached spy implementation; restore and reset explicitly',
     results: 'Node records cannot distinguish throw undefined or an incomplete call; inspect result/error explicitly',
-    runAllTimers: 'Node runAll does not drain newly scheduled timers like Jest/Vitest; tick explicitly',
-    setSystemTime: 'Node setTime changes pending timer deadlines relative to the clock; use a Date-only clock explicitly',
     restoreAllMocks: 'Node restoreAll also resets fn implementations; restore method spies explicitly',
   }
-  const dateOnly = (n: ts.Node) => ts.isObjectLiteralExpression(n) && n.properties.length === 1 && ts.isPropertyAssignment(n.properties[0]!) && n.properties[0].name.getText(sf) === 'toFake' && ts.isArrayLiteralExpression(n.properties[0].initializer) && n.properties[0].initializer.elements.length === 1 && ts.isStringLiteralLike(n.properties[0].initializer.elements[0]!) && n.properties[0].initializer.elements[0].text === 'Date'
+  const clockOptions = (n?: ts.Expression): string | undefined => {
+    if (!n) return ''
+    if (!ts.isObjectLiteralExpression(n)) return undefined
+    const props = new Map<string, ts.Expression>()
+    for (const p of n.properties) {
+      if (!ts.isPropertyAssignment(p) && !ts.isShorthandPropertyAssignment(p)) return undefined
+      const key = ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name) ? p.name.text : ''
+      if (!['now', 'toFake', 'shouldAdvanceTime', 'advanceTimeDelta'].includes(key) || props.has(key)) return undefined
+      props.set(key, ts.isPropertyAssignment(p) ? p.initializer : p.name)
+    }
+    const options: string[] = []
+    if (props.has('now')) options.push(`now: ${render(props.get('now')!)}`)
+    if (props.has('toFake')) {
+      const fake = props.get('toFake')!
+      if (!ts.isArrayLiteralExpression(fake)) return undefined
+      const apis = new Set<string>()
+      for (const element of fake.elements) {
+        if (!ts.isStringLiteralLike(element)) return undefined
+        const api = element.text.replace(/^clear/, 'set')
+        if (!['setTimeout', 'setInterval', 'setImmediate', 'Date'].includes(api)) return undefined
+        apis.add(api)
+      }
+      if (apis.size) options.push(`apis: [${[...apis].map((api) => `'${api}'`).join(', ')}]`)
+    }
+    const advance = props.get('shouldAdvanceTime')
+    if (advance) {
+      const delta = props.get('advanceTimeDelta')
+      options.push(`advanceWithRealTime: ${delta ? advance.kind === ts.SyntaxKind.TrueKeyword ? render(delta) : `(${render(advance)}) ? ${render(delta)} : false` : render(advance)}`)
+    }
+    return options.length ? `{ ${options.join(', ')} }` : ''
+  }
+  const timerMethods: Record<string, [string, number]> = {
+    useRealTimers: ['uninstall', 0],
+    advanceTimersByTime: ['tick', 1], advanceTimersByTimeAsync: ['tickAsync', 1],
+    advanceTimersToNextTimer: ['next', 0], advanceTimersToNextTimerAsync: ['nextAsync', 0],
+    runAllTimers: ['runAll', 0], runAllTimersAsync: ['runAllAsync', 0],
+    runOnlyPendingTimers: ['runOnlyPending', 0], runOnlyPendingTimersAsync: ['runOnlyPendingAsync', 0],
+    getTimerCount: ['pending', 0], setSystemTime: ['setTime', 1], getMockedSystemTime: ['now', 0], now: ['now', 0],
+  }
   const timerSetups: ts.CallExpression[] = []
   walk(sf, (n) => { if (ts.isCallExpression(n) && api(n.expression) === 'useFakeTimers') timerSetups.push(n) })
-  const onlyDate = timerSetups.length === 1 && frameworkKind(member(timerSetups[0]!.expression)!.owner) === 'vi' && timerSetups[0]!.arguments.length === 1 && dateOnly(timerSetups[0]!.arguments[0]!)
   const repeatedTimers = (n: ts.Node) => {
     const scope = scopeOf(n)
     const hook = scopes.get(scope!)
@@ -178,7 +214,6 @@ export function convertMocks(sf: ts.SourceFile) {
       const m = member(n.expression)
       const args = n.arguments.map(render)
       if (method !== undefined) {
-        const statement = ts.isExpressionStatement(n.parent) || (ts.isAwaitExpression(n.parent) && ts.isExpressionStatement(n.parent.parent))
         if (n.typeArguments?.length || n.arguments.some(ts.isSpreadElement)) { todo(n, 'mock type arguments or spread arguments need a manual Node signature'); return }
         if (method === 'fn' && args.length <= 1) {
           replace(n, `${tracker(n)}.fn(${args.join(', ')})`)
@@ -188,17 +223,11 @@ export function convertMocks(sf: ts.SourceFile) {
           replace(n, `${tracker(n)}.method(${args.join(', ')})`)
         } else if (method === 'useFakeTimers' && repeatedTimers(n)) {
           todo(n, 'Node enable throws when timers are already enabled; combine fake timer setup in one beforeEach')
-        } else if (statement && method === 'useFakeTimers' && !args.length) {
-          replace(n, `${tracker(n)}.timers.enable({ apis: ['setTimeout', 'setInterval', 'setImmediate', 'Date'], now: Date.now() })`)
-        } else if (statement && method === 'useFakeTimers' && frameworkKind(m!.owner) === 'vi' && args.length === 1 && dateOnly(n.arguments[0]!)) {
-          replace(n, `${tracker(n)}.timers.enable({ apis: ['Date'], now: Date.now() })`)
-        } else if (statement && method === 'useRealTimers' && !args.length) {
-          replace(n, `${tracker(n)}.timers.reset()`)
-        } else if (statement && method === 'advanceTimersByTime' && args.length === 1) {
-          replace(n, `${tracker(n)}.timers.tick(${args[0]})`)
-        } else if (statement && method === 'setSystemTime' && args.length === 1 && onlyDate && (ts.isNumericLiteral(n.arguments[0]!) || (ts.isNewExpression(n.arguments[0]!) && n.arguments[0].expression.getText(sf) === 'Date'))) {
-          replace(n, `${tracker(n)}.timers.setTime(${ts.isNumericLiteral(n.arguments[0]!) ? args[0] : `${args[0]}.getTime()`})`)
-        } else if (statement && method === 'restoreAllMocks' && !args.length && !changedFunction) {
+        } else if (method === 'useFakeTimers' && args.length <= 1 && clockOptions(n.arguments[0]) !== undefined) {
+          replace(n, `${clock(n)}.install(${clockOptions(n.arguments[0])})`)
+        } else if (timerMethods[method] && args.length === timerMethods[method]![1]) {
+          replace(n, `${clock(n)}.${timerMethods[method]![0]}(${args.join(', ')})`)
+        } else if ((ts.isExpressionStatement(n.parent) || ts.isAwaitExpression(n.parent) && ts.isExpressionStatement(n.parent.parent)) && method === 'restoreAllMocks' && !args.length && !changedFunction) {
           replace(n, `${tracker(n)}.restoreAll()`)
         } else {
           todo(n, hints[method] ?? (/(Async|PendingTimers)/.test(method) ? 'Node has no equivalent timer/microtask draining API; advance and await explicitly' : 'use the Node mock API explicitly; no equivalent supported conversion'))
