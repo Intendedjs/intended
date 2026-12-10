@@ -252,6 +252,32 @@ intent('checkout saves the cart', () => {
 - A CommonJS `require` of a default-only mock receives that default value, allowing callable replacements: `{ dependency: { default: () => 'mocked' } }`. With named exports it receives the exports object, including named overrides from a partial factory.
 - CommonJS `import()` and explicit `createRequire` calls use Node's ordinary loader and do not inherit these mocks. Requiring a local ES module from a mocked CommonJS graph is an explicit error; mock that dependency explicitly or use an ESM version of the code under test.
 
+#### Automatic module mocks
+
+`automock(realModule)` makes a fresh graph of Node spies. Use it when every exported function should initially return `undefined`:
+
+```ts
+import { automock, intent, expect, mockImport } from 'intended'
+
+const db = automock(await import('./db.ts'))
+const { checkout } = await mockImport('./checkout.ts', { './db.ts': db })
+
+intent('saves the checkout', () => {
+  db.save.mock.mockImplementation(() => 'saved')
+  checkout()
+  expect(db.save).toHaveBeenCalled()
+})
+```
+
+If you do not need a reference to the spies, pass the helper as the factory: `await mockImport('./checkout.ts', { './db.ts': automock })`. This works with ESM and CommonJS dependencies. Automatic CommonJS mocks retain callable `module.exports` even when they also expose named members.
+
+- Functions, constructors, methods and accessors become `node:test` `mock.fn()` spies without calling the original code. Generated functions keep their name and take zero parameters. Their Node contexts support `mockImplementation`, `resetCalls` and call assertions.
+- Primitive values stay unchanged. Objects and custom prototypes are cloned recursively; arrays become empty. Cycles, symbol properties and repeated references are preserved, so named and default exports referring to the same function share one spy.
+- Each helper call creates new spies. Spies created at file scope are shared by that file's intents, so reset their calls explicitly when needed. `Automocked<T>` preserves function and constructor argument types and exposes typed Node mock contexts.
+- Importing the real module still executes its top-level initialization. The helper does not search `__mocks__` directories, load manual mocks, or enable Jest/Vitest global automocking settings.
+
+The codemod converts literal, top-level `vi.mock(path)` and `jest.mock(path)` calls into this helper and wires the code under test through `mockImport`, just as it does for explicit factories. Unsupported module mocks in the same file still produce TODOs instead of a partial conversion.
+
 `t.clock` wraps the intent's Node MockTimers. `install({ now, apis, advanceWithRealTime })` defaults to the real current time and `['setTimeout', 'setInterval', 'setImmediate', 'Date']`. It also replaces the corresponding `node:timers` and `node:timers/promises` exports, including named ESM imports. `advanceWithRealTime: true` advances every 20 real milliseconds; a positive number selects the interval. Intended's intent, step and cleanup timeouts keep using real timers.
 
 | Method | Behavior |

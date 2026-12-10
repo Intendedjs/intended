@@ -88,7 +88,42 @@ export function convertMocks(sf: ts.SourceFile) {
   const origins = new Map<ts.Symbol, ts.Symbol>()
   const functions = new Set<ts.Symbol>()
   const once = new Map<ts.Symbol, number>()
-  const spySymbol = (n: ts.Expression) => symbol(ts.isPropertyAccessExpression(n) ? n.name : n)
+  const autoFactories = new Set<ts.Symbol>()
+  const autoRoots = new Set<ts.Symbol>()
+  walk(sf, n => {
+    if (!ts.isImportDeclaration(n) || !ts.isStringLiteral(n.moduleSpecifier) || n.moduleSpecifier.text !== 'intended') return
+    const bindings = n.importClause?.namedBindings
+    if (bindings && ts.isNamedImports(bindings)) for (const binding of bindings.elements) {
+      const s = symbol(binding.name)
+      if ((binding.propertyName ?? binding.name).text === 'automock' && s) autoFactories.add(s)
+    }
+  })
+  const autoOrigin = (n: ts.Expression): ts.Symbol | undefined => {
+    while (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) n = n.expression
+    const s = ts.isIdentifier(n) ? symbol(n) : undefined
+    return s && autoRoots.has(s) ? s : undefined
+  }
+  // Every function reached through an automocked module is a Node spy, including default objects and aliases.
+  for (let size = -1; size !== autoRoots.size;) {
+    size = autoRoots.size
+    walk(sf, n => {
+      if (!ts.isVariableDeclaration(n) || !n.initializer) return
+      if (!(ts.isCallExpression(n.initializer) && autoFactories.has(symbol(n.initializer.expression)!)) && !autoOrigin(n.initializer)) return
+      const origin = autoOrigin(n.initializer)
+      const bindings = ts.isObjectBindingPattern(n.name) ? n.name.elements.map(e => e.name) : [n.name]
+      for (const binding of bindings) {
+        const s = ts.isIdentifier(binding) ? symbol(binding) : undefined
+        if (!s) continue
+        autoRoots.add(s)
+        spies.add(s)
+        functions.add(s)
+        origins.set(s, origin ? origins.get(origin) ?? origin : s)
+      }
+      // A module may contain spies the test never names, so clearAllMocks still needs explicit resets.
+      unnamedShared = true
+    })
+  }
+  const spySymbol = (n: ts.Expression) => autoOrigin(n) ?? symbol(ts.isPropertyAccessExpression(n) ? n.name : n)
   walk(sf, (n) => {
     if (!ts.isCallExpression(n) || !['fn', 'spyOn'].includes(api(n.expression) ?? '')) return
     let outer: ts.Node = n
@@ -190,7 +225,7 @@ export function convertMocks(sf: ts.SourceFile) {
     clearAllMocks: 'a spy shared across tests has no name in scope here; reset each with spy.mock.resetCalls()',
     resetAllMocks: 'reset calls and implementations explicitly with Node mock contexts',
     resetModules: 'use dependency injection; Node has no module-cache reset equivalent',
-    mock: 'only a top-level mock with a path and a factory converts (to mockImport, with every other mock in the file); convert this one by hand with mockImport',
+    mock: 'only a top-level mock with a literal path and an optional factory converts (to mockImport, with every other mock in the file); convert this one by hand with mockImport',
     doMock: 'import the code under test in the intent with mockImport(path, { [module]: exports })',
     hoisted: 'move setup into a given step; Node does not hoist mocks',
     stubGlobal: 'use t.mock.method for functions and t.cleanup to restore other globals',

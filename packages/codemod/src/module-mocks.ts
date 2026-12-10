@@ -17,8 +17,8 @@ export function hoistModuleMocks(source: string, fileName: string): string | und
   const mockCall = (n: ts.Node, name: string): n is ts.CallExpression => ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)
     && /^(vi|jest)$/.test(text(n.expression.expression)) && n.expression.name.text === name
 
-  // Every module mock in the file must be a top-level statement with a literal path and a factory.
-  type Mock = { statement: ts.Statement; path: string; factory: ts.ArrowFunction | ts.FunctionExpression }
+  // Every module mock in the file must be a top-level statement with a literal path and an optional factory.
+  type Mock = { statement: ts.Statement; path: string; factory?: ts.ArrowFunction | ts.FunctionExpression }
   const found: Mock[] = []
   let unsupported = false
   // jest.requireActual('x') calls made by the factory itself (not a nested function), which can become `await import`.
@@ -39,9 +39,10 @@ export function hoistModuleMocks(source: string, fileName: string): string | und
     if (mockCall(n, 'mock') || mockCall(n, 'doMock') || mockCall(n, 'unmock') || mockCall(n, 'hoisted') || mockCall(n, 'importMock') || mockCall(n, 'requireMock')) {
       const [path, factory] = n.arguments
       const top = ts.isExpressionStatement(n.parent) && n.parent.parent === sf
-      if (mockCall(n, 'mock') && top && path && ts.isStringLiteralLike(path) && factory && (ts.isArrowFunction(factory) || ts.isFunctionExpression(factory))
-        && factory.parameters.length <= 1 && !/\b(vi\.importMock|jest\.requireMock)\b/.test(text(factory)) && actuals(factory) !== undefined) {
-        found.push({ statement: n.parent as ts.Statement, path: path.text, factory })
+      if (mockCall(n, 'mock') && top && path && ts.isStringLiteralLike(path) && n.arguments.length <= 2
+        && (!factory || (ts.isArrowFunction(factory) || ts.isFunctionExpression(factory))
+          && factory.parameters.length <= 1 && !/\b(vi\.importMock|jest\.requireMock)\b/.test(text(factory)) && actuals(factory) !== undefined)) {
+        found.push({ statement: n.parent as ts.Statement, path: path.text, ...(factory ? { factory: factory as ts.ArrowFunction | ts.FunctionExpression } : {}) })
       } else unsupported = true
     }
     ts.forEachChild(n, visit)
@@ -58,9 +59,15 @@ export function hoistModuleMocks(source: string, fileName: string): string | und
   }
   const mocks = new Map<string, string>() // path → const name
   const lines: string[] = []
+  const auto = found.some(m => !m.factory) ? fresh('automock') : undefined
+  if (auto) lines.push(`import { automock${auto === 'automock' ? '' : ` as ${auto}`} } from 'intended'`)
   for (const m of found) {
     const name = fresh(`${(m.path.split('/').at(-1) ?? 'module').replace(/\.[cm]?[jt]sx?$/, '').replace(/[^\w$]+(.)?/g, (_, c: string | undefined) => (c ?? '').toUpperCase()).replace(/^\d/, '_$&') || 'module'}Mock`)
     mocks.set(m.path, name)
+    if (!m.factory) {
+      lines.push(`const ${name} = ${auto}(await import(${JSON.stringify(m.path)}))`)
+      continue
+    }
     // vi.mock's factory may take importOriginal, and vi.importActual or jest.requireActual inside it read the real
     // module: all become import(), the factory async if it was not.
     const start = m.factory.getStart(sf)
@@ -100,7 +107,8 @@ export function hoistModuleMocks(source: string, fileName: string): string | und
     edits.push({ start: decl.getStart(sf), end: decl.getEnd(), text: kept })
     if (mocked) {
       // The generated module's default is the mock's default, or the whole mock without one.
-      const def = clause?.name ? `const ${clause.name.text} = 'default' in ${mocked} ? ${mocked}.default : ${mocked}` : ''
+      const value = found.some(m => m.path === spec && !m.factory) ? `${mocked}.default` : `'default' in ${mocked} ? ${mocked}.default : ${mocked}`
+      const def = clause?.name ? `const ${clause.name.text} = ${value}` : ''
       const named = parts.filter((p) => !p.startsWith('default: '))
       lines.push(...[def, namespace ? `const ${namespace} = ${mocked}` : '', named.length ? `const { ${named.join(', ')} } = ${mocked}` : ''].filter(Boolean))
       continue

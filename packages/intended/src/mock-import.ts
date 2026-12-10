@@ -1,6 +1,7 @@
 import { createRequire, isBuiltin, Module, registerHooks } from 'node:module'
 import { sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { AUTOMOCK } from './automock.ts'
 import { aliasFile, extensionCandidates, isFile } from './resolve.ts'
 import { parseFrames, isUserFrame } from './stack.ts'
 
@@ -19,12 +20,23 @@ const REAL = 'intended-real:'
 
 /** Generation id → (module key → exports). Keys are file URLs without a query, `node:` built-ins, or bare specifiers. */
 type Table = Map<string, Map<string, Record<string, unknown>>>
-// On globalThis, so the hooks (registered by the worker) and mockImport (possibly from another copy of the package) share it.
 type CommonJsModule = Module & { load(file: string): void }
 type CommonJsCache = NodeJS.Require['cache']
-const shared = globalThis as { [k: symbol]: { table: Table; next: number; commonjs: Map<string, CommonJsCache>; commonjsExports: Map<string, unknown> } | undefined }
+interface MockState {
+  table: Table
+  next: number
+  commonjs: Map<string, CommonJsCache>
+  commonjsExports: Map<string, unknown>
+  commonjsFiles: Set<string>
+  automaticCommonJs: Map<string, Set<string>>
+}
+// On globalThis, so hooks and mockImport from different package copies share one state.
+const shared = globalThis as { [k: symbol]: MockState | undefined }
 const KEY = Symbol.for('intended.moduleMocks')
-const state = (shared[KEY] ??= { table: new Map(), next: 0, commonjs: new Map(), commonjsExports: new Map() })
+const state = (shared[KEY] ??= {
+  table: new Map(), next: 0, commonjs: new Map(), commonjsExports: new Map(),
+  commonjsFiles: new Set(), automaticCommonJs: new Map(),
+})
 
 const withoutQuery = (url: string) => {
   const u = new URL(url)
@@ -66,6 +78,7 @@ function commonJs(gen: string, file: string, parent?: Module): unknown {
   const mocks = state.table.get(gen)!
   const replacement = (key: string) => {
     const value = mocks.get(key)!
+    if (state.automaticCommonJs.get(gen)?.has(key)) return value.default
     return Object.keys(value).length === 1 && 'default' in value ? value.default : value
   }
   mod.require = (specifier: string) => {
@@ -102,7 +115,9 @@ export function registerModuleMocks() {
       // `intended-real:<parent>#<specifier>`: the real module, resolved as the parent would import it.
       if (specifier.startsWith(REAL)) {
         const at = specifier.indexOf('#')
-        return nextResolve(specifier.slice(at + 1), { ...context, parentURL: decodeURIComponent(specifier.slice(REAL.length, at)) })
+        const resolved = nextResolve(specifier.slice(at + 1), { ...context, parentURL: decodeURIComponent(specifier.slice(REAL.length, at)) })
+        if (resolved.format?.startsWith('commonjs')) state.commonjsFiles.add(withoutQuery(resolved.url))
+        return resolved
       }
       const parent = context.parentURL?.startsWith('file:') ? new URL(context.parentURL) : undefined
       const gen = parent?.searchParams.get(TAG)
@@ -125,6 +140,7 @@ export function registerModuleMocks() {
     load(url, context, nextLoad) {
       if (!url.startsWith(MOCK_DIR)) {
         const result = nextLoad(url, context)
+        if (url.startsWith('file:') && result.format?.startsWith('commonjs')) state.commonjsFiles.add(withoutQuery(url))
         if (url.startsWith('file:') && !url.includes('/node_modules/')) {
           if (loadingCommonJs && result.format?.startsWith('module')) {
             throw new Error(`mockImport: CommonJS cannot require a local ES module in a mock generation (${fileURLToPath(url)}); mock that dependency explicitly or use an ESM version of the code under test`)
@@ -180,16 +196,24 @@ export async function mockImport<T extends unknown[] = any[]>(entries: string[],
 export async function mockImport(entry: string | string[], mocks: Record<string, ModuleMock>): Promise<unknown> {
   const parent = caller()
   const table = new Map<string, Record<string, unknown>>()
+  const automaticCommonJs = new Set<string>()
   for (const [specifier, mock] of Object.entries(mocks)) {
     const aliased = aliasFile(specifier)
     const key = builtinKey(specifier) ?? (aliased ? pathToFileURL(aliased).href : isPath(specifier) ? projectFile(specifier, parent) : specifier)
-    const real = typeof mock === 'function' ? ((await import(`${REAL}${encodeURIComponent(parent)}#${specifier}`)) as Record<string, unknown>) : undefined
+    const realSpecifier = `${REAL}${encodeURIComponent(parent)}#${specifier}`
+    const real = typeof mock === 'function' ? ((await import(realSpecifier)) as Record<string, unknown>) : undefined
     const exports = typeof mock === 'function' ? await mock(real!) : mock
     if (!exports || typeof exports !== 'object') throw new TypeError(`mockImport: the mock for '${specifier}' must be an object of exports`)
+    const automatic = Object.getOwnPropertyDescriptor(exports, AUTOMOCK)?.value
+    if (automatic && 'default' in exports) {
+      // CommonJS needs module.exports; ESM consumers still need the full named-export namespace.
+      if (state.commonjsFiles.has(withoutQuery(import.meta.resolve(realSpecifier)))) automaticCommonJs.add(key)
+    }
     table.set(key, exports)
   }
   const gen = String(++state.next)
   state.table.set(gen, table)
+  state.automaticCommonJs.set(gen, automaticCommonJs)
   const load = (specifier: string) => {
     const aliased = aliasFile(specifier)
     if (!aliased && !isPath(specifier)) throw new TypeError(`mockImport: '${specifier}' is not a project file; import packages directly and mock them instead`)

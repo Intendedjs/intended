@@ -1,6 +1,6 @@
 // Type-level tests for context inference. Checked by `pnpm typecheck`; never executed.
 import { expectTypeOf } from 'expect-type'
-import { intent, step, type Tools } from 'intended'
+import { automock, intent, step, type Tools } from 'intended'
 
 class Account {
   balance: number
@@ -156,3 +156,17 @@ intent('missing context').then(isAdult)
 intent('wrong place').then(aCustomer)
 // @ts-expect-error - a check group cannot open the setup
 intent('wrong place 2').given(aCustomer).and(isAdult)
+
+// Automocked exports retain signatures and expose typed Node mock contexts, including class methods.
+const automatic = automock({ save: (value: string): number => value.length, Account })
+expectTypeOf(automatic.save('x')).toEqualTypeOf<number>()
+automatic.save.mock.mockImplementation(value => value.length + 1)
+// @ts-expect-error the original function signature is retained
+automatic.save(1)
+// @ts-expect-error mock implementations must have the original return type
+automatic.save.mock.mockImplementation(() => 'wrong')
+const automaticAccount = new automatic.Account(10)
+automaticAccount.withdraw.mock.mockImplementation(value => value + 1)
+expectTypeOf(automaticAccount.withdraw(1)).toEqualTypeOf<number>()
+// @ts-expect-error constructor arguments retain their types
+new automatic.Account('wrong')

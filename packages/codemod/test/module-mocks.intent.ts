@@ -1,4 +1,7 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { intent, expect, type Tools } from 'intended'
 import { transform } from '@intendedjs/codemod'
@@ -62,7 +65,7 @@ const run = async (t: Tools, source: string) => {
     mkdirSync(join(dir, name, '..'), { recursive: true })
     writeFileSync(join(dir, name), text)
   }
-  return { code, notes, run: await runEvents(dir) }
+  return { dir, code, notes, run: await runEvents(dir) }
 }
 
 intent('file-level vi.mock becomes mockImport, and the converted suite passes', async (_, t) => {
@@ -84,7 +87,7 @@ intent('jest.requireActual in a factory reads the real module', async (_, t) => 
 
 intent('module mocks that cannot convert exactly stay TODOs, and so do the rest of the file', () => {
   for (const source of [
-    "import { a } from './a'\nvi.mock('./b')\nvi.mock('./c', () => ({}))\ntest('x', () => {})\n",
+    "import { a } from './a'\nvi.mock(path)\nvi.mock('./c', () => ({}))\ntest('x', () => {})\n",
     "import { a } from './a'\ntest('x', () => { vi.mock('./b', () => ({})) })\n",
     "import { a } from './a'\nconst real = vi.hoisted(() => 1)\nvi.mock('./b', () => ({ real }))\ntest('x', () => {})\n",
     "import { a } from './a'\njest.mock('./b', () => ({ f: () => jest.requireActual('./b').f }))\ntest('x', () => {})\n",
@@ -93,4 +96,77 @@ intent('module mocks that cannot convert exactly stay TODOs, and so do the rest 
     expect(code).not.toContain('await mockImport(')
     expect(notes.length).toBeGreaterThan(0)
   }
+})
+
+for (const framework of ['vi', 'jest']) {
+  intent(`${framework}.mock without a factory becomes automock and the converted suite runs`, async (_, t) => {
+    const source = `${framework === 'vi' ? "import { test, expect, vi, beforeEach } from 'vitest'" : ''}
+import { checkout } from './checkout'
+import { save } from './db'
+import axios from 'axios'
+const client: { get: (url: string) => string } = axios
+${framework}.mock('./db')
+${framework}.mock('axios')
+beforeEach(() => {
+  ${framework}.mocked(save).mockClear()
+  save.mockReturnValue('automatic')
+  ${framework}.mocked(client.get).mockReturnValue('automatic axios')
+})
+test('configures and observes automocked functions', () => {
+  expect(checkout('x')).toBe('automatic 10 EUR automatic axios')
+  expect(save).toHaveBeenCalledWith('x')
+  expect(axios.get).toHaveBeenCalledTimes(1)
+})
+`
+    const { dir, code, notes, run: result } = await run(t, source)
+    expect(notes).toEqual([])
+    expect(code).toContain('automock')
+    expect(code).not.toContain(`${framework}.`)
+    expect(result.events.filter(e => e.type === 'run:error')).toEqual([])
+    expect(result.events.at(-1)).toMatchObject({ passed: 1, failed: 0 })
+    if (framework === 'vi') {
+      const vitest = fileURLToPath(new URL('../../../node_modules/vitest', import.meta.url))
+      symlinkSync(vitest, join(dir, 'node_modules/vitest'), process.platform === 'win32' ? 'junction' : 'dir')
+      writeFileSync(join(dir, 'checkout.test.ts'), source)
+      const original = await promisify(execFile)(process.execPath, [join(vitest, 'vitest.mjs'), 'run', '--maxWorkers', '1'], {
+        cwd: dir, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
+      })
+      expect(original.stdout).toContain('1 passed')
+    }
+  })
+}
+
+intent('automock conversion handles namespace imports, mixed factories and helper-name collisions', async (_, t) => {
+  const source = `import { test, expect, vi } from 'vitest'
+import { checkout } from './checkout'
+import * as db from './db'
+const automock = 'original binding'
+vi.mock('./db')
+vi.mock('axios', () => ({ default: { get: vi.fn(() => 'axios factory') } }))
+test('mixed mocks', () => {
+  db.save.mockReturnValue('automatic')
+  expect(checkout('x')).toBe('automatic 10 EUR axios factory')
+  expect(db.save).toHaveBeenCalledWith('x')
+  expect(automock).toBe('original binding')
+})
+`
+  const { code, notes, run: result } = await run(t, source)
+  expect(notes).toEqual([])
+  expect(code).toContain('automock as automock2')
+  expect(result.events.at(-1)).toMatchObject({ passed: 1, failed: 0 })
+})
+
+intent('automock aliases do not silently turn a shared once queue into separate Node call indices', () => {
+  const source = `import { test, vi } from 'vitest'
+import { save as first } from './db'
+import { save as second } from './db'
+vi.mock('./db')
+test('queued aliases', () => {
+  first.mockReturnValueOnce('first')
+  second.mockReturnValueOnce('second')
+})
+`
+  const { notes } = transform(source, 'aliases.test.ts')
+  expect(notes).toHaveLength(2)
+  for (const note of notes) expect(note.message).toContain('Node once targets a call index, not a queue')
 })
