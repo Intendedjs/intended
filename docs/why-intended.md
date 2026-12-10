@@ -79,7 +79,7 @@ There is no `let cart` for every test to share. `twoTees` returns the cart, and 
 - **Tests that read as behavior.** Each step has a title, so a test is a short specification, and a failure points at the step, not only at a line.
 - **No shared mutable state.** Steps return what they create, so intents do not share closures. That is what lets them run in parallel safely, across threads or processes, without `beforeEach` resets.
 - **Every outcome in one run.** `then` steps are soft: all of them run, so one run shows every broken outcome instead of stopping at the first.
-- **The `expect` you know.** The Jest and Vitest matchers, asymmetric matchers, `resolves`/`rejects`, spy matchers (on Node mocks and Jest-style mocks) and inline snapshots. See [Assertions](assertions.md).
+- **The `expect` you know.** The Jest and Vitest matchers, asymmetric matchers, `resolves`/`rejects`, `expect.assertions`, spy matchers (on Node mocks and Jest-style mocks) and inline snapshots. See [Assertions](assertions.md).
 - **No build step, no dependencies.** Node 22.18+ runs `.intent.ts` files directly. Intended has no runtime dependencies: mocks are Node's own, and `t.clock` adds async fake timers on top of Node's.
 - **Reuse without hooks.** A step like `twoTees` is a value: share it across files, give it parameters, or group several into one with `steps()`. See [Writing intents](writing-intents.md).
 - **Built for agents and editors.** A versioned NDJSON event stream, stable ids, exact rerun commands, `list --json` and an MCP server. The VS Code extension shows every intent and step. See [Agents and editors](agents.md).

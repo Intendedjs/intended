@@ -32,7 +32,7 @@ Flags win, then the `projects` entry for each `--tag` you passed, then this file
 | `maxConcurrency` | `5` | How many `intent.concurrent` intents overlap inside one worker. |
 | `basePort` | `40000` | `t.worker.port` is `basePort + workerIndex * 10`. |
 | `resolveExtensions` | `false` | Resolve extensionless TypeScript imports, `.js`/`.mjs` imports of `.ts`/`.mts` files, and folders with `index.ts`. |
-| `transformTypes` | `false` | Run workers with Node's `--experimental-transform-types` to support enums and parameter properties. |
+| `transformTypes` | `false` | Run workers with Node's `--experimental-transform-types` to support enums and parameter properties, and drop imports used only as types, as tsc does. |
 | `environments` | none | Run-scoped services. See below. |
 | `projects` | none | Partial settings applied when that tag is selected. |
 | `coverage` | see [coverage](#coverage) | Which source files `--coverage` counts. |
@@ -56,7 +56,7 @@ Node's normal resolution runs first, so a real `math.js` still wins. Only when a
 
 This applies to test files and their transitive imports in both worker pools. Bare package imports, `node:` imports and `#internal` imports keep Node's normal resolution. The config file loads before settings are known, so its own imports must still name real files.
 
-`resolveExtensions` does not read tsconfig `paths` aliases or transform TypeScript syntax. Set `transformTypes: true` to run `enum` and parameter properties using Node's experimental TypeScript transform in either worker pool. Like `resolveExtensions`, it can be overridden under `projects` for a selected tag. The default is `false`, using native type stripping only. Intended suppresses the transform's ExperimentalWarning in workers; other warnings are unchanged. The config file itself still needs erasable syntax because it loads before settings are known.
+`resolveExtensions` does not read tsconfig `paths` aliases or transform TypeScript syntax. Set `transformTypes: true` to run `enum` and parameter properties using Node's experimental TypeScript transform in either worker pool. It also drops imported names a file uses only as types, as tsc, esbuild and ts-jest do. Native type stripping keeps them, so `import { User } from './types'` fails to link when `User` is only a type, unless it is written `import type`. This applies to the project's own TypeScript files, not to `node_modules`. A name that also appears in code as a property key is kept. Like `resolveExtensions`, it can be overridden under `projects` for a selected tag. The default is `false`, using native type stripping only. Intended suppresses the transform's ExperimentalWarning in workers; other warnings are unchanged. The config file itself still needs erasable syntax because it loads before settings are known.
 
 ### Projects
 

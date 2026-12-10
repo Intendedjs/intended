@@ -89,6 +89,17 @@ const want: User = { id: expect.any(Number), name: 'ada' }
 expect(user).toEqual(want)
 ```
 
+### Counting assertions
+
+`expect.assertions(n)` fails the intent unless exactly `n` matchers run in it, and `expect.hasAssertions()` unless at least one does. They catch assertions that never ran, such as ones in a callback that was not called. Matchers in every step of the intent count, and intents running concurrently count separately.
+
+```ts
+intent('calls back with the loaded cart', async () => {
+  expect.assertions(1)
+  await loadCart('c1', (cart) => expect(cart.items).toEqual([]))
+})
+```
+
 ## Snapshots
 
 ```ts
