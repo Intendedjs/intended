@@ -246,6 +246,12 @@ function transformOnce(source: string, fileName: string, format: string | undefi
   const root: Suite = { labels: [], mode: undefined, beforeEach: [], afterEach: [], decls: [] }
   if (mocks.wait) root.decls.push(mocks.wait)
   const toolHooks = new Set<string>()
+  if (mocks.reset) {
+    const setup = nextName('mockResetCleanup')
+    root.beforeEach.push(setup)
+    toolHooks.add(setup)
+    root.decls.push(mocks.reset.code, `const ${setup} = (${typed ? `${mocks.contextName}: unknown, t: import('intended').Tools` : `${mocks.contextName}, t`}) => { ${mocks.reset.name}.begin(t) }`)
+  }
   if (mocks.stubs) {
     const setup = nextName('stubSetup')
     root.beforeEach.push(setup)

@@ -46,6 +46,8 @@ After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `inte
 | `vi.stubGlobal(key, value)` / `vi.stubEnv(key, value)` | Per-intent state captures the original descriptor or environment value, then applies the stub. `t.cleanup` restores it after `afterEach`, including on failure |
 | `vi.unstubAllGlobals()` / `vi.unstubAllEnvs()` | Restore the first values saved by that intent and clear the saved state; later stubs start a new cycle |
 | `vi.waitFor(callback, options?)` / `vi.waitUntil(callback, options?)` | A generated real-timer polling helper bound to `t.signal`. `waitFor` retries errors and returns any successful value; `waitUntil` retries falsy values and stops on errors. Async checks never overlap |
+| `spy.mockReset()` / `spy.mockRestore()` | Reset call history and pending once calls. Jest resets to an empty implementation; Vitest resets to the initial function/method implementation. Restore also reinstates the original method descriptor, deleting an inherited method override |
+| `vi.resetAllMocks()` / `jest.resetAllMocks()` | Reset all registered mocks from this converted file, including unnamed functions, shared spies and automocked exports |
 | `vi.mocked(x)` | `x` |
 | `clearAllMocks()` when every spy shared across tests is a variable in scope | `spy.mock.resetCalls()` for each of them. Spies made inside a test or hook are fresh per intent and need none |
 | `spyOn(obj, 'm').mockReturnValue(v)` (and `mockImplementation`, `mockResolvedValue`, `mockRejectedValue`) | `t.mock.method(obj, 'm', impl)`, restored when the intent ends |
@@ -64,13 +66,13 @@ Reported as TODOs, because they cannot be converted safely:
 - `this` inside an arrow function (it is the suite's, not the test context)
 - Module/suite/worker-scoped method mocks and timers: move them into `beforeEach` or an intent using `t.mock`
 - Multiple once implementations on one spy, or a once implementation in a loop or nested callback: Node targets the next call index instead of queuing implementations
-- `mockRestore` and `mockReset`: Node restore keeps history and the detached spy's implementation, unlike Jest/Vitest; restore and reset explicitly
+- Reset/restore calls on unknown imported spies, return-value chains and declaration/worker-scoped resets: migrate the owning factory or reset the Node context explicitly
 - `mock.results`: Node's `result`/`error` records cannot distinguish `throw undefined` from returning `undefined`, or represent an incomplete call. Inspect records explicitly rather than silently changing `{ type, value }`
 - `mock.instances`, `mock.contexts`, mock naming, standalone resolved/rejected implementations, unsupported chains, and mock methods used for their return value
 - Unsupported or dynamic fake-timer options, accessor spies, type arguments and spread arguments: review the signature and clock behavior
 - Repeated fake-timer setup sharing a tracker: Node throws if timers are already enabled; combine setup in one `beforeEach`
-- `restoreAllMocks` after changing a `fn` implementation: Node also restores those implementations, whereas Jest/Vitest restore method spies
-- `clearAllMocks` when a shared spy has no name in scope (an inline `vi.fn()` in an array or object), and `resetAllMocks`: reset individual Node mock contexts explicitly
+- `restoreAllMocks` after changing a `fn` implementation in a file without reset helpers: Node also restores those implementations, whereas Jest/Vitest restore method spies
+- `clearAllMocks` when a shared spy has no name in scope (an inline `vi.fn()` in an array or object), unless the file uses generated reset helpers: reset individual Node mock contexts explicitly
 - Module mocks inside a test or hook, with a computed path, or next to `doMock`, `unmock` or `requireMock`, and `jest.requireActual` inside a nested function: use [a reusable given step or serialized shared spy](../../docs/writing-intents.md#changing-mocks-between-intents). `resetModules`: load a fresh local generation. Omitting a mock affects the new generation, while existing imports stay mocked. Automatic mocks use real exports; manual `__mocks__` lookup and global automocking settings are not supported
 - Nested or computed `vi.hoisted` callbacks, multiple declarations in one setup statement, and eager factory/setup reads of ordinary file variables or imported values: use a top-level inline `vi.hoisted` callback for shared setup. Deferred closures may reference later ordinary declarations; they run after initialization. Hoisted setup may read earlier hoisted bindings, and mock factories may read hoisted bindings declared anywhere in the file
 - Declaration/worker-scoped stubs, stubs in files with concurrent tests, chained or return-value stub calls, and environment stubs in files using `import.meta.env`: move changes into serial intents or per-intent hooks and restore with `t.cleanup`. The codemod supports Vitest stubs, not nonexistent Jest stub APIs
@@ -78,6 +80,8 @@ Reported as TODOs, because they cannot be converted safely:
 - Any other `vi.*` / `jest.*` member, extracted framework object or unknown spy metadata: use the Node mock API explicitly
 
 Differences to know:
+
+- Files using `mockReset`, `mockRestore` or `resetAllMocks` get private implementation/descriptor helpers around Node spies. Their bulk clear/reset/restore operations cover mocks created in that converted file and its automocked exports; factories in other files or external mock registries need manual migration. Standalone calls and expression-body tests/hooks are supported; reset return-value chaining remains a TODO. Cleanup restores shared initial implementations and method descriptors after `afterEach`, including on failure.
 
 - Converted polling accepts a numeric timeout or `{ timeout, interval, message }`, with defaults of 1000 ms and 50 ms. A deadline also bounds a pending async callback. Success, failure, timeout and intent abortion clear the helper timers and abort listener. Timeout/interval values must be finite nonnegative numbers. Fake-timer auto-advancement remains a manual migration.
 

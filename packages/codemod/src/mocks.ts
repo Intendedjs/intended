@@ -1,6 +1,7 @@
 import ts from 'typescript'
 import { stubHelpers } from './stubs.ts'
 import { waitHelper } from './waits.ts'
+import { resetHelpers } from './reset-mocks.ts'
 import { anchorOf, type Anchored } from './index.ts'
 
 type Edit = { start: number; end: number; text: string }
@@ -298,21 +299,41 @@ export function convertMocks(sf: ts.SourceFile) {
     const sameTracker = timerSetups.filter((setup) => scopeOf(setup) === scope || hook && scopes.get(scopeOf(setup)!))
     return sameTracker.length > 1 || !hook && timerSetups.some((setup) => scopes.get(scopeOf(setup)!))
   }
+  const discarded = (node: ts.Node) => {
+    const expression = ts.isAwaitExpression(node.parent) ? node.parent : node
+    return ts.isExpressionStatement(expression.parent) || ts.isArrowFunction(expression.parent) && expression.parent.body === expression && scopes.has(expression.parent)
+  }
+  const resetsName = fresh('mockResets')
+  let resets = false
+  walk(sf, n => {
+    if (!ts.isCallExpression(n)) return
+    const m = member(n.expression)
+    if (api(n.expression) === 'resetAllMocks' || m && ['mockReset', 'mockRestore'].includes(m.name) && spies.has(spySymbol(m.owner)!)) resets = true
+  })
+  const creation = (n: ts.Node, kind: string, method: 'fn' | 'method', args: string[], override?: string) => {
+    const owner = tracker(n)
+    if (!resets) return `${owner}.${method}(${args.join(', ')})`
+    const dispose = scopeOf(n) ? `(cleanup${/\.[cm]?tsx?$/.test(sf.fileName) ? ': () => void' : ''}) => ${resetsName}.onCleanup(${owner.slice(0, -5)}, cleanup)` : 'undefined'
+    return `${resetsName}.${method}(${owner}, '${kind}', ${dispose}${args.length ? `, ${args.join(', ')}` : method === 'fn' && override ? ', undefined' : ''}${override ? `, ${override}` : ''})`
+  }
   const visit = (n: ts.Node): void => {
     if (ts.isTypeNode(n) || ts.isImportDeclaration(n)) return
     ts.forEachChild(n, visit)
     if (ts.isCallExpression(n)) {
+      if (resets && autoFactories.has(symbol(n.expression)!)) { replace(n, `${resetsName}.adopt(${render(n)})`); return }
       const method = api(n.expression)
       const m = member(n.expression)
       const args = n.arguments.map(render)
       if (method !== undefined) {
         if (n.typeArguments?.length || n.arguments.some(ts.isSpreadElement)) { todo(n, 'mock type arguments or spread arguments need a manual Node signature'); return }
         if (method === 'fn' && args.length <= 1) {
-          replace(n, `${tracker(n)}.fn(${args.join(', ')})`)
+          replace(n, creation(n, frameworkKind(m!.owner)!, 'fn', args))
         } else if (!scopeOf(n)) {
           // Module mocks have their own advice: they are not side effects to move, but imports to load with mockImport.
           todo(n, ['mock', 'doMock', 'resetModules', 'hoisted', 'unmock', 'requireActual', 'importActual'].includes(method) ? hints[method] ?? hints.mock!
             : 'move side effects into beforeEach or an intent using t.mock; declaration/worker-scoped mocks can leak across files')
+        } else if (resets && ['resetAllMocks', 'clearAllMocks', 'restoreAllMocks'].includes(method) && !args.length && discarded(n)) {
+          replace(n, `${resetsName}.all('${frameworkKind(m!.owner)}', '${method === 'resetAllMocks' ? 'reset' : method === 'clearAllMocks' ? 'clear' : 'restoreMethod'}')`)
         } else if (['waitFor', 'waitUntil'].includes(method) && frameworkKind(m!.owner) === 'vi') {
           if (args.length < 1 || args.length > 2 || timerSetups.length) {
             todo(n, 'polling needs a callback and optional timeout/options; fake-timer polling requires an explicit t.clock advance loop')
@@ -332,7 +353,7 @@ export function convertMocks(sf: ts.SourceFile) {
             replace(n, `${stubsName}(${tracker(n).slice(0, -5)}).${method}(${args.join(', ')})`)
           }
         } else if (method === 'spyOn' && args.length === 2) {
-          replace(n, `${tracker(n)}.method(${args.join(', ')})`)
+          replace(n, creation(n, frameworkKind(m!.owner)!, 'method', args))
         } else if (method === 'useFakeTimers' && repeatedTimers(n)) {
           todo(n, 'Node enable throws when timers are already enabled; combine fake timer setup in one beforeEach')
         } else if (method === 'useFakeTimers' && args.length <= 1 && clockOptions(n.arguments[0]) !== undefined) {
@@ -360,8 +381,8 @@ export function convertMocks(sf: ts.SourceFile) {
         const arg = n.arguments[0]!
         const literal = ts.isStringLiteralLike(arg) || ts.isNumericLiteral(arg) || ts.isBigIntLiteral(arg) || [ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword, ts.SyntaxKind.NullKeyword].includes(arg.kind)
         const capture = m.name !== 'mockImplementation' && !literal
-        const creation = `${tracker(n)}.fn(${implementation(m.name, capture ? value : args[0]!)})`
-        replace(n, capture ? `((${value}) => ${creation})(${args[0]})` : creation)
+        const created = resets ? creation(n, frameworkKind(member(direct.expression)!.owner)!, 'fn', [], implementation(m.name, capture ? value : args[0]!)) : `${tracker(n)}.fn(${implementation(m.name, capture ? value : args[0]!)})`
+        replace(n, capture ? `((${value}) => ${created})(${args[0]})` : created)
       } else if (s && spies.has(s) && standalone && ['mockImplementation', 'mockReturnValue', 'mockImplementationOnce', 'mockReturnValueOnce'].includes(m.name) && args.length === 1) {
         let loop = false
         for (let p: ts.Node | undefined = n.parent; p && p !== scopeOf(n); p = p.parent) if (ts.isIterationStatement(p, false) || ts.isFunctionLike(p)) loop = true
@@ -374,6 +395,8 @@ export function convertMocks(sf: ts.SourceFile) {
           const change = `${capture ? receiver : render(m.owner)}.mock.${m.name.endsWith('Once') ? 'mockImplementationOnce' : 'mockImplementation'}(${implementation(m.name, capture ? value : args[0]!)})`
           replace(n, capture ? `void ((${receiver}, ${value}) => ${change})(${render(m.owner)}, ${args[0]})` : change)
         }
+      } else if (resets && s && spies.has(s) && discarded(n) && ['mockReset', 'mockRestore'].includes(m.name) && !args.length && scopeOf(n)) {
+        replace(n, `${resetsName}.reset(${render(m.owner)}, ${m.name === 'mockRestore'})`)
       } else if (s && spies.has(s) && standalone && m.name === 'mockClear' && !args.length) {
         replace(n, `${render(m.owner)}.mock.resetCalls()`)
       } else if (args.length === 1 && ['mockImplementation', 'mockReturnValue', 'mockResolvedValue', 'mockRejectedValue'].includes(m.name) && spyOnCall(m.owner) && scopeOf(n)) {
@@ -383,7 +406,7 @@ export function convertMocks(sf: ts.SourceFile) {
         const arg = n.arguments[0]!
         const literal = ts.isStringLiteralLike(arg) || ts.isNumericLiteral(arg) || ts.isBigIntLiteral(arg) || [ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword, ts.SyntaxKind.NullKeyword].includes(arg.kind)
         const capture = m.name !== 'mockImplementation' && !literal
-        const method = `${tracker(n)}.method(${object}, ${key}, ${implementation(m.name, capture ? value : args[0]!)})`
+        const method = resets ? creation(n, frameworkKind(member((m.owner as ts.CallExpression).expression)!.owner)!, 'method', [object!, key!], implementation(m.name, capture ? value : args[0]!)) : `${tracker(n)}.method(${object}, ${key}, ${implementation(m.name, capture ? value : args[0]!)})`
         // A statement starting with `(` would continue the previous line's expression without a semicolon.
         replace(n, capture ? `${standalone ? 'void ' : ''}((${value}) => ${method})(${args[0]})` : method)
       } else todo(n, hints[m.name] ?? 'spy chaining, return values or this mock method need a manual Node conversion')
@@ -418,5 +441,6 @@ export function convertMocks(sf: ts.SourceFile) {
   const global = [...trackers.values()].includes(undefined)
   const stubs = stubsUsed ? { name: stubsName, code: stubHelpers(stubsName, fresh('createIntentStubs'), fresh('intentStubStates'), /\.[cm]?tsx?$/.test(sf.fileName)) } : undefined
   const wait = waitUsed ? waitHelper(waitName, /\.[cm]?tsx?$/.test(sf.fileName)) : undefined
-  return { edits, notes, tools, global, globalName, contextName, stubs, wait }
+  const reset = resets ? { name: resetsName, code: resetHelpers(resetsName, /\.[cm]?tsx?$/.test(sf.fileName)) } : undefined
+  return { edits, notes, tools, global, globalName, contextName, stubs, wait, reset }
 }

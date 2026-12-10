@@ -4,7 +4,7 @@ Source of truth for build progress. Each task names its verification. Spec: `prd
 
 Run everything from the repo root:
 
-- `pnpm test` - self-hosted suite (Intended running its own tests): 399 intents
+- `pnpm test` - self-hosted suite (Intended running its own tests): 408 intents
 - `pnpm typecheck` - `tsc --noEmit`, including the type-level tests
 - `pnpm e2e` - Playwright suites for `examples/shop` (20 intents), `site` (10 intents) and the HTML report (`packages/playwright`, 6 intents), plus the VS Code extension in real VS Code 1.96 and stable (`packages/vscode`, 3 intents)
 - `pnpm bench` - synthetic benchmark
@@ -147,7 +147,7 @@ These are reported as TODOs today (full list in `packages/codemod/README.md`):
 - [x] `vi.hoisted`: top-level inline setup runs before factories and project-local imports, preserving destructuring, async callbacks and setup order. Factories can read later hoisted declarations or close over later ordinary bindings. Unsafe eager reads of ordinary bindings remain TODOs with migration guidance. *Verify:* `packages/codemod/test/module-mocks.intent.ts` (real Vitest before conversion, both pools, initialization order and unsupported cases).
 - [x] `vi.stubGlobal` / `vi.stubEnv` and their `unstubAllGlobals` / `unstubAllEnvs` calls: per-intent state preserves original descriptors and environment values, explicit restore cycles and automatic `t.cleanup` after hooks, including on failure. Unsafe lifetimes, concurrency, chaining and bundler envs remain TODOs. *Verify:* `packages/codemod/test/stubs.intent.ts` (real Vitest, both pools, hooks and failures, JavaScript/CommonJS, symbols, booleans and unsupported cases).
 - [x] `vi.waitFor` / `vi.waitUntil`: generated real-timer polling uses `t.signal`, preserves retry/stop behavior, result values, options, async non-overlap and last-error diagnostics, and bounds callbacks that never settle. Timers and listeners are removed on settlement or abort. Worker-scoped and fake-timer polling remain TODOs. *Verify:* `packages/codemod/test/waits.intent.ts` (real Vitest, both pools, timeout abortion, async deadlines, JavaScript/CommonJS and unsupported cases).
-- [ ] `mockRestore`, `mockReset` and `resetAllMocks` with Jest's semantics, where Node's differ (history kept, implementations restored).
+- [x] `mockRestore`, `mockReset` and `resetAllMocks`: generated helpers clear history and pending once calls, preserve Jest/Vitest implementation differences, and restore own/inherited/symbol method descriptors. Bulk resets cover registered file-local mocks and automocked exports; hooks and failure cleanup retain per-intent isolation. Unknown/external factories and reset return-value chains remain manual. *Verify:* `packages/codemod/test/resets.intent.ts` (real Jest and Vitest, both pools, automocks, TypeScript/CommonJS, descriptors and cleanup after hooks/failures).
 - [ ] `mock.results`, `mock.instances` and `mock.contexts`, and several once implementations queued on one spy.
 - [ ] Mocha `this.skip()` (becomes `return` today, so the intent passes instead of skipping) and `this.retries()`.
 - [ ] `describe.each` with a template table, or a title that is not a string literal.
