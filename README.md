@@ -97,7 +97,7 @@ feature('Checkout', () => {
 | `then` | Soft: every `then` runs, so one run shows every broken outcome. |
 | Failures | A failing `given`/`when` blocks the remaining steps. |
 | Errors you expect | `.when.catching(title, fn)` puts `error` in the context. |
-| Tools | Steps get `(ctx, t)`. `t.cleanup(fn)`, `t.signal`, `t.attach(name, path)`, `t.namespace`, `t.worker`, `t.random()`, `t.mock`. |
+| Tools | Steps get `(ctx, t)`. `t.cleanup(fn)`, `t.signal`, `t.attach(name, path)`, `t.namespace`, `t.worker`, `t.random()`, `t.mock`, `t.clock`. |
 | Single step | `intent('adds', () => expect(add(1, 2)).toBe(3))` for pure checks. |
 | Table | `intent.each(rows)('adds $a and $b', ({ a, b, sum }) => expect(a + b).toBe(sum))`, or chain steps: `intent.each(rows)('withdraw $amount').given(...)` |
 | Assertions | `expect` has the Jest/Vitest matchers (`toEqual`, `toStrictEqual`, `toMatchObject`, `toContain`, `toContainEqual`, `toHaveProperty`, `toThrow`, number comparisons, ...) and asymmetric matchers inside any compared value: `expect(user).toEqual({ id: expect.any(Number), tags: expect.arrayContaining(['admin']) })`. Also `anything`, `objectContaining`, `stringContaining`, `stringMatching`, `closeTo` and `expect.not.*`. Diffs only mark what really differs. |
@@ -109,23 +109,23 @@ feature('Checkout', () => {
 
 ### Mocks and fake timers
 
-`t.mock` is Node's built-in mock tracker (`node:test`), private to the intent and restored when it ends, after its cleanups. No library needed.
+`t.mock` is Node's built-in mock tracker (`node:test`), private to the intent. `t.clock` adds async fake timers on top of that tracker. Both are restored when the intent ends, after its cleanups. No library needed.
 
 ```ts
 intent('a retry waits a second')
   .given('fake timers and a flaky fetch', (_, t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] })
+    t.clock.install()
     const fetch = t.mock.fn(async () => ({ ok: false }))
-    return { fetch, tick: (ms: number) => t.mock.timers.tick(ms) }
+    return { fetch }
   })
-  .when('the client retries', ({ fetch, tick }) => {
+  .when('the client retries', async ({ fetch }, t) => {
     void retry(fetch)
-    tick(1_000)
+    await t.clock.tickAsync(1_000)
   })
   .then('it fetched twice', ({ fetch }) => expect(fetch.mock.callCount()).toBe(2))
 ```
 
-Use `t.mock.fn()` for spies and stubs, `t.mock.method(obj, 'name', impl)` to replace a method, and `t.mock.timers` for `setTimeout`, `setInterval` and `Date`. Module mocking (`t.mock.module`) needs Node's `--experimental-test-module-mocks` flag. Sinon and other libraries work too.
+Use `t.mock.fn()` for spies and stubs and `t.mock.method(obj, 'name', impl)` to replace a method. `t.clock.install()` fakes `setTimeout`, `setInterval`, `setImmediate`, their clear functions, and `Date`, starting at the current time. `tickAsync(ms)` runs timers in deadline order and settles promise continuations between callbacks. Intended's own timeouts stay real. See [clock tools](docs/writing-intents.md#mocks-and-time) for the full API. Module mocking (`t.mock.module`) needs Node's `--experimental-test-module-mocks` flag.
 
 ### Snapshots
 
@@ -192,14 +192,14 @@ The [Intended extension](packages/vscode) puts intents in VS Code's Testing view
 
 Medians of 5 runs after a warm-up, on an Apple M1 with 8 cores and Node 22.22. Lower is better.
 
-**A real project.** `pnpm bench:realworld` converts [radashi](https://github.com/radashi-org/radashi)'s own test suite with `intended-codemod`, then times the 141 of 158 files (673 tests) that convert without a manual TODO under each runner.
+**A real project.** `pnpm bench:realworld` converts [radashi](https://github.com/radashi-org/radashi)'s own test suite with `intended-codemod`, then times the 151 of 158 files (743 tests) that convert without a manual TODO under each runner.
 
-| Runner | radashi, 141 files, 673 tests |
+| Runner | radashi, 151 files, 743 tests |
 | --- | ---: |
-| Intended (default) | **814 ms** |
-| Vitest 5.1, isolation off (`--no-isolate`) | 867 ms |
-| Vitest 5.1 (default) | 4279 ms |
-| Vitest 2.1, the version radashi uses | 9541 ms |
+| Intended (default) | **855 ms** |
+| Vitest 5.1, isolation off (`--no-isolate`) | 909 ms |
+| Vitest 5.1 (default) | 4606 ms |
+| Vitest 2.1, the version radashi uses | 10242 ms |
 
 Intended reuses a worker across files ([ADR 0004](docs/adr/0004-workers-keep-registries.md)), as Vitest does with isolation off, so that row is the like-for-like comparison. Vitest's default starts a fresh environment for every file.
 

@@ -80,7 +80,7 @@ There is no `let cart` for every test to share. `twoTees` returns the cart, and 
 - **No shared mutable state.** Steps return what they create, so intents do not share closures. That is what lets them run in parallel safely, across threads or processes, without `beforeEach` resets.
 - **Every outcome in one run.** `then` steps are soft: all of them run, so one run shows every broken outcome instead of stopping at the first.
 - **The `expect` you know.** The Jest and Vitest matchers, asymmetric matchers, `resolves`/`rejects`, spy matchers (on Node mocks and Jest-style mocks) and inline snapshots. See [Assertions](assertions.md).
-- **No build step, no dependencies.** Node 22.18+ runs `.intent.ts` files directly. Intended has no runtime dependencies; mocks and fake timers are Node's own.
+- **No build step, no dependencies.** Node 22.18+ runs `.intent.ts` files directly. Intended has no runtime dependencies: mocks are Node's own, and `t.clock` adds async fake timers on top of Node's.
 - **Reuse without hooks.** A step like `twoTees` is a value: share it across files, give it parameters, or group several into one with `steps()`. See [Writing intents](writing-intents.md).
 - **Built for agents and editors.** A versioned NDJSON event stream, stable ids, exact rerun commands, `list --json` and an MCP server. The VS Code extension shows every intent and step. See [Agents and editors](agents.md).
 - **Browser tests in the same runner.** [`@intendedjs/playwright`](../packages/playwright/README.md) gives each intent a fresh browser context and attaches a screenshot and an accessibility snapshot to every failure.
@@ -89,14 +89,14 @@ There is no `let cart` for every test to share. `twoTees` returns the cart, and 
 
 Medians of 5 runs after a warm-up, on an Apple M1 with 8 cores and Node 22.22. Every number comes from a script in the repository, so you can run it on your own machine.
 
-**A real project.** [radashi](https://github.com/radashi-org/radashi)'s own test suite, converted with the codemod. Timed on the 141 of 158 files (673 tests) that convert with no manual change, so every runner runs the same tests (`pnpm bench:realworld`).
+**A real project.** [radashi](https://github.com/radashi-org/radashi)'s own test suite, converted with the codemod. Timed on the 151 of 158 files (743 tests) that convert with no manual change, so every runner runs the same tests (`pnpm bench:realworld`).
 
 | Runner | Time |
 | --- | ---: |
-| Intended (default) | **814 ms** |
-| Vitest 5.1, isolation off | 867 ms |
-| Vitest 5.1 (default) | 4279 ms |
-| Vitest 2.1, the version radashi uses | 9541 ms |
+| Intended (default) | **855 ms** |
+| Vitest 5.1, isolation off | 909 ms |
+| Vitest 5.1 (default) | 4606 ms |
+| Vitest 2.1, the version radashi uses | 10242 ms |
 
 **Browser.** 120 page tests (load a page, click, check the text) against Playwright Test 1.65 (`pnpm bench:browser`).
 
@@ -110,7 +110,7 @@ Medians of 5 runs after a warm-up, on an Apple M1 with 8 cores and Node 22.22. E
 
 What the numbers mean:
 
-- Intended reuses a worker across files ([why](adr/0004-workers-keep-registries.md)), as Vitest does with isolation off. That row is the like-for-like comparison: Intended is about 7% faster. Vitest's default starts a fresh environment for each file, which takes 5.3 times as long on this suite.
+- Intended reuses a worker across files ([why](adr/0004-workers-keep-registries.md)), as Vitest does with isolation off. That row is the like-for-like comparison: Intended is about 6% faster. Vitest's default starts a fresh environment for each file, which takes 5.4 times as long on this suite.
 - These are cold runs of the whole suite. In watch mode, Vitest's module graph reruns only what changed and is very fast.
 - One machine, one project. Run the scripts on yours.
 
@@ -120,9 +120,9 @@ What the numbers mean:
 npx @intendedjs/codemod 'src/**/*.test.ts'
 ```
 
-The [codemod](../packages/codemod/README.md) rewrites Jest, Vitest, Mocha and `node:test` files into plain Intended code: `describe` becomes `feature`, `beforeEach` becomes a reusable step, `vi.fn`/`jest.fn` and `spyOn` become `t.mock`, fake timers become Node's timers, and `done` callbacks become promises. For TypeScript projects it writes an `intended.config.ts` that keeps extensionless imports working. Anything it cannot convert exactly is commented out and listed as a TODO with its line, so nothing changes silently.
+The [codemod](../packages/codemod/README.md) rewrites Jest, Vitest, Mocha and `node:test` files into plain Intended code: `describe` becomes `feature`, `beforeEach` becomes a reusable step, `vi.fn`/`jest.fn` and `spyOn` become `t.mock`, fake timers (the async ones too) become `t.clock`, and `done` callbacks become promises. For TypeScript projects it writes an `intended.config.ts` that keeps extensionless imports working. Anything it cannot convert exactly is commented out and listed as a TODO with its line, so nothing changes silently.
 
-On radashi it converted all 158 files. 141 needed no manual change at all. The other 17 had 37 TODOs between them, most of them fake-timer calls such as `advanceTimersByTimeAsync`, which have no exact Node equivalent. Outside the tests, the project needed `transformTypes: true` for one class with a parameter property, and a stand-in for its Vite alias to its own package name, which a bundler-free runner does not read.
+On radashi it converted all 158 files. 151 needed no manual change at all. The other 7 had 13 TODOs between them, such as `vi.resetModules`, `vi.clearAllMocks` and a `describe.each` with computed rows. Outside the tests, the project needed `transformTypes: true` for one class with a parameter property, and a stand-in for its Vite alias to its own package name, which a bundler-free runner does not read.
 
 ## When not to switch
 
@@ -130,7 +130,6 @@ Intended is a good fit for Node code: libraries, services, APIs and browser flow
 
 - **Your tests render components with JSX or need a DOM.** Intended runs Node's type stripping, not a bundler, so JSX does not run and there is no jsdom or happy-dom environment. Test the real page with `@intendedjs/playwright` instead.
 - **You rely on module mocking.** `vi.mock` and `jest.mock` are hoisted above imports. Node's module mocks need `--experimental-test-module-mocks` and are not hoisted, so the codemod leaves them as TODOs. Dependency injection converts cleanly.
-- **Your tests lean on async timer draining.** `advanceTimersByTimeAsync`, `runAllTimersAsync` and friends have no Node equivalent. Tick and await explicitly.
 - **Your imports depend on a bundler.** Vite plugins, aliases and tsconfig `paths` are not read. Extensionless imports work with `resolveExtensions`, and `enum` with `transformTypes` (see [Configuration](configuration.md)).
 - **You cannot use Node 22.18 or later.** Intended needs its built-in TypeScript support.
 - **You need a stable 1.0 API today.** Intended is pre-release, and the API may still change.
