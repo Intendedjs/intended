@@ -192,14 +192,14 @@ The [Intended extension](packages/vscode) puts intents in VS Code's Testing view
 
 Medians of 5 runs after a warm-up, on an Apple M1 with 8 cores and Node 22.22. Lower is better.
 
-**A real project.** `pnpm bench:realworld` converts [radashi](https://github.com/radashi-org/radashi)'s own test suite with `intended-codemod`, then times the 139 of 158 files (658 tests) that convert without a manual TODO under each runner.
+**A real project.** `pnpm bench:realworld` converts [radashi](https://github.com/radashi-org/radashi)'s own test suite with `intended-codemod`, then times the 141 of 158 files (673 tests) that convert without a manual TODO under each runner.
 
-| Runner | radashi, 139 files, 658 tests |
+| Runner | radashi, 141 files, 673 tests |
 | --- | ---: |
-| Intended (default) | **840 ms** |
-| Vitest 5.1, isolation off (`--no-isolate`) | 924 ms |
-| Vitest 5.1 (default) | 4624 ms |
-| Vitest 2.1, the version radashi uses | 10811 ms |
+| Intended (default) | **814 ms** |
+| Vitest 5.1, isolation off (`--no-isolate`) | 867 ms |
+| Vitest 5.1 (default) | 4279 ms |
+| Vitest 2.1, the version radashi uses | 9541 ms |
 
 Intended reuses a worker across files ([ADR 0004](docs/adr/0004-workers-keep-registries.md)), as Vitest does with isolation off, so that row is the like-for-like comparison. Vitest's default starts a fresh environment for every file.
 
