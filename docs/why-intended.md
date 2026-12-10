@@ -89,14 +89,14 @@ There is no `let cart` for every test to share. `twoTees` returns the cart, and 
 
 Medians of 5 runs after a warm-up, on an Apple M1 with 8 cores and Node 22.22. Every number comes from a script in the repository, so you can run it on your own machine.
 
-**A real project.** [radashi](https://github.com/radashi-org/radashi)'s own test suite, converted with the codemod. Timed on the 151 of 158 files (743 tests) that convert with no manual change, so every runner runs the same tests (`pnpm bench:realworld`).
+**A real project.** [radashi](https://github.com/radashi-org/radashi)'s own test suite, converted with the codemod. Timed on the 153 of 158 files (754 tests) that convert with no manual change, so every runner runs the same tests (`pnpm bench:realworld`).
 
 | Runner | Time |
 | --- | ---: |
-| Intended (default) | **855 ms** |
-| Vitest 5.1, isolation off | 909 ms |
-| Vitest 5.1 (default) | 4606 ms |
-| Vitest 2.1, the version radashi uses | 10242 ms |
+| Intended (default) | **810 ms** |
+| Vitest 5.1, isolation off | 883 ms |
+| Vitest 5.1 (default) | 4208 ms |
+| Vitest 2.1, the version radashi uses | 9153 ms |
 
 **Browser.** 120 page tests (load a page, click, check the text) against Playwright Test 1.65 (`pnpm bench:browser`).
 
@@ -110,7 +110,7 @@ Medians of 5 runs after a warm-up, on an Apple M1 with 8 cores and Node 22.22. E
 
 What the numbers mean:
 
-- Intended reuses a worker across files ([why](adr/0004-workers-keep-registries.md)), as Vitest does with isolation off. That row is the like-for-like comparison: Intended is about 6% faster. Vitest's default starts a fresh environment for each file, which takes 5.4 times as long on this suite.
+- Intended reuses a worker across files ([why](adr/0004-workers-keep-registries.md)), as Vitest does with isolation off. That row is the like-for-like comparison: Intended is 6 to 10% faster across our runs. Vitest's default starts a fresh environment for each file, which takes 5.2 times as long on this suite.
 - These are cold runs of the whole suite. In watch mode, Vitest's module graph reruns only what changed and is very fast.
 - One machine, one project. Run the scripts on yours.
 
@@ -122,7 +122,7 @@ npx @intendedjs/codemod 'src/**/*.test.ts'
 
 The [codemod](../packages/codemod/README.md) rewrites Jest, Vitest, Mocha and `node:test` files into plain Intended code: `describe` becomes `feature`, `beforeEach` becomes a reusable step, `vi.fn`/`jest.fn` and `spyOn` become `t.mock`, fake timers (the async ones too) become `t.clock`, and `done` callbacks become promises. For TypeScript projects it writes an `intended.config.ts` that keeps extensionless imports working. Anything it cannot convert exactly is commented out and listed as a TODO with its line, so nothing changes silently.
 
-On radashi it converted all 158 files. 151 needed no manual change at all. The other 7 had 13 TODOs between them, such as `vi.resetModules`, `vi.clearAllMocks` and a `describe.each` with computed rows. Outside the tests, the project needed `transformTypes: true` for one class with a parameter property, and a stand-in for its Vite alias to its own package name, which a bundler-free runner does not read.
+On radashi it converted all 158 files. 153 needed no manual change at all. The other 5 had 10 TODOs between them, such as `vi.resetModules`, a `describe.each` with computed rows, and fake timers set up outside any test. Outside the tests, the project needed `transformTypes: true` for one class with a parameter property, and a stand-in for its Vite alias to its own package name, which a bundler-free runner does not read.
 
 ## When not to switch
 
