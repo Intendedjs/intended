@@ -22,6 +22,20 @@ for (const extension of ['ts', 'mts', 'tsx']) {
   })
 }
 
+intent('the CLI turns on transformTypes when the project uses parameter properties, so converted tests load', async (_, t) => {
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  mkdirSync(join(dir, 'src'))
+  writeFileSync(join(dir, 'src', 'box.ts'), 'export class Box { constructor(public value: number) {} }\n')
+  writeFileSync(join(dir, 'src', 'types.d.ts'), 'declare enum Ambient { A }\n')
+  writeFileSync(join(dir, 'box.test.ts'), "import { Box } from './src/box'\ntest('box', () => { expect(new Box(1).value).toBe(1) })\n")
+  const out = execFileSync(process.execPath, [CODEMOD_CLI, 'box.test.ts'], { cwd: dir, encoding: 'utf8' })
+  expect(out).toContain('create  intended.config.ts (resolveExtensions: true, transformTypes: true: src/box.ts uses enums or parameter properties)')
+  expect(readFileSync(join(dir, 'intended.config.ts'), 'utf8')).toContain('defineConfig({ resolveExtensions: true, transformTypes: true })')
+  const run = await runEvents(dir)
+  expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 1, failed: 0 })
+})
+
 for (const extension of ['ts', 'mts', 'js', 'mjs']) {
   intent(`the CLI preserves an existing ${extension} config and reports the opt-in`, async (_, t) => {
     const dir = tempProject(t)

@@ -3,6 +3,7 @@ import { existsSync, globSync, readFileSync, renameSync, writeFileSync } from 'n
 import { sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { intentFileName, transform } from './index.ts'
+import { needsTransformTypes } from './transform-types.ts'
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -62,12 +63,17 @@ for (const file of files) {
 if (convertedTypeScript) {
   // Like the input globs and Intended itself, config paths are relative to the working directory.
   const config = globSync('intended.config.*')[0]
+  // Enums and parameter properties anywhere the tests may import need Node's type transform, not just stripping.
+  const skip = (f: string) => /(^|[\\/])(node_modules|dist|build|coverage|\.git)$/.test(f)
+  const typed = globSync('**/*.{ts,mts,cts,tsx}', { exclude: skip }).filter((f) => !/\.d\.[cm]?ts$/.test(f)).sort()
+    .find((f) => needsTransformTypes(readFileSync(f, 'utf8'), f))?.split(sep).join('/')
+  const options = `resolveExtensions: true${typed ? ', transformTypes: true' : ''}`
   if (config) {
-    process.stdout.write(`  TODO  ${config}: add resolveExtensions: true for TypeScript imports\n`)
+    process.stdout.write(`  TODO  ${config}: add ${options} for TypeScript imports${typed ? ` (${typed} uses enums or parameter properties)` : ''}\n`)
     todos++
   } else {
-    writeFileSync('intended.config.ts', "import { defineConfig } from 'intended'\n\nexport default defineConfig({ resolveExtensions: true })\n")
-    process.stdout.write('create  intended.config.ts (resolveExtensions: true)\n')
+    writeFileSync('intended.config.ts', `import { defineConfig } from 'intended'\n\nexport default defineConfig({ ${options} })\n`)
+    process.stdout.write(`create  intended.config.ts (${options}${typed ? `: ${typed} uses enums or parameter properties` : ''})\n`)
   }
 }
 if (problems) {
