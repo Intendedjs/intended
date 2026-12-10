@@ -6,7 +6,7 @@ import { addToCart, aUser, loggedIn, shop } from '../e2e/support.ts'
 // Run it with: npx intended --config intended.seeded.config.ts
 intent('the pro discount is shown on the cart', { tags: ['seeded'] })
   .given(shop)
-  .and(browser())
+  .and(browser({ trace: 'retain-on-failure' }))
   .and(aUser({ plan: 'pro' }))
   .and(loggedIn())
   .when(addToCart('Logo tee', 'Canvas cap'))

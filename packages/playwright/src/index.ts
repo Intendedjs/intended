@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type LaunchOptions, type Page } from '@playwright/test'
 import { artifactPath, defineEnvironment, registerInternalDir, step, type Status, type Step, type Tools } from 'intended'
+import { tracePolicy, type TraceMode } from './tracing.ts'
 
 export { expect } from '@playwright/test'
 export type { Page, BrowserContext, Browser, Locator } from '@playwright/test'
@@ -22,30 +23,33 @@ export const browserInstance = defineEnvironment('browserInstance', {
 })
 
 export type BrowserOptions = BrowserContextOptions & {
-  /** Record a Playwright trace (kept only on failure). Default true. */
-  trace?: boolean
+  /** Default: 'on-first-retry'. true records every attempt and keeps failures; false disables traces. */
+  trace?: TraceMode
 }
 
 type BrowserCtx = { page: Page; context: BrowserContext }
 
 /**
  * A fresh, isolated browser context and page for this intent: `{ page, context }`.
- * On failure it keeps a trace, a screenshot and an accessibility snapshot, attached to the result.
+ * On failure it keeps a screenshot and an accessibility snapshot, plus a trace when recording.
  */
 export function browser(options: BrowserOptions = {}): Step<{}, Promise<BrowserCtx>> {
-  const { trace = true, ...contextOptions } = options
+  const { trace = 'on-first-retry', ...contextOptions } = options
   return step('a fresh browser page', async (_ctx: {}, t: Tools) => {
     const { browserInstance: b } = await browserInstance.run({}, t)
     const context = await b.newContext(contextOptions)
-    if (trace) await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
+    const { record } = tracePolicy(trace, t.attempt, false)
+    if (record) await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
     const page = await context.newPage()
     const consoleErrors: string[] = []
     page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()))
     page.on('pageerror', (e) => consoleErrors.push(e.message))
     t.cleanup(async ({ status }) => {
       try {
-        if (FAILING.has(status)) await keepEvidence(t, page, context, trace, consoleErrors)
-        else if (trace) await context.tracing.stop()
+        const failed = FAILING.has(status)
+        if (failed) await keepEvidence(t, page, consoleErrors)
+        if (tracePolicy(trace, t.attempt, failed).keep) await attach(t, 'trace', 'trace.zip', (p) => context.tracing.stop({ path: p }), 'application/zip')
+        else if (record) await context.tracing.stop()
       } finally {
         await context.close()
       }
@@ -54,20 +58,20 @@ export function browser(options: BrowserOptions = {}): Step<{}, Promise<BrowserC
   })
 }
 
-async function keepEvidence(t: Tools, page: Page, context: BrowserContext, trace: boolean, consoleErrors: string[]) {
-  const attach = async (name: string, file: string, write: (path: string) => Promise<unknown>, contentType: string) => {
-    const path = artifactPath(t, file)
-    try {
-      await write(path)
-      t.attach(name, path, contentType)
-    } catch {
-      // The page may be gone (crash, closed context); keep whatever evidence we can.
-    }
+async function attach(t: Tools, name: string, file: string, write: (path: string) => Promise<unknown>, contentType: string) {
+  const path = artifactPath(t, file)
+  try {
+    await write(path)
+    t.attach(name, path, contentType)
+  } catch {
+    // The page may be gone (crash, closed context); keep whatever evidence we can.
   }
-  await attach('aria-snapshot', 'aria-snapshot.yml', async (p) => writeFileSync(p, `# ${page.url()}\n${await page.locator('body').ariaSnapshot({ timeout: 2_000 })}\n`), 'text/yaml')
-  await attach('screenshot', 'screenshot.png', (p) => page.screenshot({ path: p, timeout: 2_000 }), 'image/png')
-  if (consoleErrors.length) await attach('console-errors', 'console-errors.txt', async (p) => writeFileSync(p, consoleErrors.join('\n') + '\n'), 'text/plain')
-  if (trace) await attach('trace', 'trace.zip', (p) => context.tracing.stop({ path: p }), 'application/zip')
+}
+
+async function keepEvidence(t: Tools, page: Page, consoleErrors: string[]) {
+  await attach(t, 'aria-snapshot', 'aria-snapshot.yml', async (p) => writeFileSync(p, `# ${page.url()}\n${await page.locator('body').ariaSnapshot({ timeout: 2_000 })}\n`), 'text/yaml')
+  await attach(t, 'screenshot', 'screenshot.png', (p) => page.screenshot({ path: p, timeout: 2_000 }), 'image/png')
+  if (consoleErrors.length) await attach(t, 'console-errors', 'console-errors.txt', async (p) => writeFileSync(p, consoleErrors.join('\n') + '\n'), 'text/plain')
 }
 
 const sessions = new Map<string, Awaited<ReturnType<BrowserContext['storageState']>>>()
