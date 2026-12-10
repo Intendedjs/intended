@@ -250,8 +250,9 @@ intent
       ]),
     )
     .and('after a run, the Inspector shows the latest failure with its diff', ({ seen }) => {
-      expect(seen.explorer.latestFailure).toContain('a discount applies</h2>')
-      expect(seen.explorer.latestFailure).toContain('<h4>Expected</h4><pre class="expected">9</pre></div><div><h4>Received</h4><pre class="actual">10</pre>')
+      // Run All fails two intents in different files on parallel workers, so either can finish last.
+      expect(seen.explorer.latestFailure).toMatch(/(a discount applies|checking out)<\/h2>/)
+      expect(seen.explorer.latestFailure).toContain('<h4>Expected</h4>')
     })
     .and('running a feature from the explorer runs its intents', ({ seen }) =>
       expect(Object.keys(seen.explorerRun.results).filter((id) => !id.includes('::step:')).sort()).toEqual([`${CART}a discount applies`, `${CART}gift cards`, `${CART}totals add up`]),
@@ -259,7 +260,9 @@ intent
     .and('selecting an intent shows it, and Show Latest Failure goes back', ({ seen }) => {
       expect(seen.inspected).toContain('totals add up</h2>')
       expect(seen.inspected).not.toContain('Failure')
+      // After running only the Cart feature, its one failure is the latest.
       expect(seen.backToFailure).toContain('a discount applies</h2>')
+      expect(seen.backToFailure).toContain('<h4>Expected</h4><pre class="expected">9</pre></div><div><h4>Received</h4><pre class="actual">10</pre>')
     })
     .and('Intended Pro starts off, refuses an expired key, and a valid key unlocks Pro features until it is removed', ({ seen }) =>
       expect(seen.pro).toEqual({ before: null, expired: null, entered: { name: 'Test Team', seats: 3, plan: 'pro' }, allowed: true, removed: null }),
