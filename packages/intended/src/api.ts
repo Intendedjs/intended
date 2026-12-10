@@ -4,7 +4,7 @@ import { relative, resolve, sep } from 'node:path'
 import { readDurations, readLastRun, writeDurations, writeLastRun, type FailureRecord } from './cache.ts'
 import { affectedTestFiles, gitChangedFiles } from './changed.ts'
 import { findConfig, findFiles, loadConfig, type Config, type Pool, type RunSettings } from './config.ts'
-import { completeCoverage, merge, type Coverage } from './coverage.ts'
+import { completeCoverage, fromRaw, mergeRaw, type Coverage, type RawCoverage } from './coverage.ts'
 import { reconcileSnapshots, writeInlineSnapshots, type SnapshotReport, type SnapshotSummary } from './snapshots.ts'
 import type { FromWorker } from './worker.ts'
 import { FAILING, NOTABLE, SCHEMA_VERSION, type EventOf, type IntentMeta, type Isolation, type RunEvent, type Unversioned } from './events.ts'
@@ -271,11 +271,12 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
   const runId = `r_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
   const counts = { total: 0, passed: 0, failed: 0, skipped: 0, todo: 0, flaky: 0 }
   let coverage: Coverage | undefined
+  let rawCoverage: RawCoverage | undefined
   let snapshots: SnapshotSummary | undefined
   const snapshotReports: SnapshotReport[] = []
   const passed = new Set<string>()
   const onMessage = (m: FromWorker) => {
-    if (m.type === 'coverage') coverage = merge(coverage ?? {}, m.coverage)
+    if (m.type === 'coverage') rawCoverage = mergeRaw(rawCoverage ?? {}, m.coverage)
     else if (m.type === 'snapshot') snapshotReports.push(m.report)
   }
   let hadError = false
@@ -513,7 +514,7 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
       }
     }
   }
-  if (opts.coverage) coverage = await completeCoverage(coverage ?? {}, prep.root, prep.files, prep.config.coverage)
+  if (opts.coverage) coverage = await completeCoverage(fromRaw(rawCoverage ?? {}), prep.root, prep.files, prep.config.coverage)
   return finish(exitCode === 0 && hadError ? 1 : exitCode)
 }
 

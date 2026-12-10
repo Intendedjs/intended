@@ -4,7 +4,7 @@ Source of truth for build progress. Each task names its verification. Spec: `prd
 
 Run everything from the repo root:
 
-- `pnpm test` - self-hosted suite (Intended running its own tests): 189 intents
+- `pnpm test` - self-hosted suite (Intended running its own tests): 338 intents
 - `pnpm typecheck` - `tsc --noEmit`, including the type-level tests
 - `pnpm e2e` - Playwright suites for `examples/shop` (20 intents), `site` (10 intents) and the HTML report (`packages/playwright`, 6 intents), plus the VS Code extension in real VS Code 1.96 and stable (`packages/vscode`, 3 intents)
 - `pnpm bench` - synthetic benchmark
@@ -115,6 +115,47 @@ Test files below are in `packages/intended/test/` unless a path is given.
 - [x] Tests grouped by folder: the VS Code tree nests intent files under a node per folder, sorted folders first, and running a folder runs everything under it (the CLI already took folders). The shop's e2e tests live in `e2e/{api,auth,cart,ui}`. *Verify:* `packages/vscode/test/model.intent.ts` (folders) and the VS Code E2E (`auth/login.intent.ts`, folder run).
 - [x] Intended explorer in VS Code (its own activity bar container): Features (intents by feature across files, tag filter, run and debug from any row), Steps (each `steps()` group where it is defined, its uses and how each went) and an Inspector (the selected intent or latest failure: steps with times, failure with expected and received or a line diff, context, kept files, rerun command). `list --json` reports where each `steps()` group is defined (`group.defined`). *Verify:* `packages/vscode/test/explorer.intent.ts` (trees, results, Inspector page) and the VS Code E2E (both trees after Run All, a feature run from the explorer, Inspector on selection and latest failure); `reuse.intent.ts` (`group.defined`).
 - [x] Intended Pro licensing in VS Code: Ed25519-signed keys (`IPRO1-…`) checked offline, kept in secret storage, with Enter, Status and Remove commands, an `intended.pro` context key and a gate that offers Pro on locked features. `scripts/license.ts` makes the key pair and issues keys. *Verify:* `packages/vscode/test/license.intent.ts` (signing, tampering, expiry, the script) and the VS Code E2E (expired key refused, valid key unlocks, removal).
+
+## M9: Switching from Vitest and Jest
+
+- [x] `t.clock`: async fake timers (`tickAsync`, `nextAsync`, `runAllAsync`, `runOnlyPending`), `setTime`, `advanceWithRealTime`, `node:timers` exports faked too. The codemod converts every `vi`/`jest` timer call to it. *Verify:* `clock.intent.ts`, `packages/codemod/test/mocks.intent.ts`.
+- [x] Codemod: `clearAllMocks` becomes `resetCalls()` on each shared spy; `describe.each` and non-table `test.each` become `for` loops; TODO and NOTE lines point into the converted file. *Verify:* `packages/codemod/test/{mocks,each-loop,codemod}.intent.ts`.
+- [x] `transformTypes` drops imports used only as types, as tsc does; the codemod turns it on when the project uses enums or parameter properties. *Verify:* `elide-types.intent.ts`, `transform-types.intent.ts`, `codemod.intent.ts`.
+- [x] `expect.assertions(n)` and `expect.hasAssertions()`. *Verify:* `expect.intent.ts`.
+- [x] A duplicate title made in a loop says to put the index in the title (duplicates stay an error). *Verify:* `cli.intent.ts`.
+- [x] `mockImport`: module mocks without a flag, by loading the code under test in a fresh generation (ADR 0006). The codemod converts top-level `vi.mock`/`jest.mock(path, factory)`, `importOriginal`, `vi.importActual` and `jest.requireActual`. *Verify:* `mock-import.intent.ts` (both pools), `packages/codemod/test/module-mocks.intent.ts` (a Vitest suite converted and run).
+- [x] `alias` config for import aliases; the codemod copies tsconfig `paths` into it. *Verify:* `alias.intent.ts`, `codemod.intent.ts`.
+- [x] Coverage merges V8 ranges, not per-worker summaries: branches taken in different workers (or in a `mockImport` copy of a file) add up as in one worker, and a mock module's URL no longer stops a worker's coverage. *Verify:* `coverage.intent.ts` (two workers, `mockImport` copy).
+- [x] Real-world benchmark against the projects' own runners: `radashi` (Vitest) and `ts-pattern` (Jest). *Verify:* `pnpm bench:realworld` (numbers in the README and `docs/why-intended.md`).
+
+## Left to build
+
+Ordered by how many switching projects each one blocks. Each item says what done looks like.
+
+### Runtime
+
+- [ ] JSX and a DOM environment, the largest remaining blocker (React, Vue and Svelte component tests). Needs a JSX transform with no runtime dependency on a bundler, and a per-file or per-intent `jsdom`/`happy-dom` environment the user installs. Write an ADR first.
+- [ ] Module mocks for CommonJS code under test. `mockImport` reports CommonJS as an error today because `require` keeps one copy per file; this needs a `require` hook that tags each generation's copies.
+- [ ] Automock: `vi.mock(path)` / `jest.mock(path)` without a factory, generated from the real module's exports with every function a `mock.fn()`. Then the codemod can convert them.
+- [ ] Mocks that change per intent without a new `mockImport` call: a helper or documented pattern for `vi.doMock`, `vi.resetModules` and `vi.unmock`.
+- [ ] Vite `resolve.alias` and Jest `moduleNameMapper`: the codemod reads them into `alias` (simple string and `^prefix/(.*)$` forms) instead of leaving them to copy by hand.
+
+### Codemod
+
+These are reported as TODOs today (full list in `packages/codemod/README.md`):
+
+- [ ] `vi.hoisted`, and module mock factories that read variables declared later in the file.
+- [ ] `vi.stubGlobal` / `vi.stubEnv` and their `unstub*` calls, using `t.cleanup` to restore.
+- [ ] `vi.waitFor` / `vi.waitUntil`: needs an Intended helper, or a generated retry loop with `t.signal`.
+- [ ] `mockRestore`, `mockReset` and `resetAllMocks` with Jest's semantics, where Node's differ (history kept, implementations restored).
+- [ ] `mock.results`, `mock.instances` and `mock.contexts`, and several once implementations queued on one spy.
+- [ ] Mocha `this.skip()` (becomes `return` today, so the intent passes instead of skipping) and `this.retries()`.
+- [ ] `describe.each` with a template table, or a title that is not a string literal.
+
+### Proof
+
+- [ ] Convert and run more real projects: a Vitest project with `vi.mock`, a Jest project with `jest.mock` and `moduleNameMapper`, and a third suite in `bench:realworld` (`wildcards` is skipped today).
+- [ ] A 1.0 with a stable API, after publishing 0.x (see below).
 
 ## Needs a human
 

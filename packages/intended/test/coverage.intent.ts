@@ -1,7 +1,7 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { intent, feature, expect } from 'intended'
-import { aProject, cli } from './helpers.ts'
+import { aProject, cli, tempProject } from './helpers.ts'
 
 const TABLE = [
   'coverage       lines  branches  functions  uncovered lines',
@@ -54,4 +54,47 @@ feature('Coverage', () => {
       for (const line of res.stdout.trim().split('\n')) expect(() => JSON.parse(line)).not.toThrow()
     })
     .and('the table is on stderr', ({ res }) => expect(res.stderr).toContain(TABLE))
+
+  // Each run sees one side of the `if`; V8 reports only the block that differs from its function, a different one each time.
+  const cart = 'export const total = (n: number) => {\n  if (n > 0) return \'some\'\n  return \'empty\'\n}\n'
+  const write = (dir: string, files: Record<string, string>) => {
+    mkdirSync(join(dir, 'src'), { recursive: true })
+    writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text)
+  }
+  const row = (out: string) => out.split('\n').find((l) => l.startsWith('src/cart.ts'))?.replace(/ +/g, ' ')
+
+  intent('runs in different workers that take different branches add up, as one worker would', async (_, t) => {
+    const dir = tempProject(t)
+    write(dir, {
+      'src/cart.ts': cart,
+      'a.intent.ts': "import { intent, expect } from 'intended'\nimport { total } from './src/cart.ts'\nintent('a', () => expect(total(0)).toBe('empty'))\n",
+      'b.intent.ts': "import { intent, expect } from 'intended'\nimport { total } from './src/cart.ts'\nintent('b', () => expect(total(1)).toBe('some'))\n",
+    })
+    const one = await cli(dir, ['--coverage', '--workers', '1', '--reporter', 'compact'])
+    const two = await cli(dir, ['--coverage', '--workers', '2', '--reporter', 'compact'])
+    expect(row(one.stdout)).toBe('src/cart.ts 100.0% 100.0% 100.0%')
+    expect(row(two.stdout)).toBe(row(one.stdout))
+  })
+
+  intent('a mockImport copy of a file counts toward the file', async (_, t) => {
+    const dir = tempProject(t)
+    write(dir, {
+      'src/cart.ts': cart,
+      'src/db.ts': "export const load = () => 'real'\n",
+      'src/uses-db.ts': "import { load } from './db.ts'\nexport const read = () => load()\n",
+      't.intent.ts': [
+        "import { intent, expect, mockImport } from 'intended'",
+        "import { total } from './src/cart.ts'",
+        "const mocked = await mockImport(['./src/cart.ts', './src/uses-db.ts'], { './src/db.ts': { load: () => 'fake' } })",
+        "intent('real', () => expect(total(0)).toBe('empty'))",
+        "intent('mocked', () => { expect(mocked[0].total(1)).toBe('some'); expect(mocked[1].read()).toBe('fake') })",
+      ].join('\n'),
+    })
+    const res = await cli(dir, ['--coverage', '--reporter', 'compact'])
+    expect(res.code).toBe(0)
+    expect(row(res.stdout)).toBe('src/cart.ts 100.0% 100.0% 100.0%')
+    expect(res.stdout).toContain('src/uses-db.ts  100.0%')
+    expect(res.stderr).toBe('')
+  })
 })

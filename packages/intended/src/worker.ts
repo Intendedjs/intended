@@ -3,7 +3,7 @@ import { isMainThread, parentPort } from 'node:worker_threads'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { loadConfig } from './config.ts'
-import { startCoverage, takeCoverage, type Coverage } from './coverage.ts'
+import { startCoverage, takeCoverage, type RawCoverage } from './coverage.ts'
 import { SnapshotMatcher, type SnapshotReport } from './snapshots.ts'
 import { registry, toMeta, type IntentDef } from './dsl.ts'
 import { runtime, teardownWorkerEnvironments } from './env.ts'
@@ -57,7 +57,7 @@ export type FromWorker =
     }
   | { type: 'event'; event: Unversioned<RunEvent> }
   | { type: 'done' }
-  | { type: 'coverage'; coverage: Coverage }
+  | { type: 'coverage'; coverage: RawCoverage }
   | { type: 'snapshot'; report: SnapshotReport }
   | { type: 'bye' }
 
@@ -297,8 +297,12 @@ onMessage(async (msg) => {
       return runBatch(msg.ids, msg.files)
     case 'shutdown':
       await teardownWorkerEnvironments()
-      if (init?.coverage) send({ type: 'coverage', coverage: await takeCoverage(init.root) })
-      send({ type: 'bye' })
+      // bye even if coverage fails, or the coordinator waits out its grace period for this worker.
+      try {
+        if (init?.coverage) send({ type: 'coverage', coverage: await takeCoverage(init.root) })
+      } finally {
+        send({ type: 'bye' })
+      }
       if (isMainThread) process.disconnect?.()
       else parentPort!.close()
   }

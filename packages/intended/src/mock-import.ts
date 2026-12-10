@@ -43,7 +43,8 @@ export function registerModuleMocks() {
       const gen = parent?.searchParams.get(TAG)
       const mocks = gen ? state.table.get(gen) : undefined
       if (!gen || !mocks) return nextResolve(specifier, context)
-      const mocked = (key: string) => ({ url: `${MOCK_DIR}${gen}/${encodeURIComponent(key)}`, format: 'module', shortCircuit: true })
+      // base64url, not percent-encoding: fileURLToPath (coverage, stacks) rejects an encoded `/` in a file URL.
+      const mocked = (key: string) => ({ url: `${MOCK_DIR}${gen}/${Buffer.from(key).toString('base64url')}`, format: 'module', shortCircuit: true })
       const bare = builtinKey(specifier) ?? (isPath(specifier) ? undefined : specifier)
       if (bare && mocks.has(bare)) return mocked(bare)
       const resolved = nextResolve(specifier, context)
@@ -65,10 +66,11 @@ export function registerModuleMocks() {
         }
         return result
       }
-      const [gen, key] = url.slice(MOCK_DIR.length).split('/') as [string, string]
-      const exports = state.table.get(gen)?.get(decodeURIComponent(key))
+      const [gen, encoded] = url.slice(MOCK_DIR.length).split('/') as [string, string]
+      const key = Buffer.from(encoded, 'base64url').toString()
+      const exports = state.table.get(gen)?.get(key)
       if (!exports) throw new Error(`mockImport: generation ${gen} is gone`)
-      const read = `globalThis[Symbol.for('intended.moduleMocks')].table.get(${JSON.stringify(gen)}).get(${JSON.stringify(decodeURIComponent(key))})`
+      const read = `globalThis[Symbol.for('intended.moduleMocks')].table.get(${JSON.stringify(gen)}).get(${JSON.stringify(key)})`
       const names = Object.keys(exports).filter((name) => name !== 'default' && /^[A-Za-z_$][\w$]*$/.test(name))
       const source = [
         `const mock = ${read}`,

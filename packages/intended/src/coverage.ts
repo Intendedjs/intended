@@ -23,6 +23,8 @@ export interface CoverageConfig {
 type Range = { startOffset: number; endOffset: number; count: number }
 type FunctionCoverage = { functionName: string; ranges: Range[]; isBlockCoverage: boolean }
 type ScriptCoverage = { url: string; functions: FunctionCoverage[] }
+/** V8's ranges per file, merged across copies of the file, workers and processes; summarized once, by `fromRaw`. */
+export type RawCoverage = Record<string, FunctionCoverage[]>
 
 const FRAMEWORK_DIR = dirname(fileURLToPath(import.meta.url)) + sep
 const DEFAULT_INCLUDE = ['**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}']
@@ -39,25 +41,83 @@ export async function startCoverage(): Promise<void> {
   await session.post('Profiler.startPreciseCoverage', { callCount: true, detailed: true })
 }
 
-/** Coverage of the files under `root` executed so far in this thread or process (filtered by the coordinator). */
-export async function takeCoverage(root: string): Promise<Coverage> {
+/** Ranges of the files under `root` executed so far in this thread or process (filtered by the coordinator). */
+export async function takeCoverage(root: string): Promise<RawCoverage> {
   if (!session) return {}
   const { result } = (await session.post('Profiler.takePreciseCoverage')) as { result: ScriptCoverage[] }
-  const out: Coverage = {}
+  const out: RawCoverage = {}
   const prefix = root.endsWith(sep) ? root : root + sep
   for (const script of result) {
-    const file = script.url.startsWith('file://') ? fileURLToPath(script.url) : isAbsolute(script.url) ? script.url : undefined
+    const file = script.url.startsWith('file://') ? pathOf(script.url) : isAbsolute(script.url) ? script.url : undefined
     if (!file || !file.startsWith(prefix) || file.startsWith(FRAMEWORK_DIR) || file.includes(`${sep}node_modules${sep}`)) continue
+    // A mockImport generation is another copy of the same file.
+    out[file] = out[file] ? mergeFunctions(out[file], script.functions) : script.functions
+  }
+  return out
+}
+
+export function mergeRaw(a: RawCoverage, b: RawCoverage): RawCoverage {
+  const out = { ...a }
+  for (const [file, functions] of Object.entries(b)) out[file] = out[file] ? mergeFunctions(out[file], functions) : functions
+  return out
+}
+
+/** Line, branch and function counts from merged ranges. Files that can no longer be read are left out. */
+export function fromRaw(raw: RawCoverage): Coverage {
+  const out: Coverage = {}
+  for (const [file, functions] of Object.entries(raw)) {
     let source: string
     try {
       source = readFileSync(file, 'utf8')
     } catch {
       continue
     }
-    const cov = fileCoverage(source, script.functions, ran(file, source))
-    out[file] = out[file] ? merge({ [file]: out[file] }, { [file]: cov })[file]! : cov
+    out[file] = fileCoverage(source, functions, ran(file, source))
   }
   return out
+}
+
+/**
+ * Two runs of the same source: every range either reported, each counted as the sum of what both runs counted there.
+ * V8 leaves out a block whose count equals its parent's, so a run's count for a range is its innermost range around it.
+ * Summing per key instead would count the block one run skipped and the other did not report as never run.
+ */
+function mergeFunctions(a: FunctionCoverage[], b: FunctionCoverage[]): FunctionCoverage[] {
+  // ponytail: a linear scan per range, quadratic in a file's ranges; index by offset if huge files make it slow.
+  const countIn = (functions: FunctionCoverage[]) => {
+    const ranges = functions.flatMap((f) => f.ranges)
+    return (r: Range) => {
+      let best: Range | undefined
+      for (const c of ranges) {
+        if (c.startOffset <= r.startOffset && c.endOffset >= r.endOffset && (!best || c.endOffset - c.startOffset < best.endOffset - best.startOffset)) best = c
+      }
+      return best?.count ?? 0
+    }
+  }
+  const [inA, inB] = [countIn(a), countIn(b)]
+  const merged = new Map<string, FunctionCoverage>()
+  for (const f of [...a, ...b]) {
+    const own = f.ranges[0]
+    if (!own) continue
+    const key = `${own.startOffset}-${own.endOffset}:${f.functionName}`
+    let m = merged.get(key)
+    if (!m) merged.set(key, (m = { functionName: f.functionName, isBlockCoverage: false, ranges: [] }))
+    m.isBlockCoverage ||= f.isBlockCoverage
+    for (const r of f.ranges) {
+      if (!m.ranges.some((x) => x.startOffset === r.startOffset && x.endOffset === r.endOffset)) m.ranges.push({ startOffset: r.startOffset, endOffset: r.endOffset, count: 0 })
+    }
+  }
+  for (const f of merged.values()) for (const r of f.ranges) r.count = inA(r) + inB(r)
+  return [...merged.values()]
+}
+
+/** A file URL's path, or undefined for one that names no file on this system, which a loader hook may make. */
+function pathOf(url: string): string | undefined {
+  try {
+    return fileURLToPath(url)
+  } catch {
+    return undefined
+  }
 }
 
 /** The text V8 ran: for .ts, types replaced by spaces, so offsets and lines match the original file. */
@@ -133,22 +193,7 @@ function fileCoverage(source: string, functions: FunctionCoverage[], executed = 
   return { lines, branches, functions: fns }
 }
 
-const sum = <K extends string | number>(x: Record<K, number>, y: Record<K, number>) => {
-  const r = { ...x }
-  for (const [k, v] of Object.entries(y) as Array<[K, number]>) r[k] = (r[k] ?? 0) + v
-  return r
-}
-
 /** Sums hit counts; a line, branch or function counts when any worker ran it. */
-export function merge(a: Coverage, b: Coverage): Coverage {
-  const out: Coverage = { ...a }
-  for (const [file, cov] of Object.entries(b)) {
-    const prev = out[file] ?? { lines: {}, branches: {}, functions: {} }
-    out[file] = { lines: sum(prev.lines, cov.lines), branches: sum(prev.branches, cov.branches), functions: sum(prev.functions, cov.functions) }
-  }
-  return out
-}
-
 /**
  * Keeps only the configured source files and adds the ones no intent loaded, every code line at 0,
  * so an untested file lowers the total instead of disappearing.
