@@ -125,7 +125,7 @@ intent('a retry waits a second')
   .then('it fetched twice', ({ fetch }) => expect(fetch.mock.callCount()).toBe(2))
 ```
 
-Use `t.mock.fn()` for spies and stubs and `t.mock.method(obj, 'name', impl)` to replace a method. `t.clock.install()` fakes `setTimeout`, `setInterval`, `setImmediate`, their clear functions, and `Date`, starting at the current time. `tickAsync(ms)` runs timers in deadline order and settles promise continuations between callbacks. Intended's own timeouts stay real. See [clock tools](docs/writing-intents.md#mocks-and-time) for the full API. Module mocking (`t.mock.module`) needs Node's `--experimental-test-module-mocks` flag.
+Use `t.mock.fn()` for spies and stubs and `t.mock.method(obj, 'name', impl)` to replace a method. `t.clock.install()` fakes `setTimeout`, `setInterval`, `setImmediate`, their clear functions, and `Date`, starting at the current time. `tickAsync(ms)` runs timers in deadline order and settles promise continuations between callbacks. Intended's own timeouts stay real. See [clock tools](docs/writing-intents.md#mocks-and-time) for the full API. To replace a module the code under test imports, load that code with `mockImport('./checkout.ts', { './db.ts': { save } })`: a fresh copy, linked to the mocks, with no flag and nothing to restore ([module mocks](docs/writing-intents.md#module-mocks)).
 
 ### Snapshots
 

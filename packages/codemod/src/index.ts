@@ -3,6 +3,7 @@ import { convertMocks } from './mocks.ts'
 import { convertSnapshots } from './snapshots.ts'
 import { convertAssert } from './assert.ts'
 import { loopEach } from './each-loop.ts'
+import { hoistModuleMocks } from './module-mocks.ts'
 
 /** `info` notes report a change that needs no action; the rest are TODOs. */
 export type Note = { line: number; message: string; info?: true }
@@ -41,15 +42,17 @@ const isFn = (n: ts.Node | undefined): n is Fn => !!n && (ts.isArrowFunction(n) 
  */
 /** Converts one test file. `describe.each` and non-table `test.each` become loops first, one at a time. */
 export function transform(source: string, fileName = 'file.ts'): Result {
-  const { code, notes, changed, source: looped } = loopAll(source, fileName, undefined)
+  // File-level module mocks first: they move imports, so notes count lines of the hoisted source.
+  const hoisted = hoistModuleMocks(source, fileName)
+  const { code, notes, changed, source: looped } = loopAll(hoisted ?? source, fileName, undefined, hoisted !== undefined)
   return { code, notes: relocate(notes, looped, code), changed }
 }
 
 /** Loops rewrite lines in place, so the notes still count lines of `source` until `relocate` maps them. */
-function loopAll(source: string, fileName: string, format: string | undefined): Result & { notes: Anchored[]; source: string } {
-  const result = transformOnce(source, fileName, format)
+function loopAll(source: string, fileName: string, format: string | undefined, mockImport: boolean): Result & { notes: Anchored[]; source: string } {
+  const result = transformOnce(source, fileName, format, mockImport)
   const looped = loopEach(source, fileName, result.notes, format)
-  return looped === undefined ? { ...result, source } : loopAll(looped.code, fileName, looped.format)
+  return looped === undefined ? { ...result, source } : loopAll(looped.code, fileName, looped.format, mockImport)
 }
 
 /**
@@ -80,7 +83,7 @@ function relocate(notes: Anchored[], source: string, code: string): Note[] {
 }
 
 /** `format` names the node:util `format` that looped titles call, imported on the same line as Intended. */
-function transformOnce(source: string, fileName: string, format: string | undefined): Result & { notes: Anchored[] } {
+function transformOnce(source: string, fileName: string, format: string | undefined, moduleMocks = false): Result & { notes: Anchored[] } {
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const typed = /\.[cm]?tsx?$/.test(fileName)
   const mocks = convertMocks(sf)
@@ -503,6 +506,7 @@ function transformOnce(source: string, fileName: string, format: string | undefi
   if (!tests) return { code: source, notes: [], changed: false }
 
   if (source.match(/\bexpect\s*\(/) && !ownExpect) used.add('expect')
+  if (moduleMocks) used.add('mockImport')
   const names = [...used].sort()
   const formatImport = !format ? '' : cjs ? `const { format: ${format} } = require('node:util'); ` : `import { format as ${format} } from 'node:util'; `
   const importLine = formatImport + (cjs ? `const { ${names.join(', ')} } = require('intended')` : `import { ${names.join(', ')} } from 'intended'`)

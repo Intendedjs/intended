@@ -52,5 +52,6 @@ export function cleanStack(stack: string | undefined, root: string): string | un
     return frame ? isUserFrame(frame) : false
   })
   const prefix = root.endsWith(sep) ? root : root + sep
-  return kept.join('\n').replaceAll(`file://${prefix}`, '').replaceAll(prefix, '')
+  // A mockImport generation tags its module URLs; the file is the same.
+  return kept.join('\n').replaceAll(`file://${prefix}`, '').replaceAll(prefix, '').replace(/\?intended-gen=\d+/g, '')
 }

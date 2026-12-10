@@ -110,6 +110,33 @@ export function convertMocks(sf: ts.SourceFile) {
       }
     }
   })
+  // A spy in an object that is destructured, as module mocks are: `const dbMock = { save: vi.fn() }` then
+  // `const { save } = dbMock`.
+  const objectSpies = new Map<ts.Symbol, Set<string>>()
+  walk(sf, (n) => {
+    if (!ts.isCallExpression(n) || api(n.expression) !== 'fn') return
+    let outer: ts.Node = n
+    while (ts.isPropertyAccessExpression(outer.parent) && ts.isCallExpression(outer.parent.parent)) outer = outer.parent.parent
+    const property = outer.parent
+    if (!ts.isPropertyAssignment(property) || !ts.isObjectLiteralExpression(property.parent)) return
+    let holder: ts.Node = property.parent
+    while (!ts.isVariableDeclaration(holder) && !ts.isSourceFile(holder) && !ts.isBlock(holder.parent ?? holder)) holder = holder.parent
+    const s = ts.isVariableDeclaration(holder) && ts.isIdentifier(holder.name) ? symbol(holder.name) : undefined
+    if (s) objectSpies.set(s, (objectSpies.get(s) ?? new Set()).add(property.name.getText(sf)))
+  })
+  walk(sf, (n) => {
+    if (!ts.isVariableDeclaration(n) || !ts.isObjectBindingPattern(n.name) || !n.initializer || !ts.isIdentifier(n.initializer)) return
+    const names = objectSpies.get(symbol(n.initializer)!)
+    for (const el of n.name.elements) {
+      const prop = (el.propertyName ?? el.name).getText(sf)
+      const s = ts.isIdentifier(el.name) ? symbol(el.name) : undefined
+      if (names?.has(prop) && s) {
+        spies.add(s)
+        origins.set(s, s)
+        functions.add(s)
+      }
+    }
+  })
   // Follow simple aliases, including aliases declared before an assignment in a hook.
   for (let size = -1; size !== spies.size;) {
     size = spies.size
@@ -163,8 +190,8 @@ export function convertMocks(sf: ts.SourceFile) {
     clearAllMocks: 'a spy shared across tests has no name in scope here; reset each with spy.mock.resetCalls()',
     resetAllMocks: 'reset calls and implementations explicitly with Node mock contexts',
     resetModules: 'use dependency injection; Node has no module-cache reset equivalent',
-    mock: 'use dependency injection or t.mock.module with --experimental-test-module-mocks; hoisting differs',
-    doMock: 'use dependency injection or t.mock.module with --experimental-test-module-mocks',
+    mock: 'only a top-level mock with a path and a factory converts (to mockImport, with every other mock in the file); convert this one by hand with mockImport',
+    doMock: 'import the code under test in the intent with mockImport(path, { [module]: exports })',
     hoisted: 'move setup into a given step; Node does not hoist mocks',
     stubGlobal: 'use t.mock.method for functions and t.cleanup to restore other globals',
     stubEnv: 'set process.env explicitly and restore it with t.cleanup',
@@ -232,7 +259,9 @@ export function convertMocks(sf: ts.SourceFile) {
         if (method === 'fn' && args.length <= 1) {
           replace(n, `${tracker(n)}.fn(${args.join(', ')})`)
         } else if (!scopeOf(n)) {
-          todo(n, 'move side effects into beforeEach or an intent using t.mock; declaration/worker-scoped mocks can leak across files')
+          // Module mocks have their own advice: they are not side effects to move, but imports to load with mockImport.
+          todo(n, ['mock', 'doMock', 'hoisted', 'unmock', 'requireActual', 'importActual'].includes(method) ? hints[method] ?? hints.mock!
+            : 'move side effects into beforeEach or an intent using t.mock; declaration/worker-scoped mocks can leak across files')
         } else if (method === 'spyOn' && args.length === 2) {
           replace(n, `${tracker(n)}.method(${args.join(', ')})`)
         } else if (method === 'useFakeTimers' && repeatedTimers(n)) {

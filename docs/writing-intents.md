@@ -220,7 +220,35 @@ intent('a retry waits a second')
   .then('it fetched twice', ({ fetch }) => expect(fetch.mock.callCount()).toBe(2))
 ```
 
-`t.mock.fn()` builds a spy. `t.mock.method(obj, 'name', impl)` replaces a method. `t.mock.module` needs Node's `--experimental-test-module-mocks` flag.
+`t.mock.fn()` builds a spy. `t.mock.method(obj, 'name', impl)` replaces a method.
+
+#### Module mocks
+
+`mockImport` imports the code under test with some of the modules it uses replaced:
+
+```ts
+import { intent, expect, mockImport } from 'intended'
+import { mock } from 'node:test'
+
+const save = mock.fn(() => 'saved')
+const { checkout } = await mockImport('./checkout.ts', {
+  './db.ts': { save },
+  'node:fs': { readFileSync: () => '{}' },
+  './prices.ts': (real) => ({ ...real, rate: 2 }),
+})
+
+intent('checkout saves the cart', () => {
+  checkout()
+  expect(save.mock.callCount()).toBe(1)
+})
+```
+
+- Each call loads a fresh copy of the entry file and every project file it imports, linked to the mocks. Packages in `node_modules` and built-ins stay shared unless they are mocked. Nothing leaks to other files or intents, and nothing needs restoring.
+- Keys and entries resolve from the calling file, like `import`, with the TypeScript fallbacks of `resolveExtensions`. A key is a project file, a package name or a built-in.
+- A value is the module's exports. A function receives the real module and returns them, for partial mocks. Without a `default` key, the default import is the whole mock.
+- Call it at the top of a file, as a hoisted `vi.mock` would be, or inside an intent for mocks that differ per intent. An array of entries loads them in one copy, so they share their dependencies: `const [cart, store] = await mockImport(['./cart.ts', './store.ts'], mocks)`.
+- The fresh copy runs the code's module-level side effects again. A value from it is not the same object as one from a normal import of the same file. Mocking a package reaches your files that import it, not other packages that do.
+- The code under test must be ES modules (TypeScript with `import`, `.mjs`, or `"type": "module"`). CommonJS `require` keeps one copy per file, so `mockImport` reports it as an error. Background: [ADR 0006](adr/0006-module-mocks-by-generation.md).
 
 `t.clock` wraps the intent's Node MockTimers. `install({ now, apis, advanceWithRealTime })` defaults to the real current time and `['setTimeout', 'setInterval', 'setImmediate', 'Date']`. It also replaces the corresponding `node:timers` and `node:timers/promises` exports, including named ESM imports. `advanceWithRealTime: true` advances every 20 real milliseconds; a positive number selects the interval. Intended's intent, step and cleanup timeouts keep using real timers.
 

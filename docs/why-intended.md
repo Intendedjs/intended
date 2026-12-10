@@ -127,7 +127,7 @@ What the numbers mean:
 npx @intendedjs/codemod 'src/**/*.test.ts'
 ```
 
-The [codemod](../packages/codemod/README.md) rewrites Jest, Vitest, Mocha and `node:test` files into plain Intended code: `describe` becomes `feature`, `beforeEach` becomes a reusable step, `vi.fn`/`jest.fn` and `spyOn` become `t.mock`, fake timers (the async ones too) become `t.clock`, and `done` callbacks become promises. For TypeScript projects it writes an `intended.config.ts` that keeps extensionless imports working. Anything it cannot convert exactly is commented out and listed as a TODO with its line, so nothing changes silently.
+The [codemod](../packages/codemod/README.md) rewrites Jest, Vitest, Mocha and `node:test` files into plain Intended code: `describe` becomes `feature`, `beforeEach` becomes a reusable step, `vi.fn`/`jest.fn` and `spyOn` become `t.mock`, fake timers (the async ones too) become `t.clock`, `vi.mock` and `jest.mock` with a factory become [`mockImport`](writing-intents.md#module-mocks), and `done` callbacks become promises. For TypeScript projects it writes an `intended.config.ts` that keeps extensionless imports working. Anything it cannot convert exactly is commented out and listed as a TODO with its line, so nothing changes silently.
 
 On radashi it converted all 158 files. 154 needed no manual change at all. The other 4 had 8 TODOs between them, such as `vi.resetModules` and fake timers set up outside any test. Outside the tests, the project needed a stand-in for its Vite alias to its own package name, which a bundler-free runner does not read. On ts-pattern, a Jest project, it converted all 55 files with no TODO, and turned on `transformTypes` because the library uses parameter properties and imports types without `import type`. 463 of its tests pass unchanged. One file needed a manual change: a loop gave several tests the same title.
 
@@ -136,7 +136,7 @@ On radashi it converted all 158 files. 154 needed no manual change at all. The o
 Intended is a good fit for Node code: libraries, services, APIs and browser flows through Playwright. Stay where you are, or move only part of a suite, if:
 
 - **Your tests render components with JSX or need a DOM.** Intended runs Node's type stripping, not a bundler, so JSX does not run and there is no jsdom or happy-dom environment. Test the real page with `@intendedjs/playwright` instead.
-- **You rely on module mocking.** `vi.mock` and `jest.mock` are hoisted above imports. Node's module mocks need `--experimental-test-module-mocks` and are not hoisted, so the codemod leaves them as TODOs. Dependency injection converts cleanly.
 - **Your imports depend on a bundler.** Vite plugins, aliases and tsconfig `paths` are not read. Extensionless imports work with `resolveExtensions`, and `enum` with `transformTypes` (see [Configuration](configuration.md)).
 - **You cannot use Node 22.18 or later.** Intended needs its built-in TypeScript support.
+- **Your code under test is CommonJS and you mock its modules.** `mockImport` loads ES modules; `require` keeps one copy of each file, so its imports cannot be swapped.
 - **You need a stable 1.0 API today.** Intended is pre-release, and the API may still change.

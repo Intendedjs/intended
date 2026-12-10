@@ -41,6 +41,8 @@ After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `inte
 | `getTimerCount()` / `setSystemTime(numberOrDate)` | `t.clock.pending()` / `t.clock.setTime(numberOrDate)` |
 | `getMockedSystemTime()` / `now()` | `t.clock.now()` (milliseconds) |
 | `restoreAllMocks()` when no `fn` implementation was changed | `t.mock.restoreAll()` |
+| Top-level `vi.mock(path, factory)` / `jest.mock(path, factory)` | `mockImport` (ADR 0006): each factory runs once after the imports, the file's project-local imports load through one `mockImport` call with those mocks, and imports of a mocked module read its mock, so spy assertions keep working. `importOriginal`, `vi.importActual` and `jest.requireActual` in the factory become `import()` of the real module. Converted only when every module mock in the file can be |
+| `vi.mocked(x)` | `x` |
 | `clearAllMocks()` when every spy shared across tests is a variable in scope | `spy.mock.resetCalls()` for each of them. Spies made inside a test or hook are fresh per intent and need none |
 | `spyOn(obj, 'm').mockReturnValue(v)` (and `mockImplementation`, `mockResolvedValue`, `mockRejectedValue`) | `t.mock.method(obj, 'm', impl)`, restored when the intent ends |
 | Empty or repeated test titles in one suite | `'untitled'`, `'title (2)'`, printed as a NOTE (not a TODO): Intended ids come from titles |
@@ -65,7 +67,7 @@ Reported as TODOs, because they cannot be converted safely:
 - Repeated fake-timer setup sharing a tracker: Node throws if timers are already enabled; combine setup in one `beforeEach`
 - `restoreAllMocks` after changing a `fn` implementation: Node also restores those implementations, whereas Jest/Vitest restore method spies
 - `clearAllMocks` when a shared spy has no name in scope (an inline `vi.fn()` in an array or object), and `resetAllMocks`: reset individual Node mock contexts explicitly
-- `resetModules`, `mock`, `doMock`, `hoisted`: prefer dependency injection, or review `t.mock.module` with `--experimental-test-module-mocks`; Node does not provide framework hoisting or cache isolation
+- Module mocks without a factory (automock), inside a test or hook, with a computed path, or next to `vi.hoisted`, `doMock`, `unmock` or `requireMock`, and `jest.requireActual` inside a nested function: load the code with `mockImport` by hand. `resetModules`: use `mockImport` or dependency injection
 - `stubGlobal` / `stubEnv`: use explicit changes with `t.cleanup` to restore them. `waitFor`: write an async retry loop with `t.signal`
 - Any other `vi.*` / `jest.*` member, extracted framework object or unknown spy metadata: use the Node mock API explicitly
 

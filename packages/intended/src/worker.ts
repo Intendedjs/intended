@@ -12,6 +12,7 @@ import { executeIntent, toErrorInfo, type Running } from './execute.ts'
 import type { Redact } from './format.ts'
 import { posixRelative } from './stack.ts'
 import { registerExtensionResolution, registerTypeImportElision } from './resolve.ts'
+import { registerModuleMocks } from './mock-import.ts'
 
 export interface InitMessage {
   type: 'init'
@@ -273,6 +274,8 @@ onMessage(async (msg) => {
       if (msg.configPath) redact = (await loadConfig(msg.configPath)).redact
       registerExtensionResolution(!!msg.resolveExtensions)
       if (msg.transformTypes) registerTypeImportElision()
+      // Last, so resolution inside a mockImport generation goes through the hooks above.
+      registerModuleMocks()
       if (msg.coverage) await startCoverage()
       snapshots = new SnapshotMatcher({ update: !!msg.updateSnapshots, ci: !!msg.ci, report: (report) => send({ type: 'snapshot', report }) })
       send({ type: 'ready' })
