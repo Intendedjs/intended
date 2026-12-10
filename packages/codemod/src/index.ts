@@ -2,6 +2,7 @@ import ts from 'typescript'
 import { convertMocks } from './mocks.ts'
 import { convertSnapshots } from './snapshots.ts'
 import { convertAssert } from './assert.ts'
+import { loopEach } from './each-loop.ts'
 
 /** `info` notes report a change that needs no action; the rest are TODOs. */
 export type Note = { line: number; message: string; info?: true }
@@ -34,7 +35,15 @@ const isFn = (n: ts.Node | undefined): n is Fn => !!n && (ts.isArrowFunction(n) 
  * given step with cleanups (beforeEach/afterEach). Mocha's `this.timeout` becomes an option and
  * `done` callbacks become promises. What cannot be converted safely is reported as a note.
  */
-export function transform(source: string, fileName = 'file.ts'): Result {
+/** Converts one test file. `describe.each` and non-table `test.each` become loops first, one at a time. */
+export function transform(source: string, fileName = 'file.ts', format?: string): Result {
+  const result = transformOnce(source, fileName, format)
+  const looped = loopEach(source, fileName, result.notes, format)
+  return looped === undefined ? result : transform(looped.code, fileName, looped.format)
+}
+
+/** `format` names the node:util `format` that looped titles call, imported on the same line as Intended. */
+function transformOnce(source: string, fileName: string, format: string | undefined): Result {
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const typed = /\.[cm]?tsx?$/.test(fileName)
   const mocks = convertMocks(sf)
@@ -357,6 +366,9 @@ export function transform(source: string, fileName = 'file.ts'): Result {
       else if (els.every(isPrimitive)) shape = 'primitive'
       else return 'the rows mix shapes or are not literals'
     }
+    // Vitest formats a placeholder past the row's values as undefined; Intended's `$value` titles cannot.
+    const placeholders = (title.text.replace(/%%/g, '').match(/%[sdifjoOpc]/g) ?? []).length
+    if (placeholders > (shape === 'array' ? arity : shape === 'primitive' ? 1 : 0)) return 'the title has placeholders the rows do not fill'
     const params = fn.parameters
     if (params.some((p) => ts.isIdentifier(p.name) && p.name.text === 'this')) return 'the test uses `this`'
     if (params.length > arity) return 'the test takes a done callback: make it async'
@@ -455,7 +467,8 @@ export function transform(source: string, fileName = 'file.ts'): Result {
 
   if (source.match(/\bexpect\s*\(/) && !ownExpect) used.add('expect')
   const names = [...used].sort()
-  const importLine = cjs ? `const { ${names.join(', ')} } = require('intended')` : `import { ${names.join(', ')} } from 'intended'`
+  const formatImport = !format ? '' : cjs ? `const { format: ${format} } = require('node:util'); ` : `import { format as ${format} } from 'node:util'; `
+  const importLine = formatImport + (cjs ? `const { ${names.join(', ')} } = require('intended')` : `import { ${names.join(', ')} } from 'intended'`)
   const mockImport = cjs ? `const { mock${mocks.globalName === 'mock' ? '' : `: ${mocks.globalName}`} } = require('node:test')` : `import { mock${mocks.globalName === 'mock' ? '' : ` as ${mocks.globalName}`} } from 'node:test'`
   const assertImport = cjs ? "const assert = require('node:assert')" : "import assert from 'node:assert'"
   const header = [importLine, ...(chai.used ? [assertImport] : []), ...(mocks.global ? [mockImport] : []), ...root.decls].join('\n')

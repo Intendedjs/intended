@@ -23,6 +23,7 @@ After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `inte
 | `xit`, `xdescribe`, `.skip`, `.only` (on suites too) | `intent.skip` / `intent.only` on every intent inside |
 | `it('title')` without a body | `intent.todo` |
 | `it.each` / `test.each` tables (arrays, `as const` constants in the file, template tables) | `intent.each`. Object rows stay as they are; array and primitive rows become `({ value: [a, b] })` / `({ value: n })`. Titles: `$key` stays, `%s`/`%i`/... become `$value.0`, `$value.1`, ..., `%#` and `$#` become `$index` |
+| `describe.each`, and `it.each` / `test.each` whose rows are not a literal table (computed rows, mixed shapes, a title with more placeholders than values) | A `for` loop over the rows around an ordinary `feature` or `intent`, on the same lines. Array rows spread into the parameters as in Vitest, and the title formats each value with `util.format`. When the rows are not distinct literals, the title gets a `[row index]` so no two intents share an id |
 | `require('mocha')`, framework imports | removed; `require('intended')` in CommonJS files, `import` otherwise |
 | Chai, `node:assert`, `expect` from Jest/Vitest | kept. Failures show expected, actual and a diff |
 | Vitest's `assert` (global or imported from `vitest`, Chai's API) | `node:assert`, with `deepEqual` as `deepStrictEqual`. Methods that mean something else in Node (`throws`, `include`, `isTrue`, ...) are TODOs |
@@ -50,7 +51,7 @@ Mappings follow [Node 22's MockTracker, MockFunctionContext and MockTimers APIs]
 
 Reported as TODOs, because they cannot be converted safely:
 
-- `.each` tables whose rows are not literals in the file, that take a `done` callback, and `describe.each` (use a `for` loop)
+- `.each` tables that take a `done` callback, and `describe.each` with a template table or a title that is not a string literal
 - `this.skip()` (becomes `return`, so the intent passes instead of skipping)
 - `this.retries()` (use `--retries`)
 - `this.currentTest` / `this.test` (Mocha's runtime objects)
