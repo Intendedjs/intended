@@ -283,3 +283,35 @@ intent('spyOn chained with a return value or implementation becomes t.mock.metho
   const run = await runEvents(dir)
   expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 2, failed: 0 })
 })
+
+intent('clearAllMocks resets every shared spy, keeping implementations, and stays a TODO when a shared spy has no name', async (_, t) => {
+  const source = `import { describe, afterEach, test, expect, vi } from 'vitest'
+const top = vi.fn(() => 1)
+describe('suite', () => {
+  const inner = vi.fn()
+  afterEach(() => {
+    vi.clearAllMocks()
+  })
+  for (const n of [1, 2]) {
+    test('call ' + n, () => {
+      const local = vi.fn()
+      local()
+      inner()
+      expect(top()).toBe(1)
+      expect(top).toHaveBeenCalledTimes(1)
+      expect(inner).toHaveBeenCalledTimes(1)
+    })
+  }
+})
+`
+  const { code, notes } = transform(source, 'clear.test.ts')
+  expect(notes).toEqual([])
+  expect(code).toContain('top.mock.resetCalls(); inner.mock.resetCalls()')
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  writeFileSync(join(dir, 'clear.intent.ts'), code)
+  const run = await runEvents(dir)
+  expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 2, failed: 0 })
+  const unnamed = transform("import { afterEach, test, vi } from 'vitest'\nconst handlers = [vi.fn()]\nafterEach(() => { vi.clearAllMocks() })\ntest('x', () => handlers[0]())\n", 'unnamed.test.ts')
+  expect(unnamed.notes).toEqual([{ line: 3, message: expect.stringContaining('clearAllMocks: a spy shared across tests has no name in scope') }])
+})

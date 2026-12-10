@@ -83,6 +83,8 @@ export function convertMocks(sf: ts.SourceFile) {
     replace(n, `${ts.isExpressionStatement(n.parent) ? 'void ' : ''}(/* TODO(intended): ${reason}\n${original}\n*/ undefined)`)
   }
   const spies = new Set<ts.Symbol>()
+  const shared = new Set<ts.Symbol>()
+  let unnamedShared = false
   const origins = new Map<ts.Symbol, ts.Symbol>()
   const functions = new Set<ts.Symbol>()
   const once = new Map<ts.Symbol, number>()
@@ -93,6 +95,12 @@ export function convertMocks(sf: ts.SourceFile) {
     while (ts.isPropertyAccessExpression(outer.parent) && ts.isCallExpression(outer.parent.parent)) outer = outer.parent.parent
     const parent = outer.parent
     const target = ts.isVariableDeclaration(parent) ? parent.name : ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken ? parent.left : undefined
+    // Spies made in a test or hook are per-intent t.mock spies, fresh each time; others are shared across intents.
+    if (!scopeOf(n)) {
+      const s = target && ts.isIdentifier(target) ? symbol(target) : undefined
+      if (s) shared.add(s)
+      else unnamedShared = true
+    }
     if (target) {
       const s = symbol(ts.isPropertyAccessExpression(target) ? target.name : target)
       if (s) {
@@ -130,6 +138,12 @@ export function convertMocks(sf: ts.SourceFile) {
     const m = member(n.expression)
     if (m && /^mock(Implementation|Return|Resolved|Rejected|Reset)/.test(m.name) && functions.has(origins.get(spySymbol(m.owner)!)!)) changedFunction = true
   })
+  /** Every shared spy has a name in scope here, so none would silently keep its calls. */
+  const clearable = (n: ts.Node) => {
+    if (unnamedShared) return false
+    const visible = new Set(checker.getSymbolsInScope(n, ts.SymbolFlags.Variable))
+    return [...shared].every((s) => visible.has(s))
+  }
   const render = (n: ts.Node) => {
     let text = n.getText(sf)
     for (const e of edits.filter((e) => e.start >= n.getStart(sf) && e.end <= n.getEnd()).sort((a, b) => b.start - a.start))
@@ -146,7 +160,7 @@ export function convertMocks(sf: ts.SourceFile) {
     : method === 'mockResolvedValue' ? `async () => (${arg})`
     : method === 'mockRejectedValue' ? `async () => { throw ${arg} }` : `() => (${arg})`
   const hints: Record<string, string> = {
-    clearAllMocks: 'reset each spy with spy.mock.resetCalls()',
+    clearAllMocks: 'a spy shared across tests has no name in scope here; reset each with spy.mock.resetCalls()',
     resetAllMocks: 'reset calls and implementations explicitly with Node mock contexts',
     resetModules: 'use dependency injection; Node has no module-cache reset equivalent',
     mock: 'use dependency injection or t.mock.module with --experimental-test-module-mocks; hoisting differs',
@@ -229,6 +243,10 @@ export function convertMocks(sf: ts.SourceFile) {
           replace(n, `${clock(n)}.${timerMethods[method]![0]}(${args.join(', ')})`)
         } else if ((ts.isExpressionStatement(n.parent) || ts.isAwaitExpression(n.parent) && ts.isExpressionStatement(n.parent.parent)) && method === 'restoreAllMocks' && !args.length && !changedFunction) {
           replace(n, `${tracker(n)}.restoreAll()`)
+        } else if ((ts.isExpressionStatement(n.parent) || ts.isAwaitExpression(n.parent) && ts.isExpressionStatement(n.parent.parent)) && method === 'clearAllMocks' && !args.length && clearable(n)) {
+          // clearAllMocks keeps implementations and forgets calls: resetCalls on every spy shared across intents.
+          const names = [...shared].map((s) => s.name)
+          replace(n, names.length ? names.map((name) => `${name}.mock.resetCalls()`).join('; ') : 'void 0 /* clearAllMocks: each intent already gets fresh t.mock spies */')
         } else {
           todo(n, hints[method] ?? (/(Async|PendingTimers)/.test(method) ? 'Node has no equivalent timer/microtask draining API; advance and await explicitly' : 'use the Node mock API explicitly; no equivalent supported conversion'))
         }
