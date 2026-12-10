@@ -302,7 +302,7 @@ export function convertMocks(sf: ts.SourceFile) {
       return
     }
     const m = member(n.expression)
-    if (api(n.expression) === 'resetAllMocks' || m && ['mockReset', 'mockRestore', 'mockImplementationOnce', 'mockReturnValueOnce', 'mockResolvedValueOnce', 'mockRejectedValueOnce'].includes(m.name) && spies.has(spySymbol(m.owner)!)) resets = true
+    if (api(n.expression) === 'clearAllMocks' && unnamedShared || api(n.expression) === 'resetAllMocks' || m && ['mockReset', 'mockRestore', 'mockImplementationOnce', 'mockReturnValueOnce', 'mockResolvedValueOnce', 'mockRejectedValueOnce'].includes(m.name) && spies.has(spySymbol(m.owner)!)) resets = true
   })
   const creation = (n: ts.Node, kind: string, method: 'fn' | 'method', args: string[], override?: string) => {
     const owner = tracker(n)

@@ -17,9 +17,31 @@ export function convertAssert(sf: ts.SourceFile): { edits: Edit[]; notes: Note[]
   const edits: Edit[] = []
   const notes: Note[] = []
   const refs: ts.Identifier[] = []
+  const vitestExpect = sf.statements.some(stmt => ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)
+    && stmt.moduleSpecifier.text === 'vitest' && stmt.importClause?.namedBindings && ts.isNamedImports(stmt.importClause.namedBindings)
+    && stmt.importClause.namedBindings.elements.some(el => el.name.text === 'expect'))
   let own = false
   const visit = (n: ts.Node): void => {
     ts.forEachChild(n, visit)
+    // Vitest also exposes Chai's strict and deep equality chains.
+    if (vitestExpect && ts.isPropertyAccessExpression(n) && n.name.text === 'equal') {
+      let owner = n.expression
+      let deep = false
+      if (ts.isPropertyAccessExpression(owner) && owner.name.text === 'deep') { deep = true; owner = owner.expression }
+      if (ts.isPropertyAccessExpression(owner) && owner.name.text === 'to' && ts.isCallExpression(owner.expression)
+        && ts.isIdentifier(owner.expression.expression) && owner.expression.expression.text === 'expect') {
+        const actual = owner.expression.arguments[0]
+        const call = n.parent
+        if (deep) edits.push({ start: owner.expression.getEnd(), end: n.getEnd(), text: '.toEqual' })
+        else if (actual && owner.expression.arguments.length === 1 && ts.isCallExpression(call) && call.expression === n && call.arguments.length === 1) {
+          const expected = call.arguments[0]!
+          // Chai uses ===, whereas toBe uses Object.is (different for NaN and signed zero).
+          edits.push({ start: owner.expression.getStart(sf), end: actual.getStart(sf), text: 'expect((' },
+            { start: actual.getEnd(), end: expected.getStart(sf), text: ') === (' },
+            { start: expected.getEnd(), end: call.getEnd(), text: ')).toBe(true)' })
+        }
+      }
+    }
     if (!ts.isIdentifier(n) || n.text !== 'assert') return
     const p = n.parent
     if (ts.isImportSpecifier(p) && ts.isStringLiteral(p.parent.parent.parent.moduleSpecifier) && p.parent.parent.parent.moduleSpecifier.text === 'vitest') return

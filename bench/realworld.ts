@@ -2,16 +2,18 @@
 // radashi is a Vitest project, ts-pattern a Jest one. Only files the codemod converts without a TODO are timed, under
 // every runner, so each runs the same tests. The first run clones each project at a pinned commit into bench/.cache
 // and installs its dependencies.
-// Usage: pnpm bench:realworld [--runs 5] [--suite radashi|ts-pattern]
+// Usage: pnpm bench:realworld [--runs 5] [--suite radashi|ts-pattern|pathe]
+import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { availableParallelism, cpus } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseArgs } from 'node:util'
+import { parseArgs, stripVTControlCharacters } from 'node:util'
 
 const { values } = parseArgs({ options: { runs: { type: 'string', default: '5' }, suite: { type: 'string' } } })
 const RUNS = Number(values.runs)
+assert(Number.isSafeInteger(RUNS) && RUNS > 0, '--runs must be a positive integer')
 const REPO = fileURLToPath(new URL('..', import.meta.url))
 const CLI = join(REPO, 'packages/intended/src/cli.ts')
 const CODEMOD = join(REPO, 'packages/codemod/src/cli.ts')
@@ -28,6 +30,8 @@ type Suite = {
   commit: string
   /** A file present once dependencies are installed. */
   installed: string
+  /** Test pathspec, relative to the project root. */
+  tests?: string
   install: string[]
   /** Files that convert without a TODO but still need a manual change, with why. */
   skip?: Record<string, string>
@@ -66,12 +70,28 @@ const suites: Suite[] = [
     },
   },
   {
+    name: 'pathe',
+    url: 'https://github.com/unjs/pathe.git',
+    commit: '614844ba1f7f34f051959f3d1a953c54eaeaf3b2',
+    installed: 'node_modules/vitest',
+    tests: 'test/*.spec.ts',
+    install: ['pnpm', 'install', '--frozen-lockfile', '--ignore-scripts', '--ignore-workspace', '--config.manage-package-manager-versions=false', '--config.package-manager-strict=false'],
+    runners(files, original) {
+      const own = join(original, 'node_modules/vitest')
+      const args = ['run', '--coverage.enabled=false', ...files]
+      return [
+        { label: `vitest ${version(own)} (pathe's)`, cwd: original, args: [join(own, 'vitest.mjs'), ...args] },
+        { label: `vitest ${version(VITEST)} (default)`, cwd: original, args: [join(VITEST, 'vitest.mjs'), ...args] },
+        { label: `vitest ${version(VITEST)} --no-isolate`, cwd: original, args: [join(VITEST, 'vitest.mjs'), ...args, '--no-isolate'] },
+      ]
+    },
+  },
+  {
     name: 'ts-pattern',
     url: 'https://github.com/gvergnaud/ts-pattern.git',
     commit: '05e20b6698228090ed3d86039db75a81eca2a673',
     installed: 'node_modules/jest',
     install: ['npm', 'ci', '--ignore-scripts'],
-    skip: { 'tests/wildcards.test.ts': 'a loop gives several tests one title, which Intended rejects' },
     runners(files, original) {
       const jest = join(original, 'node_modules/jest/bin/jest.js')
       const label = `jest ${version(join(original, 'node_modules/jest'))}`
@@ -85,6 +105,15 @@ const suites: Suite[] = [
   },
 ]
 
+assert(!values.suite || suites.some(s => s.name === values.suite), `unknown suite: ${values.suite}`)
+const passed = (output: string) => {
+  const match = stripVTControlCharacters(output).match(/^(?:✓ |\s*Tests:?\s+)(\d+) passed/m)
+  assert(match, 'runner did not report a passing test count')
+  return Number(match[1])
+}
+assert.equal(passed('✓ 343 passed (343) in 200ms'), 343)
+assert.equal(passed(' Test Files 1 passed (1)\n      Tests 343 passed (343)'), 343)
+assert.equal(passed('Test Suites: 53 passed, 53 total\nTests: 480 passed, 480 total'), 480)
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!
 console.log(`machine: ${cpus()[0]?.model ?? 'unknown CPU'}, ${availableParallelism()} cores, Node ${process.version}; median of ${RUNS} runs after 1 warm-up`)
 let failed = false
@@ -99,26 +128,36 @@ for (const suite of suites.filter((s) => !values.suite || s.name === values.suit
     run(suite.install[0]!, suite.install.slice(1), original)
   }
 
+  if (run('git', ['rev-parse', 'HEAD'], original).trim() !== suite.commit) throw new Error(`stale cache: ${original} is not pinned to ${suite.commit}`)
+
   // A fresh conversion every time, so the numbers always reflect the current codemod.
   rmSync(converted, { recursive: true, force: true })
   cpSync(original, converted, { recursive: true, filter: (src) => !/[/\\](node_modules|\.git)$/.test(src) })
-  const log = spawnSync(process.execPath, [CODEMOD, 'tests/**/*.test.ts'], { cwd: converted, encoding: 'utf8' }).stdout
+  const conversion = spawnSync(process.execPath, [CODEMOD, suite.tests ?? 'tests/**/*.test.ts'], { cwd: converted, encoding: 'utf8' })
+  if (conversion.status !== 0) throw new Error(`codemod failed for ${suite.name}: ${conversion.stderr}`)
+  const log = conversion.stdout
   suite.prepare?.(converted)
   mkdirSync(join(converted, 'node_modules'), { recursive: true })
+  for (const entry of readdirSync(join(original, 'node_modules'))) {
+    if (entry.startsWith('.') || entry === 'intended' || existsSync(join(converted, 'node_modules', entry))) continue
+    symlinkSync(join(original, 'node_modules', entry), join(converted, 'node_modules', entry), process.platform === 'win32' ? 'junction' : 'dir')
+  }
   symlinkSync(join(REPO, 'packages/intended'), join(converted, 'node_modules/intended'), process.platform === 'win32' ? 'junction' : 'dir')
 
-  const todo = new Set([...log.matchAll(/TODO {2}(tests\/[^:]+):/g)].map((m) => m[1]))
+  const todo = new Set([...log.matchAll(/TODO {2}([^:\n]+\.(?:intent|test|spec)\.ts):/g)].map((m) => m[1]))
   // A git pathspec `*` also matches `/`, so this lists nested test files too.
-  const all = run('git', ['ls-files', 'tests/*.test.ts'], original).trim().split('\n')
-  const clean = all.filter((f) => !todo.has(f.replace(/\.test\.ts$/, '.intent.ts')) && !suite.skip?.[f])
+  const all = run('git', ['ls-files', suite.tests ?? 'tests/*.test.ts'], original).trim().split('\n')
+  const clean = all.filter((f) => !todo.has(f.replace(/\.(?:test|spec)\.ts$/, '.intent.ts')) && !suite.skip?.[f])
+  assert(clean.length > 0, `${suite.name}: no tests selected`)
   const runners = [
-    { label: 'intended (default)', cwd: converted, args: [CLI, '--reporter', 'compact', ...clean.map((f) => f.replace(/\.test\.ts$/, '.intent.ts'))] },
+    { label: 'intended (default)', cwd: converted, args: [CLI, '--reporter', 'compact', ...clean.map((f) => f.replace(/\.(?:test|spec)\.ts$/, '.intent.ts'))] },
     ...suite.runners(clean, original),
   ]
 
   console.log(`\nsuite: ${suite.name}@${suite.commit.slice(0, 7)}, ${clean.length} of ${all.length} test files (the rest need a manual change)`)
   for (const [file, why] of Object.entries(suite.skip ?? {})) console.log(`  skipped ${file}: ${why}`)
   const rows: Array<{ label: string; ms?: number; error?: string }> = []
+  let expectedCount: number | undefined
   for (const r of runners) {
     const times: number[] = []
     let error: string | undefined
@@ -126,11 +165,17 @@ for (const suite of suites.filter((s) => !values.suite || s.name === values.suit
       const start = performance.now()
       const res = spawnSync(process.execPath, r.args, { cwd: r.cwd, encoding: 'utf8', env: { ...process.env, CI: '1', NO_COLOR: '1' } })
       if (res.status !== 0) error = `exit ${res.status}: ${(res.stderr || res.stdout).trim().split('\n').slice(-3).join(' | ')}`
-      else if (i > 0) times.push(performance.now() - start)
+      else {
+        const count = passed(res.stdout + '\n' + res.stderr)
+        expectedCount ??= count
+        assert.equal(count, expectedCount, `${suite.name}: ${r.label} ran a different number of passing tests`)
+        if (i > 0) times.push(performance.now() - start)
+      }
     }
     rows.push(error ? { label: r.label, error } : { label: r.label, ms: Math.round(median(times)) })
   }
 
+  console.log(`  verified ${expectedCount ?? 0} passing tests per runner`)
   const fastest = Math.min(...rows.flatMap((r) => (r.ms ? [r.ms] : [])))
   const width = Math.max(...rows.map((r) => r.label.length))
   console.log(`${'runner'.padEnd(width)}  ${'median'.padStart(8)}  vs fastest`)

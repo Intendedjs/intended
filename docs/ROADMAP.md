@@ -154,7 +154,7 @@ These are reported as TODOs today (full list in `packages/codemod/README.md`):
 
 ### Proof
 
-- [ ] Convert and run more real projects: a Vitest project with `vi.mock`, a Jest project with `jest.mock` and `moduleNameMapper`, and a third suite in `bench:realworld` (`wildcards` is skipped today).
+- [x] Real-project migration proof: Cosmiconfig with partial `vi.mock` factories (14 tests), Autosteer with `jest.mock` and `moduleNameMapper` (30 tests, both pools), and Pathe as the third benchmark suite (343 tests). All 53 ts-pattern files now run, including `wildcards` (486 tests). [Scope and manual steps](real-project-migrations.md). *Verify:* `pnpm check:migrations` and `pnpm bench:realworld --runs 5`; both compare original and converted passing-test counts.
 - [ ] A 1.0 with a stable API, after publishing 0.x (see below).
 
 ## Needs a human

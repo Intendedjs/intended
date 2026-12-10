@@ -87,22 +87,31 @@ There is no `let cart` for every test to share. `twoTees` returns the cart, and 
 
 ## Speed
 
-Medians of 5 runs (9 for the real projects) after a warm-up, on an Apple M1 with 8 cores and Node 22.22. Every number comes from a script in the repository, so you can run it on your own machine.
+Medians of 5 runs after a warm-up, on an Apple M1 with 8 cores and Node 22.22. Every number comes from a script in the repository, so you can run it on your own machine.
 
-**Real projects.** The test suites of [radashi](https://github.com/radashi-org/radashi) (Vitest) and [ts-pattern](https://github.com/gvergnaud/ts-pattern) (Jest), converted with the codemod. Each is timed on the files that convert with no manual change, so every runner runs the same tests (`pnpm bench:realworld`).
+**Real projects.** The test suites of [radashi](https://github.com/radashi-org/radashi) (Vitest), [Pathe](https://github.com/unjs/pathe) (Vitest), and [ts-pattern](https://github.com/gvergnaud/ts-pattern) (Jest), converted with the codemod. Each is timed on the files that convert without test-body edits, with matching passing-test counts checked for every runner (`pnpm bench:realworld`).
 
 | Runner | radashi, 154 files, 780 tests |
 | --- | ---: |
-| Intended (default) | **896 ms** |
-| Vitest 5.1, isolation off | 986 ms |
-| Vitest 5.1 (default) | 4348 ms |
-| Vitest 2.1, the version radashi uses | 9554 ms |
+| Intended (default) | 925 ms |
+| Vitest 5.1, isolation off | **867 ms** |
+| Vitest 5.1 (default) | 4187 ms |
+| Vitest 2.1, the version radashi uses | 9098 ms |
 
-| Runner | ts-pattern, 52 files, 463 tests |
+| Runner | ts-pattern, 53 files, 486 tests |
 | --- | ---: |
-| Intended (default) | **1497 ms** |
-| Jest 30, ts-jest transpile-only | 2023 ms |
-| Jest 30, ts-pattern's config (type-checks each file) | 3959 ms |
+| Intended (default) | **1297 ms** |
+| Jest 30, ts-jest transpile-only | 1599 ms |
+| Jest 30, ts-pattern's config (type-checks each file) | 3495 ms |
+
+| Runner | Pathe, 1 of 2 files, 343 tests |
+| --- | ---: |
+| Intended (default) | **207 ms** |
+| Vitest 3.0, the version Pathe uses | 470 ms |
+| Vitest 5.1 (default) | 347 ms |
+| Vitest 5.1, isolation off | 341 ms |
+
+Pathe's second file needs an inline snapshot format update and is excluded under every runner. [Migration proof and manual steps](real-project-migrations.md).
 
 **Browser.** 120 page tests (load a page, click, check the text) against Playwright Test 1.65 (`pnpm bench:browser`).
 
@@ -116,10 +125,10 @@ Medians of 5 runs (9 for the real projects) after a warm-up, on an Apple M1 with
 
 What the numbers mean:
 
-- Intended reuses a worker across files ([why](adr/0004-workers-keep-registries.md)), as Vitest does with isolation off. That row is the like-for-like comparison: across our runs the two are within 10% of each other, usually with Intended ahead. Vitest's default starts a fresh environment for each file, which takes about 5 times as long on radashi.
-- Intended strips types without checking them, so on ts-pattern transpile-only Jest is the like-for-like row: it takes 1.2 to 1.35 times as long across our runs. Type-checking in the test run, ts-pattern's own setup, takes 2.6 times as long. One ts-pattern file is left out, because a loop in it gives several tests the same title, which Intended rejects.
+- Intended reuses a worker across files ([why](adr/0004-workers-keep-registries.md)), as Vitest does with isolation off. That row is the like-for-like comparison: Intended is 7% slower in this run. Vitest's default starts a fresh environment for each file, which takes about 5 times as long on radashi.
+- Intended strips types without checking them, so on ts-pattern transpile-only Jest is the like-for-like row: it takes 1.23 times as long in this run. Type-checking in the test run, ts-pattern's own setup, takes 2.69 times as long. All 53 test files now run, including `wildcards`.
 - These are cold runs of the whole suite. In watch mode, Vitest's module graph reruns only what changed and is very fast.
-- One machine, two projects. Run the scripts on yours.
+- One machine, three projects. Run the scripts on yours.
 
 ## Switching
 
@@ -129,7 +138,7 @@ npx @intendedjs/codemod 'src/**/*.test.ts'
 
 The [codemod](../packages/codemod/README.md) rewrites Jest, Vitest, Mocha and `node:test` files into plain Intended code: `describe` becomes `feature`, `beforeEach` becomes a reusable step, `vi.fn`/`jest.fn` and `spyOn` become `t.mock`, fake timers (the async ones too) become `t.clock`, `vi.mock` and `jest.mock` with or without a factory become [`mockImport`](writing-intents.md#module-mocks), and `done` callbacks become promises. For TypeScript projects it writes an `intended.config.ts` that keeps extensionless imports working. Anything it cannot convert exactly is commented out and listed as a TODO with its line, so nothing changes silently.
 
-On radashi it converted all 158 files. 154 needed no manual change at all. The other 4 had 8 TODOs between them, such as `vi.resetModules` and fake timers set up outside any test. At the time of that benchmark, the project also needed a stand-in for its Vite alias. The codemod now copies supported static Vite aliases into Intended's config. On ts-pattern, a Jest project, it converted all 55 files with no TODO, and turned on `transformTypes` because the library uses parameter properties and imports types without `import type`. 463 of its tests pass unchanged. One file needed a manual change: a loop gave several tests the same title.
+The current benchmark runs 154 of Radashi's 158 files (780 tests), all 53 ts-pattern test files (486 tests), and one of Pathe's two files (343 tests). Radashi still needs a stand-in for its dynamic Vite alias. Loop declarations now get unique registration indices, so ts-pattern's `wildcards` no longer needs an exclusion. The [real-project proof](real-project-migrations.md) also runs selected Cosmiconfig and Autosteer suites with module mocks, listing every manual step and checking original and converted test counts.
 
 ## When not to switch
 

@@ -91,7 +91,7 @@ export function loopEach(source: string, fileName: string, notes: Note[], format
   const prefix = captured ? `{ const ${rowName} = ${rowsText}${typed && literal ? ' as const' : ''}; ${titleName ? `const ${titleName} = ${title.getText(sf)}; if (typeof ${titleName} !== 'string') throw new TypeError('table title must resolve to a string'); ` : ''}${extras.map((extra, i) => SUITE.test(owner) ? `void (${call.arguments[i + 2]!.getText(sf)}); ` : ts.isNumericLiteral(call.arguments[i + 2]!) ? '' : `const ${extra} = ${call.arguments[i + 2]!.getText(sf)}; `).join('')}` : ''
   const titleText = dynamic ? dynamicTitle(titleName!, singles ? `[${loopVar}]` : args, arg(0), name, index, tagged, typed) : template(titleSource, arg, name, index, tagged, typed)
   const iterable = rowName ?? `${rowsText}${typed && literal ? ' as const' : ''}`
-  const head = `${prefix}for (const ${counted ? `[${index}, ${loopVar}]` : loopVar} of ${counted ? `(${iterable}).entries()` : iterable}) { ${argsDecl}${owner}(${titleText}, `
+  const head = `${prefix}/* table titles include row identity */for (const ${counted ? `[${index}, ${loopVar}]` : loopVar} of ${counted ? `(${iterable}).entries()` : iterable}) { ${argsDecl}${owner}(${titleText}, `
   const fnHead = `${fn.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword) ? 'async ' : ''}() => { ${decl}`
   const body = ts.isBlock(fn.body) ? source.slice(fn.body.getStart(sf) + 1, fn.body.getEnd()) : `return (${fn.body.getText(sf)}) }`
   const replacement = `${head}${fnHead}${body}${extras.length && !SUITE.test(owner) ? `, ${extras.map((extra, i) => ts.isNumericLiteral(call.arguments[i + 2]!) ? call.arguments[i + 2]!.getText(sf) : extra).join(', ')}` : ''}) }${captured ? ' }' : ''}`

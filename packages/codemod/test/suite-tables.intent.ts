@@ -181,3 +181,38 @@ intent('tagged and dynamic suite tables preserve skip and only modifiers', async
     expect(result.events.at(-1)).toMatchObject(mode === 'skip' ? { skipped: 2, failed: 0 } : { passed: 2, failed: 0 })
   }
 })
+
+intent('ordinary loops preserve every assertion and give repeated titles unique ids', async (_, t) => {
+  const { code, notes } = transform(`import { test, expect } from 'vitest'
+const intentTitleIndex = 'occupied'
+const values = [null, {}, [], new Map()]
+values.forEach(value => {
+  test('type ' + typeof value, () => expect(typeof value).to.equal('object'))
+})
+function register() {
+  for (const value of [1, 1]) {
+    test('same value', () => expect({ value }).to.deep.equal({ value: 1 }))
+  }
+}
+register()
+register()
+`, 'loops.test.ts')
+  expect(notes).toEqual([])
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  writeFileSync(join(dir, 'loops.intent.ts'), code)
+  const run = await runEvents(dir)
+  expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 8, failed: 0 })
+  expect(new Set(run.events.filter(e => e.type === 'intent:end').map(e => (e as { id: string }).id)).size).toBe(8)
+  // Equality remains an assertion, including its failure path.
+  writeFileSync(join(dir, 'loops.intent.ts'), code.replace('{ value: 1 }', '{ value: 2 }'))
+  expect((await runEvents(dir)).events.at(-1)).toMatchObject({ passed: 4, failed: 4 })
+})
+
+intent('Vitest Chai equality keeps strict equality for signed zero and NaN', async (_, t) => {
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  const { code } = transform("import { test, expect } from 'vitest'\ntest('zero', () => expect(-0).to.equal(0))\ntest('nan', () => expect(NaN).to.equal(NaN))", 'equal.test.ts')
+  writeFileSync(join(dir, 'equal.intent.ts'), code)
+  expect((await runEvents(dir)).events.at(-1)).toMatchObject({ passed: 1, failed: 1 })
+})

@@ -13,7 +13,8 @@
     "build": "pnpm -r --filter './packages/*' build",
     "bench": "node bench/bench.ts",
     "bench:browser": "node bench/browser.ts",
-    "bench:realworld": "node bench/realworld.ts"
+    "bench:realworld": "node bench/realworld.ts",
+    "check:migrations": "node bench/migrations.ts"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",

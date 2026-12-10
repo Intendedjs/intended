@@ -373,7 +373,24 @@ function transformOnce(source: string, fileName: string, format: string | undefi
   /** Writes the converted intent: one line when it needs no setup, otherwise `.given()` steps for its environments and per-test setup. */
   /** Intended ids come from titles, so an empty or repeated literal title (both allowed by Jest/Vitest) is made unique. */
   const titles = new Set<string>()
+  let loopTitles = false
+  let titleIndex = 'intentTitleIndex'
+  while (new RegExp(`\\b${titleIndex}\\b`).test(source)) titleIndex += '_'
+  const inLoop = (node: ts.Node): boolean => {
+    for (let p = node.parent; p; p = p.parent) {
+      if (ts.isForOfStatement(p) || ts.isForInStatement(p) || ts.isForStatement(p) || ts.isWhileStatement(p) || ts.isDoStatement(p)) {
+        if (p.getFullText(sf).trimStart().startsWith('/* table titles include row identity */')) continue
+        return true
+      }
+      if (ts.isCallExpression(p) && ts.isPropertyAccessExpression(p.expression) && p.expression.name.text === 'forEach') return true
+    }
+    return false
+  }
   const uniqueTitle = (title: ts.Expression | undefined, stack: Suite[]) => {
+    if (title && inLoop(title)) {
+      loopTitles = true
+      return `(${title.getText(sf)}) + ' [' + ${titleIndex}++ + ']'`
+    }
     if (!title || !ts.isStringLiteralLike(title)) return title?.getText(sf) ?? "''"
     const path = stack.flatMap((s) => s.labels).join(' > ')
     let text = title.text || 'untitled'
@@ -556,7 +573,7 @@ function transformOnce(source: string, fileName: string, format: string | undefi
   const importLine = formatImport + (cjs ? `const { ${names.join(', ')} } = require('intended')` : `import { ${names.join(', ')} } from 'intended'`)
   const mockImport = cjs ? `const { mock${mocks.globalName === 'mock' ? '' : `: ${mocks.globalName}`} } = require('node:test')` : `import { mock${mocks.globalName === 'mock' ? '' : ` as ${mocks.globalName}`} } from 'node:test'`
   const assertImport = cjs ? "const assert = require('node:assert')" : "import assert from 'node:assert'"
-  const header = [importLine, ...(chai.used ? [assertImport] : []), ...(mocks.global ? [mockImport] : []), ...root.decls].join('\n')
+  const header = [importLine, ...(chai.used ? [assertImport] : []), ...(mocks.global ? [mockImport] : []), ...(loopTitles ? [`let ${titleIndex} = 0`] : []), ...root.decls].join('\n')
   edits.push({ start: insertAt, end: insertAt, text: insertAt ? `\n${header}` : `${header}\n` })
   edits.push(...leafEdits.filter((m) => !edits.some((e) => e.start <= m.start && e.end >= m.end)))
 
