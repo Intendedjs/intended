@@ -26,7 +26,7 @@ After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `inte
 | `xit`, `xdescribe`, `.skip`, `.only` (on suites too) | `intent.skip` / `intent.only` on every intent inside |
 | `it('title')` without a body | `intent.todo` |
 | `it.each` / `test.each` tables (arrays, `as const` constants in the file, template tables) | `intent.each`. Object rows stay as they are; array and primitive rows become `({ value: [a, b] })` / `({ value: n })`. Titles: `$key` stays, `%s`/`%i`/... become `$value.0`, `$value.1`, ..., `%#` and `$#` become `$index` |
-| `describe.each`, and `it.each` / `test.each` whose rows are not a literal table (computed rows, mixed shapes, a title with more placeholders than values) | A `for` loop over the rows around an ordinary `feature` or `intent`, on the same lines. Array rows spread into the parameters as in Vitest, and the title formats each value with `util.format`. When the rows are not distinct literals, the title gets a `[row index]` so no two intents share an id |
+| `describe.each` array or tagged template tables, including string-valued title expressions; and `it.each` / `test.each` whose rows are not a literal table | A `for` loop around `feature` or `intent`. Array rows spread into parameters; tagged rows are objects. Titles use `util.format` for supported placeholders. Dynamic suite titles and optional arguments are evaluated once after the rows. Ambiguous titles get a `[row index]` suffix unless they contain an index placeholder |
 | `require('mocha')`, framework imports | removed; `require('intended')` in CommonJS files, `import` otherwise |
 | Chai, `node:assert`, `expect` from Jest/Vitest | kept. Failures show expected, actual and a diff |
 | Vitest's `assert` (global or imported from `vitest`, Chai's API) | `node:assert`, with `deepEqual` as `deepStrictEqual`. Methods that mean something else in Node (`throws`, `include`, `isTrue`, ...) are TODOs |
@@ -63,7 +63,7 @@ Mappings follow [Node 22's MockTracker, MockFunctionContext and MockTimers APIs]
 
 Reported as TODOs, because they cannot be converted safely:
 
-- `.each` tables that take a `done` callback, and `describe.each` with a template table or a title that is not a string literal
+- Test `.each` tables that take a `done` callback, unreadable or duplicate tagged-table headers, incomplete tagged rows, and suite table callbacks that are not inline functions or have explicit `this` parameters. Dynamic suite titles must resolve to strings
 - `this.skip()` in worker hooks or `afterEach`, retry controls in hooks, suite retry getters, control-method return-value chains and arrow callbacks using Mocha `this`: migrate these lifetimes explicitly
 - `this.currentTest` / `this.test` (Mocha's runtime objects)
 - `this` inside an arrow function (it is the suite's, not the test context)
@@ -82,6 +82,8 @@ Reported as TODOs, because they cannot be converted safely:
 - Any other `vi.*` / `jest.*` member, extracted framework object or unknown spy metadata: use the Node mock API explicitly
 
 Differences to know:
+
+- Tagged suite tables support identifier headers and interpolation cells, including nested object paths in titles. Tagged titles interpolate `$field` / `$#`; printf text stays literal. Dynamic array-table titles use the existing loop printf/property formatting. Unknown or dynamic uniqueness gets an index suffix; include `%#` (array tables) or `$#` (tagged tables) to control its placement. Suite callbacks follow Intended's declaration scheduling. Suite timeout/options values still need explicit Intended configuration; extra argument expressions retain their evaluation but are not feature options.
 
 - Converted Mocha retries use nonnegative integer budgets. Each attempt reruns per-intent setup and cleanup. Intended reports a pass after a failure as `flaky`; a final runtime skip remains skipped. Worker-scoped hooks are not retried. Runtime skip aborts the intent signal; previously failed steps and cleanup failures still fail the intent.
 

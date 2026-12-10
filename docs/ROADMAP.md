@@ -4,7 +4,7 @@ Source of truth for build progress. Each task names its verification. Spec: `prd
 
 Run everything from the repo root:
 
-- `pnpm test` - self-hosted suite (Intended running its own tests): 426 intents
+- `pnpm test` - self-hosted suite (Intended running its own tests): 435 intents
 - `pnpm typecheck` - `tsc --noEmit`, including the type-level tests
 - `pnpm e2e` - Playwright suites for `examples/shop` (20 intents), `site` (10 intents) and the HTML report (`packages/playwright`, 6 intents), plus the VS Code extension in real VS Code 1.96 and stable (`packages/vscode`, 3 intents)
 - `pnpm bench` - synthetic benchmark
@@ -150,7 +150,7 @@ These are reported as TODOs today (full list in `packages/codemod/README.md`):
 - [x] `mockRestore`, `mockReset` and `resetAllMocks`: generated helpers clear history and pending once calls, preserve Jest/Vitest implementation differences, and restore own/inherited/symbol method descriptors. Bulk resets cover registered file-local mocks and automocked exports; hooks and failure cleanup retain per-intent isolation. Unknown/external factories and reset return-value chains remain manual. *Verify:* `packages/codemod/test/resets.intent.ts` (real Jest and Vitest, both pools, automocks, TypeScript/CommonJS, descriptors and cleanup after hooks/failures).
 - [x] `mock.results`, `mock.instances` and `mock.contexts`: generated helpers record incomplete/recursive calls, thrown `undefined`, promise returns and framework-specific constructor/receiver metadata. Standalone implementation/return/resolved/rejected once calls share a FIFO queue across aliases, loops and callbacks; clear preserves it and reset/restore discard it. Unknown/extracted/replaced metadata and creation chains remain TODOs. *Verify:* `packages/codemod/test/mock-metadata.intent.ts` (real Jest/Vitest, both pools, automocks, TypeScript/CommonJS and clear/reset behavior); `mocks.intent.ts` and `module-mocks.intent.ts` check loop and alias queues.
 - [x] Mocha `this.skip()` becomes `t.skip()` with skipped status, signal cancellation, blocked remaining steps and cleanup. Test retry setters/getters become runtime `t.retries`, while suite setters preserve evaluation/declaration order through inherited per-intent `{ retries }`. Entered-suite `afterEach` hooks run even when setup skips or fails. Worker/afterEach skip, hook retries and unsupported context/chaining forms remain TODOs. *Verify:* `packages/codemod/test/mocha-control.intent.ts` compares real Mocha with both pools and TypeScript/CommonJS; `runtime-control.intent.ts` checks native skip, callback/concurrent cancellation, budgets, validation, repeats and failure precedence; `types.test-d.ts` checks the API.
-- [ ] `describe.each` with a template table, or a title that is not a string literal.
+- [x] `describe.each` tagged tables and string-valued title expressions become loops around `feature`, with shared static template parsing, nested row bindings, defaults/rest parameters, skip/only, and single evaluation of row cells, title expressions and optional arguments. Ambiguous titles receive an index suffix. Invalid tables and unsupported callbacks remain TODOs. *Verify:* `packages/codemod/test/suite-tables.intent.ts` compares real Jest/Vitest with both pools and checks TypeScript/CommonJS, names, own properties, formatting and unsupported forms; `each-loop.intent.ts` retains existing loop behavior.
 
 ### Proof
 

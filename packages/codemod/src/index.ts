@@ -4,6 +4,7 @@ import { convertSnapshots } from './snapshots.ts'
 import { convertAssert } from './assert.ts'
 import { loopEach } from './each-loop.ts'
 import { hoistModuleMocks } from './module-mocks.ts'
+import { templateTable } from './template-table.ts'
 
 /** `info` notes report a change that needs no action; the rest are TODOs. */
 export type Note = { line: number; message: string; info?: true }
@@ -48,7 +49,7 @@ export function transform(source: string, fileName = 'file.ts'): Result {
   return { code, notes: relocate(notes, looped, code), changed }
 }
 
-/** Loops rewrite lines in place, so the notes still count lines of `source` until `relocate` maps them. */
+/** Reparse each loop rewrite; relocate the final pass's notes into the converted output. */
 function loopAll(source: string, fileName: string, format: string | undefined, mockImport: boolean): Result & { notes: Anchored[]; source: string } {
   const result = transformOnce(source, fileName, format, mockImport)
   const looped = loopEach(source, fileName, result.notes, format)
@@ -353,18 +354,6 @@ function transformOnce(source: string, fileName: string, format: string | undefi
     return keys
   }
 
-  /** Vitest/Jest template table to object rows: a header row of names, then `${value}` cells separated by `|`. */
-  const tableRows = (tpl: ts.TemplateLiteral, indent: string): { text: string; keys: Set<string> } | undefined => {
-    if (!ts.isTemplateExpression(tpl)) return undefined
-    const names = tpl.head.text.split('|').map((n) => n.trim())
-    if (!names.every((n) => /^[A-Za-z_$][\w$]*$/.test(n))) return undefined
-    const cells = tpl.templateSpans.map((span) => span.expression.getText(sf))
-    if (cells.length % names.length || !tpl.templateSpans.every((span) => /^[\s|]*$/.test(span.literal.text))) return undefined
-    const rows: string[] = []
-    for (let i = 0; i < cells.length; i += names.length) rows.push(`${indent}  { ${names.map((n, j) => `${n}: ${cells[i + j]}`).join(', ')} },`)
-    return { text: `[\n${rows.join('\n')}\n${indent}]`, keys: new Set(names) }
-  }
-
   /** Jest/Vitest title formats to Intended's: `%s`/`%i`/... read the row's values, `%#` and `$#` its index; other `$` are escaped. */
   const eachTitle = (title: string, shape: 'object' | 'array' | 'primitive', keys: Set<string>) => {
     let arg = 0
@@ -419,7 +408,7 @@ function transformOnce(source: string, fileName: string, format: string | undefi
     let keys = new Set<string>()
     let arity = 1
     if (ts.isTaggedTemplateExpression(inner)) {
-      const table = tableRows(inner.template, indentOf(target))
+      const table = templateTable(inner.template, sf, indentOf(target))
       if (!table) return 'the template table could not be read'
       ;[rowsText, shape, keys] = [table.text, 'object', table.keys]
     } else {
