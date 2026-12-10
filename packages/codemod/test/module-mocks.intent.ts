@@ -156,19 +156,21 @@ test('mixed mocks', () => {
   expect(result.events.at(-1)).toMatchObject({ passed: 1, failed: 0 })
 })
 
-intent('automock aliases do not silently turn a shared once queue into separate Node call indices', () => {
-  const source = `import { test, vi } from 'vitest'
+intent('automock aliases share one once queue', async (_, t) => {
+  const source = `import { test, expect, vi } from 'vitest'
 import { save as first } from './db'
 import { save as second } from './db'
 vi.mock('./db')
 test('queued aliases', () => {
   first.mockReturnValueOnce('first')
   second.mockReturnValueOnce('second')
+  expect(first()).toBe('first')
+  expect(second()).toBe('second')
 })
 `
-  const { notes } = transform(source, 'aliases.test.ts')
-  expect(notes).toHaveLength(2)
-  for (const note of notes) expect(note.message).toContain('Node once targets a call index, not a queue')
+  const { notes, run: result } = await run(t, source)
+  expect(notes).toEqual([])
+  expect(result.events.at(-1)).toMatchObject({ passed: 1, failed: 0 })
 })
 
 intent('doMock, resetModules and unmock TODOs point to reusable generation patterns', () => {

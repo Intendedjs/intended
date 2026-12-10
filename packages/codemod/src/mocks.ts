@@ -90,7 +90,6 @@ export function convertMocks(sf: ts.SourceFile) {
   let unnamedShared = false
   const origins = new Map<ts.Symbol, ts.Symbol>()
   const functions = new Set<ts.Symbol>()
-  const once = new Map<ts.Symbol, number>()
   const autoFactories = new Set<ts.Symbol>()
   const autoRoots = new Set<ts.Symbol>()
   walk(sf, n => {
@@ -188,15 +187,6 @@ export function convertMocks(sf: ts.SourceFile) {
       }
     })
   }
-  walk(sf, (n) => {
-    if (!ts.isCallExpression(n)) return
-    const m = member(n.expression)
-    const s = m && spySymbol(m.owner)
-    if (m && s && spies.has(s) && ['mockImplementationOnce', 'mockReturnValueOnce'].includes(m.name)) {
-      const origin = origins.get(s)!
-      once.set(origin, (once.get(origin) ?? 0) + 1)
-    }
-  })
   let changedFunction = false
   walk(sf, (n) => {
     if (!ts.isCallExpression(n)) return
@@ -221,9 +211,9 @@ export function convertMocks(sf: ts.SourceFile) {
     for (const child of trackers.keys()) if (child !== n && child.getStart(sf) >= n.getStart(sf) && child.getEnd() <= n.getEnd()) trackers.delete(child)
     add(n, text)
   }
-  const implementation = (method: string, arg: string) => method === 'mockImplementation' || method === 'mockImplementationOnce' ? arg
-    : method === 'mockResolvedValue' ? `async () => (${arg})`
-    : method === 'mockRejectedValue' ? `async () => { throw ${arg} }` : `() => (${arg})`
+  const implementation = (method: string, arg: string) => method.replace(/Once$/, '') === 'mockImplementation' ? arg
+    : method.replace(/Once$/, '') === 'mockResolvedValue' ? `async () => (${arg})`
+    : method.replace(/Once$/, '') === 'mockRejectedValue' ? `async () => { throw ${arg} }` : `() => (${arg})`
   const hints: Record<string, string> = {
     clearAllMocks: 'a spy shared across tests has no name in scope here; reset each with spy.mock.resetCalls()',
     resetAllMocks: 'reset calls and implementations explicitly with Node mock contexts',
@@ -236,7 +226,6 @@ export function convertMocks(sf: ts.SourceFile) {
     stubEnv: 'set process.env explicitly and restore it with t.cleanup',
     waitFor: 'use an explicit async retry loop with t.signal',
     mockRestore: 'Node restore preserves history and the detached spy implementation; restore and reset explicitly',
-    results: 'Node records cannot distinguish throw undefined or an incomplete call; inspect result/error explicitly',
     restoreAllMocks: 'Node restoreAll also resets fn implementations; restore method spies explicitly',
   }
   const clockOptions = (n?: ts.Expression): string | undefined => {
@@ -306,9 +295,14 @@ export function convertMocks(sf: ts.SourceFile) {
   const resetsName = fresh('mockResets')
   let resets = false
   walk(sf, n => {
-    if (!ts.isCallExpression(n)) return
+    if (!ts.isCallExpression(n)) {
+      const metadata = member(n)
+      const context = metadata && member(metadata.owner)
+      if (metadata && ['results', 'instances', 'contexts'].includes(metadata.name) && context?.name === 'mock' && spies.has(spySymbol(context.owner)!)) resets = true
+      return
+    }
     const m = member(n.expression)
-    if (api(n.expression) === 'resetAllMocks' || m && ['mockReset', 'mockRestore'].includes(m.name) && spies.has(spySymbol(m.owner)!)) resets = true
+    if (api(n.expression) === 'resetAllMocks' || m && ['mockReset', 'mockRestore', 'mockImplementationOnce', 'mockReturnValueOnce', 'mockResolvedValueOnce', 'mockRejectedValueOnce'].includes(m.name) && spies.has(spySymbol(m.owner)!)) resets = true
   })
   const creation = (n: ts.Node, kind: string, method: 'fn' | 'method', args: string[], override?: string) => {
     const owner = tracker(n)
@@ -320,7 +314,7 @@ export function convertMocks(sf: ts.SourceFile) {
     if (ts.isTypeNode(n) || ts.isImportDeclaration(n)) return
     ts.forEachChild(n, visit)
     if (ts.isCallExpression(n)) {
-      if (resets && autoFactories.has(symbol(n.expression)!)) { replace(n, `${resetsName}.adopt(${render(n)})`); return }
+      if (resets && autoFactories.has(symbol(n.expression)!)) { replace(n, `${resetsName}.adopt(${render(n)}, '${/jest automock/.test(n.arguments[0]?.getFullText(sf) ?? '') ? 'jest' : 'vi'}')`); return }
       const method = api(n.expression)
       const m = member(n.expression)
       const args = n.arguments.map(render)
@@ -383,14 +377,11 @@ export function convertMocks(sf: ts.SourceFile) {
         const capture = m.name !== 'mockImplementation' && !literal
         const created = resets ? creation(n, frameworkKind(member(direct.expression)!.owner)!, 'fn', [], implementation(m.name, capture ? value : args[0]!)) : `${tracker(n)}.fn(${implementation(m.name, capture ? value : args[0]!)})`
         replace(n, capture ? `((${value}) => ${created})(${args[0]})` : created)
-      } else if (s && spies.has(s) && standalone && ['mockImplementation', 'mockReturnValue', 'mockImplementationOnce', 'mockReturnValueOnce'].includes(m.name) && args.length === 1) {
-        let loop = false
-        for (let p: ts.Node | undefined = n.parent; p && p !== scopeOf(n); p = p.parent) if (ts.isIterationStatement(p, false) || ts.isFunctionLike(p)) loop = true
-        if (m.name.endsWith('Once') && ((once.get(origins.get(s)!) ?? 0) > 1 || loop)) todo(n, 'Node once targets a call index, not a queue; set explicit onCall indices')
-        else if (!scopeOf(n)) todo(n, 'move implementation changes into an intent or beforeEach so cleanup can isolate them')
+      } else if (s && spies.has(s) && standalone && ['mockImplementation', 'mockReturnValue', 'mockResolvedValue', 'mockRejectedValue', 'mockImplementationOnce', 'mockReturnValueOnce', 'mockResolvedValueOnce', 'mockRejectedValueOnce'].includes(m.name) && args.length === 1) {
+        if (!scopeOf(n)) todo(n, 'move implementation changes into an intent or beforeEach so cleanup can isolate them')
         else {
           const value = fresh('value')
-          const capture = m.name.startsWith('mockReturnValue')
+          const capture = /mock(Return|Resolved|Rejected)Value/.test(m.name)
           const receiver = fresh('spy')
           const change = `${capture ? receiver : render(m.owner)}.mock.${m.name.endsWith('Once') ? 'mockImplementationOnce' : 'mockImplementation'}(${implementation(m.name, capture ? value : args[0]!)})`
           replace(n, capture ? `void ((${receiver}, ${value}) => ${change})(${render(m.owner)}, ${args[0]})` : change)
@@ -423,6 +414,10 @@ export function convertMocks(sf: ts.SourceFile) {
       return
     }
     if (!m) return
+    if (m.name === 'mock' && spies.has(spySymbol(m.owner)!) && member(n.parent)?.owner !== n) {
+      todo(n, 'extracted mock contexts need a manual migration; read calls/results/instances/contexts on the spy directly')
+      return
+    }
     if (/^mock[A-Z]|^getMock/.test(m.name) && spies.has(spySymbol(m.owner)!) && !(ts.isCallExpression(n.parent) && n.parent.expression === n)) {
       todo(n, 'extract the corresponding Node mock context method explicitly')
       return
@@ -430,7 +425,12 @@ export function convertMocks(sf: ts.SourceFile) {
     const context = member(m.owner)
     if (context?.name !== 'mock') return
     if (!spies.has(spySymbol(context.owner)!)) { todo(n, 'unknown spy origin; adapt Node call records only after converting its creation'); return }
-    if (m.name === 'calls') {
+    if (resets && ['results', 'instances', 'contexts'].includes(m.name)) {
+      const parent = n.parent
+      if (ts.isBinaryExpression(parent) && parent.left === n && parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+        || ts.isDeleteExpression(parent) || ts.isPostfixUnaryExpression(parent) || ts.isPrefixUnaryExpression(parent) && [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(parent.operator)) todo(parent, 'replacing or deleting mock metadata needs a manual migration')
+      else replace(n, `${resetsName}.metadata(${render(context.owner)}, '${m.name}')`)
+    } else if (m.name === 'calls') {
       if (ts.isPropertyAccessExpression(n.parent) && n.parent.name.text === 'length') return
       replace(n, `${render(context.owner)}.mock.calls.map((c) => c.arguments)`)
     } else if (m.name === 'lastCall') replace(n, `${render(context.owner)}.mock.calls.at(-1)?.arguments`)

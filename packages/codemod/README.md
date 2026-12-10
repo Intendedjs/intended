@@ -29,8 +29,9 @@ After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `inte
 | Vitest's `assert` (global or imported from `vitest`, Chai's API) | `node:assert`, with `deepEqual` as `deepStrictEqual`. Methods that mean something else in Node (`throws`, `include`, `isTrue`, ...) are TODOs |
 | `vi.fn()` / `jest.fn(impl)`, `spyOn(object, 'method')` | `t.mock.fn(...)`, `t.mock.method(...)` inside converted tests and per-test hooks. Module/suite-level `fn` uses an imported `mock` from `node:test` |
 | `fn().mockImplementation(f)` / `.mockReturnValue(v)` / `.mockResolvedValue(v)` / `.mockRejectedValue(e)` | a Node mock with the corresponding implementation. Values are captured at creation, including objects and mutable variables |
-| Standalone `spy.mockImplementation(f)`, `spy.mockReturnValue(v)`, `spy.mockClear()` | `spy.mock.mockImplementation(...)`, `spy.mock.resetCalls()` |
-| A single standalone `mockImplementationOnce` / `mockReturnValueOnce` per spy | `spy.mock.mockImplementationOnce(...)`. Aliases count as the same spy |
+| Standalone `spy.mockImplementation(f)`, `spy.mockReturnValue(v)`, `spy.mockResolvedValue(v)`, `spy.mockRejectedValue(e)`, `spy.mockClear()` | `spy.mock.mockImplementation(...)`, `spy.mock.resetCalls()` |
+| Standalone `mockImplementationOnce` / `mockReturnValueOnce` / `mockResolvedValueOnce` / `mockRejectedValueOnce` | One FIFO implementation queue per spy, shared across aliases, loops and nested callbacks. Return/resolved/rejected values are captured when queued |
+| `spy.mock.results`, `spy.mock.instances`, `spy.mock.contexts` | Metadata recorded before invocation, including incomplete/recursive calls, `throw undefined`, returned promises, receivers and Jest/Vitest constructor differences. Clear/reset starts fresh arrays |
 | `spy.mock.calls`, `spy.mock.lastCall` | `spy.mock.calls.map((c) => c.arguments)`, `spy.mock.calls.at(-1)?.arguments`. `spy.mock.calls.length` stays as it is |
 | `useFakeTimers()` / `useRealTimers()` | `t.clock.install()` / `t.clock.uninstall()` |
 | `useFakeTimers({ now, toFake, shouldAdvanceTime, advanceTimeDelta })` | `t.clock.install({ now, apis, advanceWithRealTime })`. Literal `toFake` lists support Node's timer APIs and their clear functions; other APIs become TODOs. Real advancement defaults to 20 ms. |
@@ -65,10 +66,9 @@ Reported as TODOs, because they cannot be converted safely:
 - `this.currentTest` / `this.test` (Mocha's runtime objects)
 - `this` inside an arrow function (it is the suite's, not the test context)
 - Module/suite/worker-scoped method mocks and timers: move them into `beforeEach` or an intent using `t.mock`
-- Multiple once implementations on one spy, or a once implementation in a loop or nested callback: Node targets the next call index instead of queuing implementations
 - Reset/restore calls on unknown imported spies, return-value chains and declaration/worker-scoped resets: migrate the owning factory or reset the Node context explicitly
-- `mock.results`: Node's `result`/`error` records cannot distinguish `throw undefined` from returning `undefined`, or represent an incomplete call. Inspect records explicitly rather than silently changing `{ type, value }`
-- `mock.instances`, `mock.contexts`, mock naming, standalone resolved/rejected implementations, unsupported chains, and mock methods used for their return value
+- Extracted whole mock contexts, metadata from unknown/external spy origins, and replacing/deleting metadata properties: read supported properties on the converted spy directly or migrate the owning factory
+- Mock naming, unsupported creation chains (including once chains), and mock methods used for their return value
 - Unsupported or dynamic fake-timer options, accessor spies, type arguments and spread arguments: review the signature and clock behavior
 - Repeated fake-timer setup sharing a tracker: Node throws if timers are already enabled; combine setup in one `beforeEach`
 - `restoreAllMocks` after changing a `fn` implementation in a file without reset helpers: Node also restores those implementations, whereas Jest/Vitest restore method spies
@@ -81,7 +81,7 @@ Reported as TODOs, because they cannot be converted safely:
 
 Differences to know:
 
-- Files using `mockReset`, `mockRestore` or `resetAllMocks` get private implementation/descriptor helpers around Node spies. Their bulk clear/reset/restore operations cover mocks created in that converted file and its automocked exports; factories in other files or external mock registries need manual migration. Standalone calls and expression-body tests/hooks are supported; reset return-value chaining remains a TODO. Cleanup restores shared initial implementations and method descriptors after `afterEach`, including on failure.
+- Files using mock metadata, once queues, `mockReset`, `mockRestore` or `resetAllMocks` get private metadata/implementation/descriptor helpers around Node spies. Their bulk clear/reset/restore operations cover mocks created in that converted file and its automocked exports; factories in other files or external mock registries need manual migration. Standalone calls and expression-body tests/hooks are supported; reset return-value chaining remains a TODO. A clear preserves queued once implementations; reset/restore discard them. Result metadata records promise objects as returns rather than waiting for settlement. Cleanup restores shared initial implementations and method descriptors after `afterEach`, including on failure.
 
 - Converted polling accepts a numeric timeout or `{ timeout, interval, message }`, with defaults of 1000 ms and 50 ms. A deadline also bounds a pending async callback. Success, failure, timeout and intent abortion clear the helper timers and abort listener. Timeout/interval values must be finite nonnegative numbers. Fake-timer auto-advancement remains a manual migration.
 

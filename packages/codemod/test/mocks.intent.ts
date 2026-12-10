@@ -98,12 +98,8 @@ for (const framework of ['vi', 'jest']) {
   intent(`${framework} creation chains, standalone methods and call metadata convert`, async (_, t) => {
     const result = transform(source('mock-mappings'))
     expect(result.notes).toEqual([])
-    expect(result.code).toContain('t.mock.fn()')
-    expect(result.code).toContain('t.mock.fn((n: number) => n + 1)')
-    expect(result.code).toContain('t.mock.fn(() => (3))')
-    expect(result.code).toContain('t.mock.fn(() => 4)')
-    expect(result.code).toContain('t.mock.fn(async () => (5))')
-    expect(result.code).toContain('t.mock.fn(async () => { throw value')
+    expect(result.code).toContain('mockResets.fn(t.mock,')
+    expect(result.code).toContain('(n: number) => n + 1')
     expect(result.code).toContain('spy.mock.mockImplementation(() => 2)')
     expect(result.code).toContain('spy.mock.resetCalls()')
     expect(result.code).toContain('once.mock.mockImplementationOnce(() => 4)')
@@ -123,13 +119,11 @@ for (const framework of ['vi', 'jest']) {
   intent(`${framework} unsafe mocks are inert TODOs, each note on its line of the converted file`, async (_, t) => {
     const input = source('mock-todos')
     const result = transform(input)
-    expect(result.notes.length).toBe(framework === 'vi' ? 28 : 30)
-    expect(result.code.match(/TODO\(intended\)/g)?.length).toBe(framework === 'vi' ? 28 : 30)
+    expect(result.notes.length).toBe(framework === 'vi' ? 21 : 23)
+    expect(result.code.match(/TODO\(intended\)/g)?.length).toBe(framework === 'vi' ? 21 : 23)
     // Each TODO comment opens on the line above the original code the note points at.
     const lines = result.code.split('\n')
     expect(result.notes.filter((n) => !lines[n.line - 2]!.includes('TODO(intended)'))).toEqual([])
-    expect(result.notes.some((n) => n.message.includes('call index, not a queue'))).toBe(true)
-    expect(result.notes.some((n) => n.message.includes('throw undefined'))).toBe(true)
     expect(result.notes.some((n) => n.message.includes('declaration/worker-scoped'))).toBe(true)
     const dir = tempProject(t)
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
@@ -190,7 +184,7 @@ it('explicit this', function (this: any) { this.fn(); expect(this.fn).toHaveBeen
   expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 2, failed: 0 })
 })
 
-intent('once queues, aliases and repeatable callbacks require explicit call indices', () => {
+intent('once queues preserve alias, loop and callback ordering', async (_, t) => {
   const source = `it('once', () => {
   const fn = vi.fn()
   const alias = fn
@@ -200,8 +194,19 @@ intent('once queues, aliases and repeatable callbacks require explicit call indi
   for (let i = 0; i < 2; i++) loop.mockReturnValueOnce(i)
   const callback = vi.fn()
   ;[1, 2].forEach(() => { callback.mockReturnValueOnce(3) })
+  expect(fn()).toBe(1)
+  expect(alias()).toBe(2)
+  expect(loop()).toBe(0)
+  expect(loop()).toBe(1)
+  expect(callback()).toBe(3)
+  expect(callback()).toBe(3)
 })`
-  expect(located(transform(source))).toEqual([[6, 'fn.mockReturnValueOnce(1)'], [9, 'alias.mockImplementationOnce(() => 2)'], [13, 'loop.mockReturnValueOnce(i)'], [17, 'callback.mockReturnValueOnce(3)']])
+  const { code, notes } = transform(source)
+  expect(notes).toEqual([])
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  writeFileSync(join(dir, 'queues.intent.ts'), code)
+  expect((await runEvents(dir)).events.at(-1)).toMatchObject({ passed: 1, failed: 0 })
 })
 
 intent('repeated timer setup is reported and discarded creation chains need no tracker', () => {

@@ -18,7 +18,7 @@ export function hoistModuleMocks(source: string, fileName: string): string | und
     && /^(vi|jest)$/.test(text(n.expression.expression)) && n.expression.name.text === name
 
   // Every module mock in the file must be a top-level statement with a literal path and an optional factory.
-  type Mock = { statement: ts.Statement; path: string; factory?: ts.ArrowFunction | ts.FunctionExpression }
+  type Mock = { statement: ts.Statement; path: string; kind: string; factory?: ts.ArrowFunction | ts.FunctionExpression }
   const found: Mock[] = []
   let unsupported = false
   const setup = new Map<ts.Statement, ts.CallExpression>()
@@ -80,7 +80,7 @@ export function hoistModuleMocks(source: string, fileName: string): string | und
         && (!factory || (ts.isArrowFunction(factory) || ts.isFunctionExpression(factory))
           && factory.parameters.length <= 1 && !/\b(vi\.importMock|jest\.requireMock)\b/.test(text(factory)) && actuals(factory) !== undefined)) {
         if (factory) ts.forEachChild(factory, child => checkReferences(child, false))
-        found.push({ statement: n.parent as ts.Statement, path: path.text, ...(factory ? { factory: factory as ts.ArrowFunction | ts.FunctionExpression } : {}) })
+        found.push({ statement: n.parent as ts.Statement, path: path.text, kind: text((n.expression as ts.PropertyAccessExpression).expression), ...(factory ? { factory: factory as ts.ArrowFunction | ts.FunctionExpression } : {}) })
       } else unsupported = true
     }
     ts.forEachChild(n, visit)
@@ -107,7 +107,7 @@ export function hoistModuleMocks(source: string, fileName: string): string | und
     const name = fresh(`${(m.path.split('/').at(-1) ?? 'module').replace(/\.[cm]?[jt]sx?$/, '').replace(/[^\w$]+(.)?/g, (_, c: string | undefined) => (c ?? '').toUpperCase()).replace(/^\d/, '_$&') || 'module'}Mock`)
     mocks.set(m.path, name)
     if (!m.factory) {
-      lines.push(`const ${name} = ${auto}(await import(${JSON.stringify(m.path)}))`)
+      lines.push(`const ${name} = ${auto}(/* ${m.kind} automock */ await import(${JSON.stringify(m.path)}))`)
       continue
     }
     // vi.mock's factory may take importOriginal, and vi.importActual or jest.requireActual inside it read the real
