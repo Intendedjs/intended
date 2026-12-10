@@ -9,5 +9,5 @@ Node 20 reached end of life in April 2026. Node 22.18+ strips TypeScript types b
 
 ## Consequences
 
-- Zero runtime dependencies and no loader in the core.
-- Test files cannot use `enum` or parameter properties. This is documented.
+- Zero runtime dependencies and no loader file in the core. An opt-in `resolveExtensions` setting uses Node's built-in synchronous `module.registerHooks` in each worker to resolve extensionless TypeScript imports, `.js`/`.mjs` source imports and folders with `index.ts`.
+- Test files use erasable syntax by default. Opt-in `transformTypes: true` enables Node's experimental transform for `enum` and parameter properties in both worker pools.

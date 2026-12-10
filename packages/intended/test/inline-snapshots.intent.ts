@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { intent, feature, expect, type RunEvent } from 'intended'
 import { readInline, renderInline, rewriteInline } from '../src/snapshots.ts'
@@ -91,3 +91,37 @@ feature('Inline snapshots', () => {
     ])
   })
 })
+
+intent('thrown error snapshots write messages, compare them and update inline source')
+  .given(aProject('inline-snapshots'))
+  .and('throwing assertions', ({ dir }) => writeFileSync(join(dir, 'errors.intent.ts'), `import { intent, expect } from 'intended'
+const fail = () => { throw new Error(process.env.MESSAGE ?? 'bad input') }
+intent('stored error', () => expect(fail).toThrowErrorMatchingSnapshot())
+intent('inline error', () => expect(fail).toThrowErrorMatchingInlineSnapshot())
+intent('must throw', () => {
+  expect(() => expect(() => {}).toThrowErrorMatchingSnapshot()).toThrow('to throw')
+  expect(() => expect(() => {}).toThrowErrorMatchingInlineSnapshot()).toThrow('to throw')
+})
+`))
+  .when('writing, checking, mismatching and updating', async ({ dir }) => ({
+    written: await runEvents(dir, ['errors.intent.ts', '-u']),
+    checked: await runEvents(dir, ['errors.intent.ts']),
+    mismatch: await runEvents(dir, ['errors.intent.ts'], { MESSAGE: 'changed' }),
+    updated: await runEvents(dir, ['errors.intent.ts', '-u'], { MESSAGE: 'changed' }),
+    after: await runEvents(dir, ['errors.intent.ts'], { MESSAGE: 'changed' }),
+  }))
+  .then('both kinds write and pass on subsequent runs', ({ written, checked, updated, after }) => {
+    for (const run of [written, checked, updated, after]) {
+      expect(run.code).toBe(0)
+      expect(end(run.events)).toMatchObject({ passed: 3, failed: 0 })
+    }
+    expect(end(written.events).snapshots).toMatchObject({ written: 2 })
+    expect(end(updated.events).snapshots).toMatchObject({ updated: 2 })
+  })
+  .and('changed messages fail both snapshot checks', ({ mismatch }) => expect(end(mismatch.events)).toMatchObject({ failed: 2 }))
+  .and('only the message is written, including into the new matcher call', ({ dir }) => {
+    expect(source(dir, 'errors.intent.ts')).toContain('toThrowErrorMatchingInlineSnapshot(`changed`)')
+    const stored = readFileSync(join(dir, '__snapshots__/errors.intent.ts.snap.md'), 'utf8')
+    expect(stored).toContain('changed')
+    expect(stored).not.toContain('Error:')
+  })

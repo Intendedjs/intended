@@ -218,7 +218,7 @@ export function readInline(stored: string): string {
     .join('\n')
 }
 
-const INLINE = 'toMatchInlineSnapshot'
+const INLINE = /toMatchInlineSnapshot|toThrowErrorMatchingInlineSnapshot/g
 
 /**
  * Writes inline snapshot values into a source file. Each edit points at the call (the `toMatchInlineSnapshot` name, as
@@ -239,15 +239,17 @@ export function rewriteInline(source: string, edits: { line: number; column: num
       continue
     }
     // V8 points at the method name; after an `await`, the frame may point earlier on the statement.
-    const name = source.indexOf(INLINE, lineStart + e.column - 1)
-    if (name === -1) {
+    INLINE.lastIndex = lineStart + e.column - 1
+    const match = INLINE.exec(source)
+    if (!match) {
       fail('the call is no longer there')
       continue
     }
-    let i = name + INLINE.length
+    const name = match.index
+    let i = name + match[0].length
     while (/\s/.test(source[i] ?? '')) i++
     if (source[i] !== '(') {
-      fail(`${INLINE} is not called here`)
+      fail(`${match[0]} is not called here`)
       continue
     }
     i++

@@ -23,6 +23,8 @@ feature('Matchers', () => {
     { name: 'toHaveLength', pass: () => expect('abc').toHaveLength(3), fail: () => expect([]).toHaveLength(1) },
     { name: 'toHaveProperty', pass: () => expect({ a: { b: 1 } }).toHaveProperty('a.b', 1), fail: () => expect({ a: {} }).toHaveProperty(['a', 'b']) },
     { name: 'toMatch', pass: () => expect('hello').toMatch(/ell/), fail: () => expect('hello').toMatch('xyz') },
+    { name: 'toBeTypeOf', pass: () => expect(null).toBeTypeOf('object'), fail: () => expect(null).toBeTypeOf('null') },
+    { name: 'toThrowError', pass: () => expect(() => { throw new TypeError('bad') }).toThrowError(TypeError), fail: () => expect(() => {}).toThrowError() },
     { name: 'toBeInstanceOf', pass: () => expect(new TypeError()).toBeInstanceOf(Error), fail: () => expect({}).toBeInstanceOf(Error) },
     { name: 'toBeTruthy', pass: () => expect(1).toBeTruthy(), fail: () => expect(0).toBeTruthy() },
     { name: 'toBeFalsy', pass: () => expect('').toBeFalsy(), fail: () => expect('x').toBeFalsy() },
@@ -61,6 +63,10 @@ feature('Async matchers', () => {
   intent('resolves and rejects')
     .then('resolves.toBe', () => expect(Promise.resolve(3)).resolves.toBe(3))
     .and('rejects.toThrow', () => expect(Promise.reject(new Error('nope'))).rejects.toThrow('nope'))
+    .and('rejects.toThrowError', () => expect(Promise.reject(new Error('nope'))).rejects.toThrowError('nope'))
+    .and('rejects.not.toThrowError', () => expect(Promise.reject(new TypeError('nope'))).rejects.not.toThrowError(RangeError))
+    .and('toThrowError.not', () => expect(() => {}).not.toThrowError())
+    .and('toBeTypeOf.not', () => expect(1).not.toBeTypeOf('string'))
     .and('rejects.toBeInstanceOf sees the reason', () => expect(Promise.reject(new TypeError('x'))).rejects.toBeInstanceOf(TypeError))
     .and('rejects on a resolving promise fails', () => expect(expect(Promise.resolve(1)).rejects.toThrow()).rejects.toThrow('expected promise to reject'))
     .and('functions returning promises work', () => expect(async () => 5).resolves.toBe(5))

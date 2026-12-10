@@ -38,6 +38,21 @@ feature('--changed', () => {
     .when('adding a file', ({ dir }) => writeFileSync(join(dir, 'new.intent.ts'), "import { intent } from 'intended'\nintent('brand new', () => {})\n"))
     .and('running --changed', async ({ dir }) => ({ run: await runEvents(dir, ['--changed']) }))
     .then('only the new file ran', ({ run }) => expect(ran(run.events)).toEqual(['brand new']))
+
+  intent('changing an extensionless import target reruns its intent file')
+    .given(aGitProject)
+    .when('committing an extensionless import, then changing its target', async ({ dir }) => {
+      writeFileSync(join(dir, 'intended.config.ts'), 'export default { resolveExtensions: true }\n')
+      writeFileSync(join(dir, 'math.intent.ts'), "import { intent, expect } from 'intended'\nimport { add } from './math'\nintent('adds', () => expect(add(1, 2)).toBe(3))\n")
+      execFileSync('git', ['add', '.'], { cwd: dir })
+      execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'extensionless'], { cwd: dir })
+      writeFileSync(join(dir, 'math.ts'), 'export const add = (a: number, b: number) => a + b // edited\n')
+      return { run: await runEvents(dir, ['--changed']) }
+    })
+    .then('only the importing intent ran and passed', ({ run }) => {
+      expect(run.code).toBe(0)
+      expect(ran(run.events)).toEqual(['adds'])
+    })
 })
 
 feature('--watch', () => {

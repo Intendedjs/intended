@@ -71,6 +71,8 @@ const DEFAULTS: RunSettings = {
   retries: 0,
   maxConcurrency: 5,
   basePort: 40_000,
+  resolveExtensions: false,
+  transformTypes: false,
 }
 const DEFAULT_INCLUDE = ['**/*.intent.{ts,mts,js,mjs}']
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.intended', '.git'])
@@ -90,6 +92,7 @@ const DEBUG_TIMEOUT = 1_000_000_000
 async function prepare(opts: SelectOptions & Partial<RunSettings> & { inspect?: 'inspect' | 'inspect-brk' }): Promise<Prepared> {
   const root = resolve(opts.root ?? process.cwd())
   const configPath = findConfig(root, opts.config)
+  // The coordinator imports only the config, before settings are known; test imports and resolve hooks live in workers.
   const config = await loadConfig(configPath)
   const projectSettings = Object.assign({}, ...(opts.tags ?? []).map((t) => config.projects?.[t] ?? {})) as Partial<RunSettings>
   const pick = <K extends keyof RunSettings>(k: K): RunSettings[K] => opts[k] ?? projectSettings[k] ?? config[k] ?? DEFAULTS[k]
@@ -101,6 +104,8 @@ async function prepare(opts: SelectOptions & Partial<RunSettings> & { inspect?: 
     retries: pick('retries'),
     maxConcurrency: pick('maxConcurrency'),
     basePort: pick('basePort'),
+    resolveExtensions: pick('resolveExtensions'),
+    transformTypes: pick('transformTypes'),
   }
   if (!['file', 'intent', 'serial'].includes(settings.isolation)) throw new UsageError(`unknown isolation "${settings.isolation}" (file, intent, serial)`)
   if (!['threads', 'processes'].includes(settings.pool)) throw new UsageError(`unknown pool "${settings.pool}" (threads, processes)`)
@@ -185,6 +190,8 @@ async function withPool<T>(prep: Prepared, count: number, extra: { runId: string
         bail: extra.bail,
         maxConcurrency: prep.settings.maxConcurrency,
         basePort: prep.settings.basePort,
+        resolveExtensions: prep.settings.resolveExtensions,
+        transformTypes: prep.settings.transformTypes,
         ...(extra.coverage ? { coverage: true } : {}),
         ...(extra.updateSnapshots ? { updateSnapshots: true } : {}),
         ...(prep.inspect ? { debug: true } : {}),

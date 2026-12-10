@@ -31,6 +31,8 @@ Flags win, then the `projects` entry for each `--tag` you passed, then this file
 | `retries` | `0` | Extra attempts after a failure. A pass after a fail is `flaky`. |
 | `maxConcurrency` | `5` | How many `intent.concurrent` intents overlap inside one worker. |
 | `basePort` | `40000` | `t.worker.port` is `basePort + workerIndex * 10`. |
+| `resolveExtensions` | `false` | Resolve extensionless TypeScript imports, `.js`/`.mjs` imports of `.ts`/`.mts` files, and folders with `index.ts`. |
+| `transformTypes` | `false` | Run workers with Node's `--experimental-transform-types` to support enums and parameter properties. |
 | `environments` | none | Run-scoped services. See below. |
 | `projects` | none | Partial settings applied when that tag is selected. |
 | `coverage` | see [coverage](#coverage) | Which source files `--coverage` counts. |
@@ -39,6 +41,22 @@ Flags win, then the `projects` entry for each `--tag` you passed, then this file
 `node_modules`, `dist`, `.intended` and `.git` are never searched.
 
 A path on the command line narrows `include`. `intended test/account.intent.ts` runs that file. `intended test` runs the directory. A path that does not exist is matched as a substring of the file path.
+
+### TypeScript imports
+
+Set `resolveExtensions: true` to keep bundler-style imports such as `./math` or NodeNext imports such as `./math.js` when the source is `math.ts`. It also supports `./lib` for `lib/index.ts`. The setting can be overridden under `projects` for a selected tag.
+
+Node's normal resolution runs first, so a real `math.js` still wins. Only when a relative or absolute file import fails to resolve does Intended try these candidates, in order, using the first that is a file:
+
+1. Replace a trailing `.js` with `.ts`.
+2. Replace a trailing `.mjs` with `.mts`.
+3. Append `.ts`.
+4. Append `.mts`.
+5. Append `/index.ts`.
+
+This applies to test files and their transitive imports in both worker pools. Bare package imports, `node:` imports and `#internal` imports keep Node's normal resolution. The config file loads before settings are known, so its own imports must still name real files.
+
+`resolveExtensions` does not read tsconfig `paths` aliases or transform TypeScript syntax. Set `transformTypes: true` to run `enum` and parameter properties using Node's experimental TypeScript transform in either worker pool. Like `resolveExtensions`, it can be overridden under `projects` for a selected tag. The default is `false`, using native type stripping only. Intended suppresses the transform's ExperimentalWarning in workers; other warnings are unchanged. The config file itself still needs erasable syntax because it loads before settings are known.
 
 ### Projects
 

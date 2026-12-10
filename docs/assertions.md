@@ -27,24 +27,41 @@ Call these on `expect(actual)`, on `.not`, on `.resolves`, and on `.rejects`.
 | `toHaveLength(n)` | `actual.length === n`. |
 | `toHaveProperty(path, value?)` | The path exists. A dotted string or a string array. With `value`, that location equals it. |
 | `toMatch(pattern)` | A string includes `pattern`, or matches it when `pattern` is a `RegExp`. |
+| `toBeTypeOf(type)` | `typeof actual === type`. `null` has type `'object'`. |
 | `toBeInstanceOf(ctor)` | `instanceof`. |
 | `toBeTruthy` / `toBeFalsy` | The same as `!!value` and `!value`. |
 | `toBeNull` / `toBeUndefined` / `toBeDefined` / `toBeNaN` | Those checks. |
 | `toBeCloseTo(n, digits = 2)` | Within `10^-digits / 2`. |
 | `toBeGreaterThan` / `toBeGreaterThanOrEqual` / `toBeLessThan` / `toBeLessThanOrEqual` | Number or bigint comparison. |
-| `toThrow(expected?)` | `actual` is a function and it throws. See below. |
+| `toThrow(expected?)` / `toThrowError(expected?)` | `actual` is a function and it throws. See below. |
+| `toHaveBeenCalled()` | The spy has at least one call. |
+| `toHaveBeenCalledTimes(n)` / `toHaveBeenCalledOnce()` | The spy has exactly `n` calls, or exactly one call. |
+| `toHaveBeenCalledWith(...args)` | At least one call's arguments deeply equal `args`. |
+| `toHaveBeenLastCalledWith(...args)` | The last call's arguments deeply equal `args`. |
+| `toHaveBeenNthCalledWith(n, ...args)` | Call `n`'s arguments deeply equal `args` (1-based). |
+| `toHaveReturned()` / `toHaveReturnedTimes(n)` | At least one call returned without throwing, or exactly `n` calls did. |
+| `toHaveReturnedWith(value)` | At least one call returned a deeply equal value. |
+| `toHaveLastReturnedWith(value)` | The last call returned a deeply equal value without throwing. |
+| `toHaveNthReturnedWith(n, value)` | Call `n` returned a deeply equal value without throwing (1-based, including throwing calls). |
+| `toBeCalled`, `toBeCalledTimes`, `toBeCalledWith`, `lastCalledWith`, `nthCalledWith`, `toReturn`, `toReturnTimes`, `toReturnWith`, `lastReturnedWith`, `nthReturnedWith` | Jest's older names for the spy matchers above, so converted suites run unchanged. |
+| `toThrowErrorMatchingSnapshot()` | A function throws and its error message matches the stored snapshot. |
+| `toThrowErrorMatchingInlineSnapshot(snapshot?)` | A function throws and its error message matches the inline literal. First runs and `-u` write it into the call. |
 | `toMatchSnapshot(name?)` | Matches the stored snapshot. |
 | `toMatchInlineSnapshot(expected?)` | Matches the literal written into the call. |
 
+`toThrowError` is an alias of `toThrow`, including on `.rejects`.
+
+Spy matchers accept Node `mock.fn()`, `t.mock.fn()` and `mock.method()` spies, and Jest/Vitest-shaped spies. Argument and return comparisons use `toEqual` rules, including asymmetric matchers. Counts must be non-negative integers; call numbers must be positive integers. Non-spies fail with an explanatory message.
+
 `toThrow()` with no argument accepts any throw. A string means the message includes it. A regular expression is tested against the message. A function is used as a constructor (`instanceof`). An object is a subset match of the thrown value.
 
-`.resolves` waits for a promise, or for a function that returns one, and asserts on the value. `.rejects` asserts on the rejection. On `.rejects`, `toThrow` sees the reason as if the function had thrown it. Other matchers see the reason as the actual value.
+`.resolves` waits for a promise, or for a function that returns one, and asserts on the value. `.rejects` asserts on the rejection. On `.rejects`, the `toThrow` matchers see the reason as if the function had thrown it. Other matchers see the reason as the actual value.
 
 A step body can `await` these. The intent timeout still applies.
 
 ## Asymmetric matchers
 
-These stand in for a value inside `toEqual`, `toStrictEqual`, `toMatchObject`, `toContain` and `toContainEqual`. A matcher that succeeds is replaced by the actual value in the diff, so the diff marks only the real differences.
+These stand in for a value inside `toEqual`, `toStrictEqual`, `toMatchObject`, `toContain`, `toContainEqual` and the spy argument/return matchers. A matcher that succeeds is replaced by the actual value in the diff, so the diff marks only the real differences.
 
 ```ts
 expect(user).toEqual({

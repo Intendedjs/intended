@@ -31,6 +31,7 @@ export interface Matchers<R = void> {
   toHaveLength(length: number): R
   toHaveProperty(path: string | string[], value?: unknown): R
   toMatch(pattern: RegExp | string): R
+  toBeTypeOf(type: string): R
   toBeInstanceOf(ctor: abstract new (...args: never[]) => unknown): R
   toBeTruthy(): R
   toBeFalsy(): R
@@ -55,6 +56,31 @@ export interface Matchers<R = void> {
   toMatchInlineSnapshot(snapshot?: string): R
   /** Passes if the function throws. `expected` matches message text, a RegExp, an error class or a subset object. */
   toThrow(expected?: string | RegExp | (abstract new (...args: never[]) => unknown) | object): R
+  toThrowError(expected?: string | RegExp | (abstract new (...args: never[]) => unknown) | object): R
+  toThrowErrorMatchingSnapshot(): R
+  toThrowErrorMatchingInlineSnapshot(snapshot?: string): R
+  toHaveBeenCalled(): R
+  toHaveBeenCalledTimes(n: number): R
+  toHaveBeenCalledWith(...args: unknown[]): R
+  toHaveBeenLastCalledWith(...args: unknown[]): R
+  toHaveBeenNthCalledWith(n: number, ...args: unknown[]): R
+  toHaveBeenCalledOnce(): R
+  toHaveReturned(): R
+  toHaveReturnedTimes(n: number): R
+  toHaveReturnedWith(value: unknown): R
+  toHaveLastReturnedWith(value: unknown): R
+  toHaveNthReturnedWith(n: number, value: unknown): R
+  /** Jest's older names for the spy matchers above, kept so converted suites run unchanged. */
+  toBeCalled(): R
+  toBeCalledTimes(n: number): R
+  toBeCalledWith(...args: unknown[]): R
+  lastCalledWith(...args: unknown[]): R
+  nthCalledWith(n: number, ...args: unknown[]): R
+  toReturn(): R
+  toReturnTimes(n: number): R
+  toReturnWith(value: unknown): R
+  lastReturnedWith(value: unknown): R
+  nthReturnedWith(n: number, value: unknown): R
 }
 
 export interface Expectation extends Matchers {
@@ -176,6 +202,12 @@ const matchers: Record<keyof Matchers, MatcherImpl> = {
     expected: pattern,
     actual,
   }),
+  toBeTypeOf: (actual, type: string) => ({
+    pass: typeof actual === type,
+    message: (not) => `expected ${short(actual)} ${neg(not)}to be of type ${short(type)}, received ${typeof actual}`,
+    expected: type,
+    actual: typeof actual,
+  }),
   toBeInstanceOf: (actual, ctor: abstract new (...args: never[]) => unknown) => ({
     pass: actual instanceof ctor,
     message: (not) => `expected ${short(actual)} ${neg(not)}to be an instance of ${ctor.name}`,
@@ -196,15 +228,115 @@ const matchers: Record<keyof Matchers, MatcherImpl> = {
   toBeGreaterThanOrEqual: (actual, n: number | bigint) => compare(actual, n, '>=', (a, b) => a >= b),
   toBeLessThan: (actual, n: number | bigint) => compare(actual, n, '<', (a, b) => a < b),
   toBeLessThanOrEqual: (actual, n: number | bigint) => compare(actual, n, '<=', (a, b) => a <= b),
-  toThrow: (actual, ...rest: unknown[]) => {
-    if (typeof actual !== 'function') return { pass: false, message: () => `expected a function, received ${short(actual)}` }
-    try {
-      ;(actual as () => unknown)()
-    } catch (error) {
-      return thrownMatches(error, rest)
-    }
-    return { pass: false, message: (not) => (not ? 'expected function not to throw' : 'expected function to throw, but it returned') }
+  toThrow: throwCheck,
+  toThrowError: throwCheck,
+  toThrowErrorMatchingSnapshot: (actual) => matchers.toMatchSnapshot(thrownMessage(actual)),
+  toThrowErrorMatchingInlineSnapshot: (actual, snapshot?: string) => matchers.toMatchInlineSnapshot(thrownMessage(actual), snapshot as never),
+  toHaveBeenCalled: (actual) => countCheck(spy(actual).calls.length, 0, 'called', true),
+  toHaveBeenCalledTimes: (actual, n: number) => countCheck(spy(actual).calls.length, n, 'called'),
+  toHaveBeenCalledOnce: (actual) => countCheck(spy(actual).calls.length, 1, 'called'),
+  toHaveBeenCalledWith: (actual, ...args: unknown[]) => {
+    const { calls } = spy(actual)
+    return valueCheck(calls.some((call) => equals(call, args)), calls, args, 'called with')
   },
+  toHaveBeenLastCalledWith: (actual, ...args: unknown[]) => {
+    const call = spy(actual).calls.at(-1)
+    return valueCheck(call !== undefined && equals(call, args), call, args, 'last called with')
+  },
+  toHaveBeenNthCalledWith: (actual, n: number, ...args: unknown[]) => {
+    const { calls } = spy(actual)
+    positiveIndex(n)
+    const call = calls[n - 1]
+    return valueCheck(call !== undefined && equals(call, args), call, args, `called with on call ${n}`)
+  },
+  toHaveReturned: (actual) => countCheck(spy(actual).results.filter((r) => r.type === 'return').length, 0, 'returned', true),
+  toHaveReturnedTimes: (actual, n: number) => countCheck(spy(actual).results.filter((r) => r.type === 'return').length, n, 'returned'),
+  toHaveReturnedWith: (actual, value: unknown) => {
+    const { results } = spy(actual)
+    return valueCheck(results.some((r) => r.type === 'return' && equals(r.value, value)), results, value, 'returned with')
+  },
+  toHaveLastReturnedWith: (actual, value: unknown) => {
+    const result = spy(actual).results.at(-1)
+    return valueCheck(result?.type === 'return' && equals(result.value, value), result, value, 'last returned with')
+  },
+  toHaveNthReturnedWith: (actual, n: number, value: unknown) => {
+    const { results } = spy(actual)
+    positiveIndex(n)
+    const result = results[n - 1]
+    return valueCheck(result?.type === 'return' && equals(result.value, value), result, value, `returned with on call ${n}`)
+  },
+  toBeCalled: (actual, ...args: unknown[]) => matchers.toHaveBeenCalled(actual, ...(args as never[])),
+  toBeCalledTimes: (actual, ...args: unknown[]) => matchers.toHaveBeenCalledTimes(actual, ...(args as never[])),
+  toBeCalledWith: (actual, ...args: unknown[]) => matchers.toHaveBeenCalledWith(actual, ...(args as never[])),
+  lastCalledWith: (actual, ...args: unknown[]) => matchers.toHaveBeenLastCalledWith(actual, ...(args as never[])),
+  nthCalledWith: (actual, ...args: unknown[]) => matchers.toHaveBeenNthCalledWith(actual, ...(args as never[])),
+  toReturn: (actual, ...args: unknown[]) => matchers.toHaveReturned(actual, ...(args as never[])),
+  toReturnTimes: (actual, ...args: unknown[]) => matchers.toHaveReturnedTimes(actual, ...(args as never[])),
+  toReturnWith: (actual, ...args: unknown[]) => matchers.toHaveReturnedWith(actual, ...(args as never[])),
+  lastReturnedWith: (actual, ...args: unknown[]) => matchers.toHaveLastReturnedWith(actual, ...(args as never[])),
+  nthReturnedWith: (actual, ...args: unknown[]) => matchers.toHaveNthReturnedWith(actual, ...(args as never[])),
+}
+
+type Spy = { calls: unknown[][]; results: { type: string; value: unknown }[] }
+
+function spy(actual: unknown): Spy {
+  const mock = (actual as { mock?: { calls?: unknown; results?: unknown; callCount?: unknown } } | null)?.mock
+  if (mock && Array.isArray(mock.calls)) {
+    if (typeof mock.callCount === 'function' && mock.calls.every((c) => c && Array.isArray(c.arguments))) {
+      return {
+        calls: mock.calls.map((c) => c.arguments),
+        results: mock.calls.map((c) => ({ type: c.error === undefined ? 'return' : 'throw', value: c.error === undefined ? c.result : c.error })),
+      }
+    }
+    if (mock.calls.every(Array.isArray) && Array.isArray(mock.results) && mock.results.every((r) => r && typeof r.type === 'string')) {
+      return { calls: mock.calls, results: mock.results }
+    }
+  }
+  throw new AssertionError(`expected a spy with mock.calls and mock results, received ${short(actual)}`)
+}
+
+function positiveIndex(n: number) {
+  if (!Number.isInteger(n) || n < 1) throw new TypeError('expected a positive integer call number (1-based)')
+}
+
+function countCheck(actual: number, expected: number, action: string, any = false): Check {
+  if (!Number.isInteger(expected) || expected < 0) throw new TypeError('expected a non-negative integer count')
+  return {
+    pass: any ? actual > 0 : actual === expected,
+    message: (not) => `expected spy ${neg(not)}to have ${action} ${any ? 'at least once' : `${expected} times`}, received ${actual}`,
+    expected: any ? '> 0' : expected,
+    actual,
+  }
+}
+
+function valueCheck(pass: boolean, actual: unknown, expected: unknown, action: string): Check {
+  return {
+    pass,
+    message: (not) => `expected spy ${neg(not)}to have ${action} ${short(expected)}, received ${short(actual)}`,
+    expected: shown(expected, actual),
+    actual,
+    diff: true,
+  }
+}
+
+function thrownMessage(actual: unknown): string {
+  if (typeof actual !== 'function') throw new AssertionError(`expected a function, received ${short(actual)}`)
+  try {
+    actual()
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
+  throw new AssertionError('expected function to throw, but it returned')
+}
+
+function throwCheck(actual: unknown, ...rest: unknown[]): Check {
+  if (typeof actual !== 'function') return { pass: false, message: () => `expected a function, received ${short(actual)}` }
+  try {
+    actual()
+  } catch (error) {
+    return thrownMatches(error, rest)
+  }
+  return { pass: false, message: (not) => (not ? 'expected function not to throw' : 'expected function to throw, but it returned') }
 }
 
 function thrownMatches(error: unknown, rest: unknown[]): Check {
@@ -273,7 +405,7 @@ function expectValue(actual: unknown): Expectation {
     if (ok) throw new AssertionError(`expected promise to reject, but it resolved with ${short(value)}`)
     // toThrow inspects the rejection reason as if it were thrown; other matchers see the reason itself.
     check(
-      name === 'toThrow'
+      name.startsWith('toThrow')
         ? () => {
             throw value
           }

@@ -11,6 +11,7 @@ import { FAILING, type IntentMeta, type RunEvent, type Status, type Unversioned 
 import { executeIntent, toErrorInfo, type Running } from './execute.ts'
 import type { Redact } from './format.ts'
 import { posixRelative } from './stack.ts'
+import { registerExtensionResolution } from './resolve.ts'
 
 export interface InitMessage {
   type: 'init'
@@ -24,6 +25,8 @@ export interface InitMessage {
   retries: number
   repeat: number
   maxConcurrency: number
+  resolveExtensions?: boolean
+  transformTypes?: boolean
   /** 0 = off. Each worker also enforces it locally, so a single worker bails deterministically. */
   bail: number
   /** Collect V8 line coverage and send it before `bye`. */
@@ -87,6 +90,14 @@ const imported = new Map<string, Promise<{ ids: string[]; error?: { message: str
 
 const emit = (event: Unversioned<RunEvent>) => send({ type: 'event', event })
 
+// Node queues this warning before the worker module runs; preserve all other warning handlers.
+const warningListeners = process.listeners('warning')
+process.removeAllListeners('warning')
+process.on('warning', (warning) => {
+  if (warning.name === 'ExperimentalWarning' && warning.message === 'Transform Types is an experimental feature and might change at any time') return
+  for (const listener of warningListeners) listener.call(process, warning)
+})
+
 // Route test output into the event stream, attributed to the running intent when unambiguous.
 for (const stream of ['stdout', 'stderr'] as const) {
   process[stream].write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
@@ -136,6 +147,9 @@ function importFile(file: string) {
         while (registry.pending.length) await settle(registry.pending.splice(0))
       } catch (err) {
         registry.pending.length = 0
+        if (!init.transformTypes && err instanceof Error && (err as NodeJS.ErrnoException).code === 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX') {
+          err.message += '\nSet transformTypes: true in intended.config.ts to run enums and parameter properties.'
+        }
         const info = toErrorInfo(err, init.root)
         return { ids: [], error: { message: info.message, ...(info.stack ? { stack: info.stack } : {}) } }
       } finally {
@@ -253,6 +267,7 @@ onMessage(async (msg) => {
       runtime.root = msg.root
       runtime.worker = { index: msg.index, port: msg.port }
       if (msg.configPath) redact = (await loadConfig(msg.configPath)).redact
+      registerExtensionResolution(!!msg.resolveExtensions)
       if (msg.coverage) await startCoverage()
       snapshots = new SnapshotMatcher({ update: !!msg.updateSnapshots, ci: !!msg.ci, report: (report) => send({ type: 'snapshot', report }) })
       send({ type: 'ready' })

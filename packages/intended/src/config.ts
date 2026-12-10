@@ -29,6 +29,10 @@ export interface RunSettings {
   retries: number
   maxConcurrency: number
   basePort: number
+  /** Let relative imports omit .ts, use .js/.mjs for .ts/.mts, or name a folder with index.ts, like a bundler. Default: false. */
+  resolveExtensions: boolean
+  /** Transform enums and parameter properties with Node's experimental TypeScript transform. Default: false. */
+  transformTypes?: boolean
 }
 
 export interface Config extends Partial<RunSettings> {

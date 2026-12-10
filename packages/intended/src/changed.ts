@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { extensionCandidates, isFile } from './resolve.ts'
 
 const IMPORT = /(?:import|export)\s[^'"]*?from\s*['"](\.{1,2}\/[^'"]+)['"]|import\s*\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)|import\s*['"](\.{1,2}\/[^'"]+)['"]/g
 
@@ -29,9 +30,7 @@ function localImports(file: string): string[] {
   for (const m of source.matchAll(IMPORT)) {
     const spec = m[1] ?? m[2] ?? m[3]!
     const base = resolve(dirname(file), spec)
-    // `./x.js` may be written for a `./x.ts` source.
-    const candidates = [base, base.replace(/\.js$/, '.ts'), base.replace(/\.mjs$/, '.mts'), `${base}.ts`, `${base}/index.ts`]
-    const hit = candidates.find((c) => existsSync(c))
+    const hit = [base, ...extensionCandidates(base)].find(isFile)
     if (hit) out.push(hit)
   }
   return out

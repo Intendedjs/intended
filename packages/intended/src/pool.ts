@@ -8,6 +8,20 @@ import type { FromWorker, InitMessage, ToWorker } from './worker.ts'
 // Same extension as this module: .ts when running from source, .js from dist.
 const WORKER_FILE = fileURLToPath(new URL(`./worker${extname(fileURLToPath(import.meta.url))}`, import.meta.url))
 
+/**
+ * A thread inherits the parent's Node flags only when given no `execArgv`. Passed explicitly, Node rejects process-wide
+ * ones (`--max-old-space-size`, `--expose-gc`, ...), so extra flags go with the parent's when allowed, else alone.
+ */
+function threadWorker(extra: string[]): Worker {
+  if (!extra.length) return new Worker(WORKER_FILE)
+  try {
+    return new Worker(WORKER_FILE, { execArgv: [...process.execArgv, ...extra] })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ERR_WORKER_INVALID_EXEC_ARGV') throw error
+    return new Worker(WORKER_FILE, { execArgv: extra })
+  }
+}
+
 /** One worker, thread or process, behind a single message interface. */
 export class WorkerHandle {
   readonly index: number
@@ -22,7 +36,7 @@ export class WorkerHandle {
     this.index = index
     this.impl =
       kind === 'threads'
-        ? new Worker(WORKER_FILE)
+        ? threadWorker(execArgv)
         : fork(WORKER_FILE, [], { execArgv: [...process.execArgv, ...execArgv], serialization: 'advanced', stdio: ['ignore', 2, 2, 'ipc'] }) // raw child stdout goes to stderr so it can never corrupt a protocol on stdout (ndjson, MCP)
     this.impl.on('message', (msg: FromWorker) => this.listeners.forEach((l) => l(msg)))
     this.impl.on('error', () => {}) // surfaced through 'exit'
@@ -95,6 +109,10 @@ export class WorkerHandle {
 }
 
 export async function spawnWorker(kind: Pool, init: Omit<InitMessage, 'type' | 'index' | 'port'> & { basePort: number }, index: number, execArgv: string[] = []) {
+  const transformFlag = '--experimental-transform-types'
+  if (init.transformTypes && ![...process.execArgv, ...execArgv].includes(transformFlag) && !/(?:^|[\s"'])--experimental-transform-types(?=$|[\s"'])/.test(process.env.NODE_OPTIONS ?? '')) {
+    execArgv = [...execArgv, transformFlag]
+  }
   const handle = new WorkerHandle(kind, index, execArgv)
   const { basePort, ...rest } = init
   await handle.request({ type: 'init', ...rest, index, port: basePort + index * 10 }, 'ready')
