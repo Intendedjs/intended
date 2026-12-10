@@ -67,7 +67,7 @@ Reported as TODOs, because they cannot be converted safely:
 - Repeated fake-timer setup sharing a tracker: Node throws if timers are already enabled; combine setup in one `beforeEach`
 - `restoreAllMocks` after changing a `fn` implementation: Node also restores those implementations, whereas Jest/Vitest restore method spies
 - `clearAllMocks` when a shared spy has no name in scope (an inline `vi.fn()` in an array or object), and `resetAllMocks`: reset individual Node mock contexts explicitly
-- Module mocks inside a test or hook, with a computed path, or next to `vi.hoisted`, `doMock`, `unmock` or `requireMock`, and `jest.requireActual` inside a nested function: load the code with `mockImport` by hand. `resetModules`: use `mockImport` or dependency injection. Automatic mocks use real exports; manual `__mocks__` lookup and global automocking settings are not supported
+- Module mocks inside a test or hook, with a computed path, or next to `vi.hoisted`, `doMock`, `unmock` or `requireMock`, and `jest.requireActual` inside a nested function: use [a reusable given step or serialized shared spy](../../docs/writing-intents.md#changing-mocks-between-intents). `resetModules`: load a fresh local generation. Omitting a mock affects the new generation, while existing imports stay mocked. Automatic mocks use real exports; manual `__mocks__` lookup and global automocking settings are not supported
 - `stubGlobal` / `stubEnv`: use explicit changes with `t.cleanup` to restore them. `waitFor`: write an async retry loop with `t.signal`
 - Any other `vi.*` / `jest.*` member, extracted framework object or unknown spy metadata: use the Node mock API explicitly
 

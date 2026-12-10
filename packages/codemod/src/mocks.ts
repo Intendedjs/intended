@@ -224,9 +224,10 @@ export function convertMocks(sf: ts.SourceFile) {
   const hints: Record<string, string> = {
     clearAllMocks: 'a spy shared across tests has no name in scope here; reset each with spy.mock.resetCalls()',
     resetAllMocks: 'reset calls and implementations explicitly with Node mock contexts',
-    resetModules: 'use dependency injection; Node has no module-cache reset equivalent',
+    resetModules: 'load a fresh local generation with mockImport in a reusable given step; packages and built-ins stay cached',
     mock: 'only a top-level mock with a literal path and an optional factory converts (to mockImport, with every other mock in the file); convert this one by hand with mockImport',
-    doMock: 'import the code under test in the intent with mockImport(path, { [module]: exports })',
+    doMock: 'put mockImport in a reusable given step for per-intent dependencies; use a serial shared spy when only function behavior changes',
+    unmock: 'omit the dependency from the next mockImport generation; existing imports stay mocked',
     hoisted: 'move setup into a given step; Node does not hoist mocks',
     stubGlobal: 'use t.mock.method for functions and t.cleanup to restore other globals',
     stubEnv: 'set process.env explicitly and restore it with t.cleanup',
@@ -295,7 +296,7 @@ export function convertMocks(sf: ts.SourceFile) {
           replace(n, `${tracker(n)}.fn(${args.join(', ')})`)
         } else if (!scopeOf(n)) {
           // Module mocks have their own advice: they are not side effects to move, but imports to load with mockImport.
-          todo(n, ['mock', 'doMock', 'hoisted', 'unmock', 'requireActual', 'importActual'].includes(method) ? hints[method] ?? hints.mock!
+          todo(n, ['mock', 'doMock', 'resetModules', 'hoisted', 'unmock', 'requireActual', 'importActual'].includes(method) ? hints[method] ?? hints.mock!
             : 'move side effects into beforeEach or an intent using t.mock; declaration/worker-scoped mocks can leak across files')
         } else if (method === 'spyOn' && args.length === 2) {
           replace(n, `${tracker(n)}.method(${args.join(', ')})`)

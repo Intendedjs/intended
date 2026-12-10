@@ -252,6 +252,93 @@ intent('checkout saves the cart', () => {
 - A CommonJS `require` of a default-only mock receives that default value, allowing callable replacements: `{ dependency: { default: () => 'mocked' } }`. With named exports it receives the exports object, including named overrides from a partial factory.
 - CommonJS `import()` and explicit `createRequire` calls use Node's ordinary loader and do not inherit these mocks. Requiring a local ES module from a mocked CommonJS graph is an explicit error; mock that dependency explicitly or use an ESM version of the code under test.
 
+#### Changing mocks between intents
+
+When only a function's behavior changes, keep one imported graph and one stable Node spy. Reset its calls and implementation in a reusable step, and restore them with `t.cleanup` even when an assertion fails. Tag every intent using this shared graph `serial`: changing one shared spy is unsafe in concurrent intents.
+
+Given `db.ts` exporting `load = () => 'real'` and `checkout.ts` calling `load()` inside `checkout()`:
+
+<!-- changing-mocks:shared:start -->
+```ts
+import { intent, expect, mockImport, step } from 'intended'
+import { mock } from 'node:test'
+import { load as realLoad } from './db.ts'
+
+const load = mock.fn(realLoad)
+const app = await mockImport<typeof import('./checkout.ts')>('./checkout.ts', {
+  './db.ts': { load },
+})
+
+const sharedCheckout = step('the shared checkout with a clean spy', (_, t) => {
+  load.mock.restore()
+  load.mock.resetCalls()
+  t.cleanup(() => {
+    load.mock.restore()
+    load.mock.resetCalls()
+  })
+  return { checkout: app.checkout, load }
+})
+
+intent('a shared checkout uses a different result', { tags: ['serial'] })
+  .given(sharedCheckout)
+  .when('the database returns a mock value', ({ load }) => {
+    load.mock.mockImplementation(() => 'mocked')
+  })
+  .then('checkout sees it without another import', ({ checkout, load }) => {
+    expect(checkout()).toBe('mocked')
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
+intent('a shared checkout returns to the real implementation', { tags: ['serial'] })
+  .given(sharedCheckout)
+  .then('checkout uses the original function', ({ checkout, load }) => {
+    expect(checkout()).toBe('real')
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+```
+<!-- changing-mocks:shared:end -->
+
+The graph loads once per worker. Its module state remains shared. Updating a spy changes later calls through that function reference, including references captured by CommonJS `require`; it cannot change a value computed during module initialization or replace an already imported primitive export. Do not run unawaited work that uses the shared spy after an intent finishes.
+
+For concurrent intents, fresh module state, or different dependency exports, put `mockImport` in a reusable given step. Test bodies then select a fixture instead of repeating import calls:
+
+<!-- changing-mocks:fresh:start -->
+```ts
+import { intent, expect, mockImport, step } from 'intended'
+
+const aCheckout = (value?: string) => step('a fresh checkout', async (_, t) => {
+  const load = t.mock.fn(() => value)
+  const app = await mockImport<typeof import('./checkout.ts')>('./checkout.ts',
+    value === undefined ? {} : { './db.ts': { load } })
+  return { app, load }
+})
+
+intent.concurrent('an isolated checkout uses a mock')
+  .given(aCheckout('mocked'))
+  .then('its spy belongs to this intent', ({ app, load }) => {
+    expect(app.checkout()).toBe('mocked')
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
+intent.concurrent('an isolated checkout uses the real dependency')
+  .given(aCheckout())
+  .then('no database mock is installed in this generation', ({ app, load }) => {
+    expect(app.checkout()).toBe('real')
+    expect(load).not.toHaveBeenCalled()
+  })
+```
+<!-- changing-mocks:fresh:end -->
+
+Each use of `aCheckout` creates a fresh generation and per-intent spies, so it can run concurrently. Retries run setup again. Omitting the dependency from the mock table uses its real implementation in the new generation; older generations keep their mocks. Existing static imports are unchanged. Packages, built-ins and the CommonJS mixed-loader limitations above still apply.
+
+| Migrating from | Intended pattern |
+| --- | --- |
+| `vi.doMock` / `jest.doMock` for a different function result | Change the stable spy in the serialized pattern, or pass that intent's dependencies to a reusable given step. |
+| `vi.resetModules` / `jest.resetModules` for module-local state | Use the fresh fixture. A new generation is necessary to rerun module initialization; resetting call history alone cannot reset module state. |
+| `vi.unmock` / `jest.unmock` to use a real dependency | Omit its key in the fresh fixture's mock table. To return a shared function spy to its original behavior, use its Node context's `restore()`. |
+
+These are migration patterns rather than global mock-registry APIs. In particular, Vitest's `unmock` is hoisted, while `doMock` affects later imports; preserve the original setup order when migrating. See [Vitest's module API](https://vitest.dev/api/vi#vi-domock). The codemod leaves these calls as TODOs with guidance to the patterns instead of silently changing their timing.
+
 #### Automatic module mocks
 
 `automock(realModule)` makes a fresh graph of Node spies. Use it when every exported function should initially return `undefined`:

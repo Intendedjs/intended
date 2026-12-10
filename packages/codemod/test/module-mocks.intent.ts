@@ -170,3 +170,15 @@ test('queued aliases', () => {
   expect(notes).toHaveLength(2)
   for (const note of notes) expect(note.message).toContain('Node once targets a call index, not a queue')
 })
+
+intent('doMock, resetModules and unmock TODOs point to reusable generation patterns', () => {
+  for (const nested of [false, true]) {
+    const calls = "vi.doMock('./db', () => ({})); vi.resetModules(); vi.unmock('./db')"
+    const source = `import { test, vi } from 'vitest'\n${nested ? `test('changes', () => { ${calls} })` : `${calls}\ntest('changes', () => {})`}`
+    const { notes } = transform(source, 'changes.test.ts')
+    expect(notes).toHaveLength(3)
+    expect(notes.find(n => n.message.startsWith('vi.doMock:'))?.message).toContain('reusable given step')
+    expect(notes.find(n => n.message.startsWith('vi.resetModules:'))?.message).toContain('fresh local generation')
+    expect(notes.find(n => n.message.startsWith('vi.unmock:'))?.message).toContain('existing imports stay mocked')
+  }
+})
