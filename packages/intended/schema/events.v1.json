@@ -117,6 +117,39 @@
         "time": {
           "type": "string",
           "format": "date-time"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "shard": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "index",
+            "total"
+          ],
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "intendedVersion": {
+          "type": "string"
+        },
+        "nodeVersion": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string"
         }
       }
     },
@@ -284,6 +317,12 @@
         },
         "rerun": {
           "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },

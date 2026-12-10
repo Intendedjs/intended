@@ -28,10 +28,10 @@ Each line is one event with `"v": 1`:
 
 | `type` | When |
 | --- | --- |
-| `run:start` | After discovery, before intents run. |
+| `run:start` | After discovery, before intents run. Names the Intended and Node versions, the platform, and the `--tag` selection and `--shard` slice when given. |
 | `intent:start` | An attempt starts. |
 | `step:end` | A step finished. `status` is `passed`, `failed`, `timeout`, or `blocked`. |
-| `intent:end` | An attempt finished. `final: true` is the one that counts. `rerun` is set on final failures and flakes. |
+| `intent:end` | An attempt finished. `final: true` is the one that counts. `rerun` is set on final failures and flakes. `tags` lists the intent's tags, when it has any. |
 | `log` | A chunk of stdout or stderr, attributed to an intent when the runner can tell. |
 | `run:error` | Config, load, environment, or inline-snapshot problem. The run can still finish. |
 | `run:end` | Always last. Counts, duration, and snapshot totals when any snapshot changed. |

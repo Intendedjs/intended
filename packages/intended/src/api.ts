@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { availableParallelism } from 'node:os'
 import { relative, resolve, sep } from 'node:path'
 import { readDurations, readLastRun, writeDurations, writeLastRun, type FailureRecord } from './cache.ts'
@@ -11,6 +12,8 @@ import { FAILING, NOTABLE, SCHEMA_VERSION, type EventOf, type IntentMeta, type I
 import { rerunCommand } from './execute.ts'
 import { spawnWorker, type WorkerHandle } from './pool.ts'
 import { seededRandom, shuffle } from './random.ts'
+
+const VERSION = (createRequire(import.meta.url)('../package.json') as { version: string }).version
 
 export interface SelectOptions {
   /** Project root. Default: the current directory. */
@@ -176,15 +179,20 @@ function select(all: IntentMeta[], opts: SelectOptions, root: string): IntentMet
     out = out.filter((i) => failed.has(i.id))
   }
   if (opts.shard) {
-    const m = /^(\d+)\/(\d+)$/.exec(opts.shard)
-    const index = Number(m?.[1])
-    const total = Number(m?.[2])
-    if (!m || index < 1 || index > total) throw new UsageError(`--shard must look like 2/4 (got "${opts.shard}")`)
+    const { index, total } = parseShard(opts.shard)
     const ids = out.map((i) => i.id).sort()
     const keep = new Set(ids.filter((_, k) => k % total === index - 1))
     out = out.filter((i) => keep.has(i.id))
   }
   return out
+}
+
+function parseShard(shard: string): { index: number; total: number } {
+  const m = /^(\d+)\/(\d+)$/.exec(shard)
+  const index = Number(m?.[1])
+  const total = Number(m?.[2])
+  if (!m || index < 1 || index > total) throw new UsageError(`--shard must look like 2/4 (got "${shard}")`)
+  return { index, total }
 }
 
 async function withPool<T>(prep: Prepared, count: number, extra: { runId: string; seed: number; repeat: number; bail: number; coverage?: boolean; updateSnapshots?: boolean; onMessage?: (m: FromWorker) => void }, fn: (workers: WorkerHandle[], spawn: (i: number) => Promise<WorkerHandle>) => Promise<T>): Promise<T> {
@@ -374,7 +382,20 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
       while (workers.length < poolSize) workers.push(await spawn(workers.length))
       for (const w of workers) w.send({ type: 'handles', runHandles })
 
-      emit({ type: 'run:start', runId, total: selected.length, workers: workers.length, seed: opts.seed ?? null, isolation: prep.settings.isolation, time: new Date().toISOString() })
+      emit({
+        type: 'run:start',
+        runId,
+        total: selected.length,
+        workers: workers.length,
+        seed: opts.seed ?? null,
+        isolation: prep.settings.isolation,
+        time: new Date().toISOString(),
+        ...(opts.tags?.length ? { tags: opts.tags } : {}),
+        ...(opts.shard ? { shard: parseShard(opts.shard) } : {}),
+        intendedVersion: VERSION,
+        nodeVersion: process.versions.node,
+        platform: `${process.platform}-${process.arch}`,
+      })
 
       const steps = new Map<string, EventOf<'step:end'>[]>()
       const logs = new Map<string, string[]>()
@@ -408,6 +429,7 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
       const forward = (e: Unversioned<RunEvent>) => {
         // Every final failing or flaky result carries the command that reruns just that intent.
         if (e.type === 'intent:end' && e.final && NOTABLE.has(e.status)) e = { ...e, rerun: rerunCommand(e.id) }
+        if (e.type === 'intent:end' && metas.get(e.id)?.tags.length) e = { ...e, tags: metas.get(e.id)!.tags }
         emit(e)
         record({ v: SCHEMA_VERSION, ...e } as RunEvent)
       }

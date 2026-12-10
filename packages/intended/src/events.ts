@@ -56,7 +56,24 @@ export interface IntentMeta {
 }
 
 export type RunEvent =
-  | { v: 1; type: 'run:start'; runId: string; total: number; workers: number; seed: number | null; isolation: Isolation; time: string }
+  | {
+      v: 1
+      type: 'run:start'
+      runId: string
+      total: number
+      workers: number
+      seed: number | null
+      isolation: Isolation
+      time: string
+      /** The `--tag` selection (which also picks `projects` settings), when given. */
+      tags?: string[]
+      /** The `--shard` slice: `index` of `total`, 1-based. */
+      shard?: { index: number; total: number }
+      intendedVersion?: string
+      nodeVersion?: string
+      /** `process.platform-process.arch`, such as `linux-x64`. */
+      platform?: string
+    }
   | { v: 1; type: 'intent:start'; id: string; title: string; file: string; worker: number; attempt: number }
   | {
       v: 1
@@ -86,6 +103,8 @@ export type RunEvent =
       context?: Json
       artifacts: Artifact[]
       rerun?: string
+      /** The intent's tags, when it has any. */
+      tags?: string[]
     }
   | { v: 1; type: 'log'; stream: 'stdout' | 'stderr'; text: string; worker: number; id?: string }
   | { v: 1; type: 'run:error'; message: string; file?: string; stack?: string }
