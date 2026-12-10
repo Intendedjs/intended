@@ -14,19 +14,20 @@ function link(dir: string, name: string) {
 
 for (const pool of ['threads', 'processes'] as const) {
   feature(`JSX and DOM in ${pool}`, () => {
-    intent('discovers TSX and JSX, runs React interactions and isolates imported DOM references per file', async (_, t) => {
-      const dir = tempProject(t)
-      for (const name of ['jsdom', 'happy-dom', 'react', 'react-dom']) link(dir, name)
-      // Scoped package directories are easier to resolve through an ESM bridge in this fixture.
-      writeFileSync(join(dir, 'testing.mjs'), `export * from ${JSON.stringify(require.resolve('@testing-library/react'))}\n`)
-      writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
-      writeFileSync(join(dir, 'Counter.tsx'), `import { useState } from 'react'
+    for (const environment of ['jsdom', 'happy-dom'] as const) {
+      intent(`discovers TSX and JSX, runs React interactions and isolates imported DOM references per file (${environment})`, async (_, t) => {
+        const dir = tempProject(t)
+        for (const name of [environment, 'react', 'react-dom']) link(dir, name)
+        // Scoped package directories are easier to resolve through an ESM bridge in this fixture.
+        writeFileSync(join(dir, 'testing.mjs'), `export * from ${JSON.stringify(require.resolve('@testing-library/react'))}\n`)
+        writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+        writeFileSync(join(dir, 'Counter.tsx'), `import { useState } from 'react'
 export function Counter({ label }: { label: string }) {
   const [count, setCount] = useState(0)
   return <button onClick={() => setCount(count + 1)}>{label}: {count}</button>
 }
 `)
-      for (const ext of ['tsx', 'jsx']) writeFileSync(join(dir, `counter-${ext}.intent.${ext}`), `import { intent, expect } from 'intended'
+        for (const ext of ['tsx', 'jsx']) writeFileSync(join(dir, `counter-${ext}.intent.${ext}`), `import { intent, expect } from 'intended'
 import { render, screen, fireEvent, cleanup } from './testing.mjs'
 import { Counter } from './Counter${ext === 'tsx' ? '' : '.jsx'}'
 const importedDocument = document
@@ -49,7 +50,6 @@ intent('click ${ext}', (_, t) => {
   expect(addEventListener).toBe(addEventListener)
 })
 `)
-      for (const environment of ['jsdom', 'happy-dom']) {
         writeFileSync(join(dir, 'intended.config.ts'), `export default { pool: '${pool}', workers: 1, environment: '${environment}', resolveExtensions: true }`)
         const run = await runEvents(dir)
         expect(run.events.filter(e => e.type === 'run:error')).toEqual([])
@@ -57,8 +57,8 @@ intent('click ${ext}', (_, t) => {
         expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 2, failed: 0 })
         expect(run.code).toBe(0)
         expect(run.stderr).toBe('')
-      }
-    })
+      })
+    }
 
     intent('classic JSX uses inherited tsconfig factories and keeps source locations', async (_, t) => {
       const dir = tempProject(t)

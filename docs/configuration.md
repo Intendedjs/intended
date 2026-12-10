@@ -115,7 +115,7 @@ export default defineConfig({
 - Targets are relative to the config file. A `*` in the key matches any text, which replaces the `*` in the target.
 - An exact key wins, then the wildcard key with the longest prefix, as in TypeScript. Each key has one target.
 - An aliased import may leave out the extension or name a folder, whether or not `resolveExtensions` is on: the target is tried as written, then with the [candidates above](#typescript-imports), then with `.js`, `.mjs` and `/index.js`. An alias that matches but finds no file is an error that names the path it tried.
-- Aliases apply in test files and everything they import, and in [`mockImport`](writing-intents.md#module-mocks) entries and keys. They are not read from tsconfig at run time; the codemod copies tsconfig `paths` into `alias` when it writes the config.
+- Aliases apply in test files and everything they import, and in [`mockImport`](writing-intents.md#module-mocks) entries and keys. They are not read from other configs at run time. During migration, the codemod copies tsconfig `paths`, supported static Vite/Vitest `resolve.alias` entries and simple anchored Jest `moduleNameMapper` rules into `alias`. See [Alias migration](../packages/codemod/README.md#alias-migration) for supported shapes, ordering and TODOs.
 
 ### Projects
 

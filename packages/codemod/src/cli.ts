@@ -4,6 +4,7 @@ import { sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { intentFileName, transform } from './index.ts'
 import { needsTransformTypes } from './transform-types.ts'
+import { aliasesFromFrameworkConfigs } from './config-aliases.ts'
 import { aliasesFromTsconfig } from './aliases.ts'
 
 const { values, positionals } = parseArgs({
@@ -63,7 +64,11 @@ for (const file of files) {
   for (const n of notes) process.stdout.write(`  ${n.info ? 'NOTE' : 'TODO'}  ${target}:${n.line}  ${n.message}\n`)
   todos += notes.filter((n) => !n.info).length
 }
-const alias = converted ? aliasesFromTsconfig(process.cwd()) : undefined
+const tsAliases = converted ? aliasesFromTsconfig(process.cwd()) : undefined
+const frameworkAliases = converted ? aliasesFromFrameworkConfigs(process.cwd(), tsAliases) : { alias: {}, sources: [], notes: [], conflicts: new Set<string>() }
+const alias = Object.keys(frameworkAliases.alias).length ? frameworkAliases.alias : undefined
+for (const note of frameworkAliases.notes) { process.stdout.write(`  TODO  ${note}\n`); todos++ }
+const quote = (value: string) => `'${JSON.stringify(value).slice(1, -1).replaceAll("'", "\\'")}'`
 if (convertedTypeScript || alias) {
   // Like the input globs and Intended itself, config paths are relative to the working directory.
   const config = globSync('intended.config.*')[0]
@@ -74,9 +79,9 @@ if (convertedTypeScript || alias) {
   const options = [
     ...(convertedTypeScript ? ['resolveExtensions: true'] : []),
     ...(typed ? ['transformTypes: true'] : []),
-    ...(alias ? [`alias: { ${Object.entries(alias).map(([k, v]) => `${JSON.stringify(k).replaceAll('"', "'")}: ${JSON.stringify(v).replaceAll('"', "'")}`).join(', ')} }`] : []),
+    ...(alias ? [`alias: { ${Object.entries(alias).map(([k, v]) => `${k === '__proto__' ? `[${quote(k)}]` : quote(k)}: ${quote(v)}`).join(', ')} }`] : []),
   ].join(', ')
-  const why = [typed && `${typed} uses enums or parameter properties`, alias && 'alias from tsconfig paths'].filter(Boolean).join('; ')
+  const why = [typed && `${typed} uses enums or parameter properties`, tsAliases && 'alias from tsconfig paths', ...frameworkAliases.sources.map(source => `alias from ${source}`)].filter(Boolean).join('; ')
   if (config) {
     process.stdout.write(`  TODO  ${config}: add ${options}${why ? ` (${why})` : ''}\n`)
     todos++

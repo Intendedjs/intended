@@ -8,7 +8,7 @@ npx @intendedjs/codemod src/**/*.test.ts            # Jest / Vitest: *.test.ts â
 npx @intendedjs/codemod 'test/**/*.js' --dry-run    # report only
 ```
 
-After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `intended.config.ts` in the working directory with `resolveExtensions: true`, so extensionless and `.js`/`.mjs` TypeScript imports keep working. If an `intended.config.*` already exists, it is left unchanged and a TODO asks you to add the setting. `--dry-run` writes no config. tsconfig (or jsconfig) `paths` in the working directory are copied into `alias`, so aliased imports keep working; with no TypeScript files converted, the config is written for them alone. Bundler aliases and Jest's `moduleNameMapper` are not read, so copy those into `alias` by hand. JSX does not run. Code with `enum` or parameter properties needs `transformTypes: true` as well (see [Configuration](../../docs/configuration.md)).
+After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `intended.config.ts` in the working directory with `resolveExtensions: true`, so extensionless and `.js`/`.mjs` TypeScript imports keep working. If an `intended.config.*` already exists, it is left unchanged and a TODO asks you to add the setting. `--dry-run` writes no config. tsconfig (or jsconfig) `paths` in the working directory are copied into `alias`, so aliased imports keep working; with no TypeScript files converted, the config is written for them alone. Supported Vite/Vitest aliases and Jest `moduleNameMapper` rules are copied too; see [Alias migration](#alias-migration). JSX uses the test project's installed TypeScript peer; DOM tests also need an `environment` and its package. Code with `enum` or parameter properties needs `transformTypes: true` as well (see [Configuration](../../docs/configuration.md)).
 
 | Source | Becomes |
 | --- | --- |
@@ -79,3 +79,17 @@ Differences to know:
 - Mocha runs a suite's own tests before its nested suites. Intended runs intents in declaration order.
 - Single-line inline snapshots of a string or a thrown error are rewritten to Intended's format. Other snapshots are kept, but Jest and Vitest store them in another format (quoted strings, `Object {`), so run `intended -u` once after converting and review the diff.
 - `.mocharc` settings (`require`, `spec`, root hook plugins) are not converted. Move setup files into an environment and set `timeout` in `intended.config.ts`.
+
+## Alias migration
+
+The CLI reads standard `vitest.config.*` or `vite.config.*` files in the working directory, plus `jest.config.*` or the `jest` field in `package.json`. Supported extensions are `.ts`, `.mts`, `.cts`, `.js`, `.mjs` and `.cjs`; Jest also supports `.json`. A dedicated Vitest config takes precedence over Vite. Multiple files for one config name are reported for manual review.
+
+Config files are parsed as data, without importing dependencies, running plugins or executing project setup. Supported shapes are an exported object, a same-file `const`, an imported `defineConfig(object)`, or `module.exports = object`. Literal constants, `as`/`satisfies`, Node path `resolve`/`join` imports, and `fileURLToPath(new URL('./src', import.meta.url))` can supply paths.
+
+- Vite alias objects and ordered arrays support string `find` values. An alias such as `@` becomes both the exact `@` key and the `@/*` prefix. Filesystem replacements must be absolute, matching [Vite's documented semantics](https://vite.dev/config/shared-options.html#resolve-alias); relative Vite replacements and bare package redirects remain TODOs.
+- Jest mapper keys and Vite regex `find` values support anchored exact names such as `^settings$`, and literal prefixes such as `^@/(.*)$`. One `$1` in the replacement becomes `*`; a fixed replacement is also supported. Regex operators in the fixed prefix must be escaped. Arbitrary regexes, flags, fallback arrays and extra captures require manual review.
+- Jest `<rootDir>` is expanded using the config's literal `rootDir`, or the config directory by default. Output paths are relative to the generated Intended config, including after conversion of JavaScript-only suites.
+- First-match ordering is preserved for supported rules. Unreachable later rules are omitted. An unknown ordered matcher prevents automatic conversion of following rules.
+- Explicit framework aliases override tsconfig defaults. Disagreeing overlapping Vite and Jest mappings are omitted with TODOs, including conflicting tsconfig fallbacks. Existing Intended configs remain untouched; the CLI prints settings to add instead.
+
+Dynamic config functions, spreads, computed fields, mutations, setup calls, custom resolvers, environment-dependent paths and Jest projects remain TODOs. Review them before running the converted suite. `--dry-run` leaves tests and configuration unchanged. No bundler plugins, asset transforms or package-resolution behavior are installed by copying aliases.

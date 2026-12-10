@@ -4,7 +4,7 @@ Source of truth for build progress. Each task names its verification. Spec: `prd
 
 Run everything from the repo root:
 
-- `pnpm test` - self-hosted suite (Intended running its own tests): 338 intents
+- `pnpm test` - self-hosted suite (Intended running its own tests): 382 intents
 - `pnpm typecheck` - `tsc --noEmit`, including the type-level tests
 - `pnpm e2e` - Playwright suites for `examples/shop` (20 intents), `site` (10 intents) and the HTML report (`packages/playwright`, 6 intents), plus the VS Code extension in real VS Code 1.96 and stable (`packages/vscode`, 3 intents)
 - `pnpm bench` - synthetic benchmark
@@ -138,7 +138,7 @@ Ordered by how many switching projects each one blocks. Each item says what done
 - [x] Module mocks for CommonJS code under test: generation-scoped native modules and `require` caches, transitive mocks, partial mocks, cycles, callable exports, JSON, native paths and coverage. [ADR 0008](adr/0008-commonjs-module-mocks.md). *Verify:* `commonjs-mocks.intent.ts` and `mock-import.intent.ts` in both pools. CommonJS dynamic `import()`, explicit `createRequire` and `require` of local ESM remain outside the supported mock graph.
 - [x] Automock: `automock(realModule)` recursively replaces functions, constructors and accessors with Node spies, preserving constants, cycles and shared references; it also works as a `mockImport` factory. The codemod converts top-level `vi.mock(path)` / `jest.mock(path)` without a factory, including spy configuration. *Verify:* `automock.intent.ts`, `types.test-d.ts` and `packages/codemod/test/module-mocks.intent.ts` (real Vitest fixture before conversion, converted fixtures run under Intended). Manual `__mocks__` discovery and global automocking settings are not implemented.
 - [x] Mocks that change per intent: a documented serialized shared-spy pattern changes function behavior without re-importing; a reusable given step creates fresh generations for module state, concurrent intents and removing mocks. Includes migration guidance for `vi`/`jest.doMock`, `resetModules` and `unmock`; codemod TODOs point to these patterns. *Verify:* `changing-mocks.intent.ts` runs both documentation examples verbatim in both pools, including cleanup after failure, concurrency, fresh state and unchanged older generations; `packages/codemod/test/module-mocks.intent.ts` checks the migration guidance.
-- [ ] Vite `resolve.alias` and Jest `moduleNameMapper`: the codemod reads them into `alias` (simple string and `^prefix/(.*)$` forms) instead of leaving them to copy by hand.
+- [x] Vite/Vitest `resolve.alias` and Jest `moduleNameMapper`: the codemod statically reads supported object/array aliases, exact names and `^prefix/(.*)$` mappings into `alias`, including Node path/URL expressions and Jest `rootDir`. Preserves first-match ordering, tsconfig defaults, existing configs and dry runs; reports unsupported or conflicting mappings as TODOs without executing config code. *Verify:* `packages/codemod/test/config-aliases.intent.ts` runs converted imports in both pools and checks ordering, conflicts, escaping, config forms and unsupported cases.
 
 ### Codemod
 
