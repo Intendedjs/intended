@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { Session } from 'node:inspector/promises'
+import { jsxSources, transformJsx } from './jsx.ts'
 import { stripQuietly } from './resolve.ts'
 import { dirname, isAbsolute, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -50,8 +51,10 @@ export async function takeCoverage(root: string): Promise<RawCoverage> {
   for (const script of result) {
     const file = script.url.startsWith('file://') ? pathOf(script.url) : isAbsolute(script.url) ? script.url : undefined
     if (!file || !file.startsWith(prefix) || file.startsWith(FRAMEWORK_DIR) || file.includes(`${sep}node_modules${sep}`)) continue
+    const jsx = jsxSources.get(file)
+    const functions = jsx ? originalRanges(readFileSync(file, 'utf8'), jsx, script.functions) : script.functions
     // A mockImport generation is another copy of the same file.
-    out[file] = out[file] ? mergeFunctions(out[file], script.functions) : script.functions
+    out[file] = out[file] ? mergeFunctions(out[file], functions) : functions
   }
   return out
 }
@@ -122,12 +125,50 @@ function pathOf(url: string): string | undefined {
 
 /** The text V8 ran: for .ts, types replaced by spaces, so offsets and lines match the original file. */
 function ran(file: string, source: string): string {
+  if (/\.[jt]sx$/.test(file)) {
+    const transformed = transformJsx(file, source)
+    const lines = new Set<number>()
+    for (const [line, text] of transformed.source.split('\n').entries()) {
+      if (text.startsWith('//# sourceMappingURL=')) continue
+      for (let column = 0; column < text.length; column++) {
+        const entry = transformed.map.findEntry(line, column)
+        if ('originalLine' in entry) lines.add(entry.originalLine)
+      }
+    }
+    return source.split('\n').map((text, line) => lines.has(line) ? text : '').join('\n')
+  }
   if (!/\.[cm]?tsx?$/.test(file)) return source
   try {
     return stripQuietly(source)
   } catch {
     return source
   }
+}
+
+/** Convert JSX offsets before merging generations or workers, which may have loaded different copies. */
+function originalRanges(source: string, generated: ReturnType<typeof transformJsx>, functions: FunctionCoverage[]): FunctionCoverage[] {
+  const starts = (text: string) => {
+    const out = [0]
+    for (let i = 0; i < text.length; i++) if (text[i] === '\n') out.push(i + 1)
+    return out
+  }
+  const original = starts(source)
+  const emitted = starts(generated.source)
+  const lineOf = lineIndex(generated.source)
+  const offset = (at: number) => {
+    const line = lineOf(at) - 1
+    const entry = generated.map.findEntry(line, at - emitted[line]!)
+    return 'originalLine' in entry ? original[entry.originalLine]! + entry.originalColumn : undefined
+  }
+  return functions.flatMap(f => {
+    const ranges = f.ranges.flatMap((range, i) => {
+      const root = i === 0 && range.startOffset === 0 && !f.functionName
+      const startOffset = root ? 0 : offset(range.startOffset)
+      const endOffset = root ? source.length : offset(range.endOffset)
+      return startOffset !== undefined && endOffset !== undefined && endOffset > startOffset ? [{ ...range, startOffset, endOffset }] : []
+    })
+    return ranges.length ? [{ ...f, ranges }] : []
+  })
 }
 
 /** Offset → 1-based line. */

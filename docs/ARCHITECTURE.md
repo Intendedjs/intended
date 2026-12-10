@@ -25,6 +25,7 @@ reporters.ts  cache.ts       @intendedjs/mcp   your tool
 | `worker.ts` | Worker entry. Imports files on demand (each once), answers `discover` with metadata, runs batches, handles retries and `--repeat`, attributes output to intents with `AsyncLocalStorage`, and routes uncaught errors to running intents. |
 | `pool.ts` | `WorkerHandle`: one message interface over `worker_threads` and `child_process.fork`. |
 | `api.ts` | The coordinator: config, file discovery, filters, sharding, batch building (isolation, concurrency, serial tag, longest first, seeded shuffle), dispatch, hard deadlines, crash replacement, bail, run environments, caches. Exposes `run()`, `list()`, `intentFiles()`. |
+| `jsx.ts`, `dom.ts` | Lazy TypeScript JSX transforms with source maps; user-installed DOM implementations and browser globals. DOM files use fresh workers so libraries capture the correct document. |
 | `env.ts` | `defineEnvironment` with `run`, `worker` and `intent` scopes; `artifactPath`. |
 | `reporters.ts` | `compact`, `tree`, `ndjson`, `junit`, and `renderSpec`. Pure event consumers. |
 | `expect.ts`, `diff.ts`, `format.ts` | Assertions, LCS line diffs, the bounded and redacting context serializer. |
@@ -38,7 +39,7 @@ reporters.ts  cache.ts       @intendedjs/mcp   your tool
 ## Lifecycle of a run
 
 1. **Prepare.** Load config, merge settings (flags, then `projects[tag]`, then config, then defaults), glob files, apply path and `--changed` filters.
-2. **Discover.** Spawn up to `workers` workers, split files round-robin, and have each worker import its files. Workers keep their registries. The coordinator sorts the results back into file order.
+2. **Discover.** Spawn up to `workers` workers, split files round-robin, and have each worker import its files. Node workers keep their registries. DOM files are discovered in separate workers and execute in fresh workers per file or intent batch. The coordinator sorts the results back into file order.
 3. **Select.** `.only` (an error in CI unless `--allow-only`), `--grep`, tags, `--id`, `--failed`, then shard.
 4. **Environments.** Start run-scoped environments and send their structured-clone-safe handles to every worker.
 5. **Schedule.** Build batches: one per file (`file`), one per intent (`intent`), or one in total (`serial`). Concurrent intents are grouped and `serial`-tagged intents form a final phase. Batches are ordered longest first using `.intended/durations.json`, or shuffled with `--seed`.

@@ -22,7 +22,7 @@ Flags win, then the `projects` entry for each `--tag` you passed, then this file
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `include` | `**/*.intent.{ts,mts,js,mjs}` | Globs relative to the project root. |
+| `include` | `**/*.intent.{ts,mts,js,mjs,tsx,jsx}` | Globs relative to the project root. |
 | `exclude` | none | Globs removed after `include`. |
 | `isolation` | `file` | `file`: one batch per file. `intent`: each intent can run on its own. `serial`: one worker, one intent at a time. |
 | `pool` | `threads` | `threads` or `processes`. Use processes when a worker needs its own network, env, or native state. |
@@ -32,6 +32,7 @@ Flags win, then the `projects` entry for each `--tag` you passed, then this file
 | `maxConcurrency` | `5` | How many `intent.concurrent` intents overlap inside one worker. |
 | `basePort` | `40000` | `t.worker.port` is `basePort + workerIndex * 10`. |
 | `resolveExtensions` | `false` | Resolve extensionless TypeScript imports, `.js`/`.mjs` imports of `.ts`/`.mts` files, and folders with `index.ts`. |
+| `environment` | `node` | `node`, `jsdom` or `happy-dom`. DOM packages are installed by your project; each file has its own worker and DOM. See [component tests](#jsx-and-dom-component-tests). |
 | `transformTypes` | `false` | Run workers with Node's `--experimental-transform-types` to support enums and parameter properties, and drop imports used only as types, as tsc does. |
 | `alias` | none | Import aliases, as tsconfig `paths` or a bundler alias: `{ '@/*': './src/*' }`. See [aliases](#aliases). |
 | `environments` | none | Run-scoped services. See below. |
@@ -49,15 +50,57 @@ Set `resolveExtensions: true` to keep bundler-style imports such as `./math` or 
 
 Node's normal resolution runs first, so a real `math.js` still wins. Only when a relative or absolute file import fails to resolve does Intended try these candidates, in order, using the first that is a file:
 
-1. Replace a trailing `.js` with `.ts`.
-2. Replace a trailing `.mjs` with `.mts`.
+1. Replace a trailing `.js` with `.ts`, then `.tsx`.
+2. Replace a trailing `.jsx` with `.tsx`, or `.mjs` with `.mts`.
 3. Append `.ts`.
 4. Append `.mts`.
-5. Append `/index.ts`.
+5. Append `.tsx`, then `.jsx`.
+6. Append `/index.ts`, `/index.tsx`, then `/index.jsx`.
 
 This applies to test files and their transitive imports in both worker pools. Bare package imports, `node:` imports and `#internal` imports keep Node's normal resolution. The config file loads before settings are known, so its own imports must still name real files.
 
 `resolveExtensions` does not transform TypeScript syntax. Set `transformTypes: true` to run `enum` and parameter properties using Node's experimental TypeScript transform in either worker pool. It also drops imported names a file uses only as types, as tsc, esbuild and ts-jest do. Native type stripping keeps them, so `import { User } from './types'` fails to link when `User` is only a type, unless it is written `import type`. This applies to the project's own TypeScript files, not to `node_modules`. A name that also appears in code as a property key is kept. Like `resolveExtensions`, it can be overridden under `projects` for a selected tag. The default is `false`, using native type stripping only. Intended suppresses the transform's ExperimentalWarning in workers; other warnings are unchanged. The config file itself still needs erasable syntax because it loads before settings are known.
+
+### JSX and DOM component tests
+
+`.intent.tsx` and `.intent.jsx` files are discovered automatically. Project `.tsx` and `.jsx` modules are transformed with TypeScript, without a bundler. Install `typescript` as a dev dependency to enable JSX; it is an optional peer and is never loaded by Node-only suites. The default is React's automatic JSX runtime. The nearest `tsconfig.json` (including `extends`) can set `jsx: "react"` with `jsxFactory` and `jsxFragmentFactory`, or `jsx: "react-jsx"` with `jsxImportSource`. `preserve` settings use the automatic runtime so the result runs in Node. JSX transforms also remove types and type-only imports; ordinary `.ts` files still use Node's type stripping and the `transformTypes` setting above. Install the JSX runtime your components use, such as `react`.
+
+Install a DOM implementation in the project running the tests:
+
+```sh
+pnpm add -D typescript jsdom @testing-library/react
+# Or install happy-dom and set environment: 'happy-dom'.
+```
+
+```ts
+import { defineConfig } from 'intended'
+
+export default defineConfig({
+  environment: 'jsdom',
+  resolveExtensions: true,
+})
+```
+
+The DOM is available before static imports, so Testing Library's `screen` sees the right document:
+
+```tsx
+import { intent, expect } from 'intended'
+import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { Counter } from './Counter'
+
+intent('increments the counter', (_, t) => {
+  t.cleanup(cleanup)
+  render(<Counter />)
+  fireEvent.click(screen.getByRole('button', { name: 'Count: 0' }))
+  expect(screen.getByRole('button').textContent).toBe('Count: 1')
+})
+```
+
+Each file gets a fresh worker, module cache and DOM, in either pool. Intents within that file share the DOM, so register component cleanup with `t.cleanup`. `isolation: 'intent'` gives each intent its own worker and DOM, including intents marked concurrent. `serial` uses one worker slot but still isolates files. Retries and repeats share their batch's DOM, so clean up after failures too. Worker-scoped services end with the batch. DOM windows close after those services, before the worker exits.
+
+The URL is `http://localhost/`, allowing storage and relative URLs. Browser globals and DOM event constructors are exposed; Node's timers, process, fetch and performance remain available. The selected DOM implementation determines browser API support. You can put `environment` under `projects` to enable it only for a selected tag. The config itself loads in Node before the DOM exists.
+
+Source locations, inline snapshots, module mocks and coverage work with the original JSX source. JSX and DOM support do not compile `.vue` or `.svelte` single-file components, load CSS or assets, or run bundler plugins. Use JavaScript or precompiled components for those frameworks, or [Playwright](../packages/playwright/README.md) for the full application. The design is recorded in [ADR 0007](adr/0007-jsx-and-dom.md).
 
 ### Aliases
 

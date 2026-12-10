@@ -73,8 +73,9 @@ const DEFAULTS: RunSettings = {
   basePort: 40_000,
   resolveExtensions: false,
   transformTypes: false,
+  environment: 'node',
 }
-const DEFAULT_INCLUDE = ['**/*.intent.{ts,mts,js,mjs}']
+const DEFAULT_INCLUDE = ['**/*.intent.{ts,mts,js,mjs,tsx,jsx}']
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.intended', '.git'])
 
 interface Prepared {
@@ -106,7 +107,9 @@ async function prepare(opts: SelectOptions & Partial<RunSettings> & { inspect?: 
     basePort: pick('basePort'),
     resolveExtensions: pick('resolveExtensions'),
     transformTypes: pick('transformTypes'),
+    environment: pick('environment'),
   }
+  if (!['node', 'jsdom', 'happy-dom'].includes(settings.environment ?? 'node')) throw new UsageError(`unknown environment "${settings.environment}" (node, jsdom, happy-dom)`)
   if (!['file', 'intent', 'serial'].includes(settings.isolation)) throw new UsageError(`unknown isolation "${settings.isolation}" (file, intent, serial)`)
   if (!['threads', 'processes'].includes(settings.pool)) throw new UsageError(`unknown pool "${settings.pool}" (threads, processes)`)
   if (!(settings.workers >= 1)) throw new UsageError('workers must be at least 1')
@@ -134,9 +137,18 @@ interface Discovery {
   errors: Array<{ file: string; message: string; stack?: string }>
 }
 
-async function discover(workers: WorkerHandle[], files: string[]): Promise<Discovery> {
+async function discover(workers: WorkerHandle[], files: string[], fresh?: (index: number) => Promise<WorkerHandle>): Promise<Discovery> {
   const chunks = workers.map((_, i) => files.filter((_, j) => j % workers.length === i))
-  const replies = await Promise.all(workers.map((w, i) => w.request({ type: 'discover', files: chunks[i]! }, 'discovered')))
+  const replies = (await Promise.all(workers.map(async (worker, i) => {
+    if (!fresh) return [await worker.request({ type: 'discover', files: chunks[i]! }, 'discovered')]
+    const replies = []
+    for (const file of chunks[i]!) {
+      replies.push(await workers[i]!.request({ type: 'discover', files: [file] }, 'discovered'))
+      await workers[i]!.shutdown()
+      workers[i] = await fresh(i)
+    }
+    return replies
+  }))).flat()
   // Restore global file order so IDs and declaration order are deterministic regardless of worker count.
   const order = new Map(files.map((f, i) => [f, i]))
   const sources = new Map<string, string>()
@@ -192,6 +204,7 @@ async function withPool<T>(prep: Prepared, count: number, extra: { runId: string
         basePort: prep.settings.basePort,
         resolveExtensions: prep.settings.resolveExtensions,
         transformTypes: prep.settings.transformTypes,
+        environment: prep.settings.environment,
         ...(extra.coverage ? { coverage: true } : {}),
         ...(extra.updateSnapshots ? { updateSnapshots: true } : {}),
         ...(prep.inspect ? { debug: true } : {}),
@@ -226,8 +239,9 @@ export interface ListResult {
 export async function list(opts: SelectOptions = {}): Promise<ListResult> {
   const prep = await prepare(opts)
   if (!prep.files.length) return { intents: [], errors: [] }
-  return withPool(prep, Math.min(prep.settings.workers, prep.files.length), { runId: 'list', seed: 0, repeat: 1, bail: 0 }, async (workers) => {
-    const d = await discover(workers, prep.files)
+  return withPool(prep, Math.min(prep.settings.workers, prep.files.length), { runId: 'list', seed: 0, repeat: 1, bail: 0 }, async (workers, spawn) => {
+    const dom = prep.settings.environment && prep.settings.environment !== 'node'
+    const d = await discover(workers, prep.files, dom ? spawn : undefined)
     return { intents: select(d.intents, opts, prep.root), errors: d.errors }
   })
 }
@@ -319,7 +333,8 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
   let exitCode: RunResult['exitCode']
   try {
     exitCode = await withPool(prep, Math.min(prep.settings.workers, prep.files.length), { runId, seed, repeat, bail: opts.bail ?? 0, coverage: !!opts.coverage, updateSnapshots: !!opts.updateSnapshots, onMessage }, async (workers, spawn): Promise<RunResult['exitCode']> => {
-      const d = await discover(workers, prep.files)
+      const dom = prep.settings.environment && prep.settings.environment !== 'node'
+      const d = await discover(workers, prep.files, dom ? spawn : undefined)
       for (const e of d.errors) emit({ type: 'run:error', message: `failed to load ${e.file}: ${e.message}`, file: e.file, ...(e.stack ? { stack: e.stack } : {}) })
       let selected: IntentMeta[]
       try {
@@ -352,7 +367,9 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
         }
       }
 
-      const { batches, serial } = buildBatches(selected, d.sources, prep.settings.isolation, prep.settings.maxConcurrency, durations, opts.seed)
+      const isolation = dom && prep.settings.isolation === 'serial' ? 'file' : prep.settings.isolation
+      const concurrency = dom && isolation === 'intent' ? 1 : prep.settings.maxConcurrency
+      const { batches, serial } = buildBatches(selected, d.sources, isolation, concurrency, durations, opts.seed)
       const poolSize = Math.min(prep.settings.workers, Math.max(1, batches.length))
       while (workers.length < poolSize) workers.push(await spawn(workers.length))
       for (const w of workers) w.send({ type: 'handles', runHandles })
@@ -395,7 +412,7 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
         record({ v: SCHEMA_VERSION, ...e } as RunEvent)
       }
 
-      await new Promise<void>((done) => {
+      await new Promise<void>((done, reject) => {
         const queue = [...batches]
         let serialPhase = false
         const inflight = new Map<WorkerHandle, { batch: Batch; started: Set<string>; ended: Set<string>; timers: Map<string, NodeJS.Timeout> }>()
@@ -473,8 +490,21 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
               forward(e)
             } else if (msg.type === 'done' && st) {
               st.timers.forEach(clearTimeout)
-              inflight.delete(w)
-              pump()
+              if (dom) {
+                // Keep the slot occupied until teardown, including coverage collection, has finished.
+                void (async () => {
+                  await w.shutdown()
+                  const replacement = await spawn(w.index)
+                  replacement.send({ type: 'handles', runHandles })
+                  attach(replacement)
+                  workers[workers.indexOf(w)] = replacement
+                  inflight.delete(w)
+                  pump()
+                })().catch(reject)
+              } else {
+                inflight.delete(w)
+                pump()
+              }
             }
           })
           w.onExit((code) => {

@@ -4,7 +4,7 @@ You will install Intended, run two intents, and read a failure that names the br
 
 ## What you need
 
-Node.js 22.18 or newer. Intended runs `.intent.ts` files directly. There is no compile step and the core package has no runtime dependencies.
+Node.js 22.18 or newer. Intended runs `.intent.ts` files directly. There is no compile step and the core package has no required runtime dependencies. [JSX component tests](configuration.md#jsx-and-dom-component-tests) additionally need TypeScript installed.
 
 ## Step 1: Install
 

@@ -50,7 +50,7 @@ export interface Api {
 /** The test output terminal needs CRLF line endings. */
 const crlf = (s: string) => s.replace(/\r?\n/g, '\r\n')
 
-const INTENT_GLOB = '**/*.intent.{ts,mts,cts,js,mjs,cjs}'
+const INTENT_GLOB = '**/*.intent.{ts,mts,cts,js,mjs,cjs,tsx,jsx}'
 
 class Project {
   readonly items = new Map<string, { item: vscode.TestItem; node: Node }>()

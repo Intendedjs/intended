@@ -302,7 +302,7 @@ Any thrown error fails a step, so `node:assert`, Chai and similar libraries work
 | Language | TypeScript, ESM only, strict mode, erasable syntax only (`erasableSyntaxOnly`) so the framework's own sources run unbuilt |
 | Runtime | Node.js 22.18+ and 24+, where type stripping is on by default. Test files must use erasable syntax (no `enum`, no parameter properties). |
 | Packages | pnpm monorepo: `intended` (core, CLI, reporters), `@intendedjs/mcp`, `@intendedjs/playwright`, `@intendedjs/http`, `@intendedjs/codemod` |
-| Dependencies | Core has **zero runtime dependencies**. Uses `node:util` `parseArgs`, `fs.glob`, `worker_threads`, `child_process`. |
+| Dependencies | Core has **zero required runtime dependencies**. JSX uses an optional TypeScript peer ([ADR 0007](docs/adr/0007-jsx-and-dom.md)). Uses `node:util` `parseArgs`, `fs.glob`, `worker_threads`, `child_process`. |
 | Build | `tsc` with `rewriteRelativeImportExtensions` to `dist/` for publishing. In the repo, packages run from `src/` through `exports` and `publishConfig` swaps in `dist/`. |
 | Self-hosting | The framework's own tests are written in Intended. Runner behavior is tested by running the CLI against fixture projects and asserting on the NDJSON stream. |
 | Quality gates | Type tests for context inference, golden-file tests for reporters, JSON Schema validation of every event the suite produces, lint via `tsc --noEmit` |

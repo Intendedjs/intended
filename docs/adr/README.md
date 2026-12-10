@@ -8,3 +8,4 @@
 | [0004](0004-workers-keep-registries.md) | Workers keep the registries they built during discovery |
 | [0005](0005-node-22-type-stripping.md) | Require Node 22.18+ and use native type stripping |
 | [0006](0006-module-mocks-by-generation.md) | Module mocks load the code under test in a fresh generation |
+| [0007](0007-jsx-and-dom.md) | JSX transforms and isolated DOM files |

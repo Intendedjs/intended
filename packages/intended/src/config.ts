@@ -33,10 +33,12 @@ export interface RunSettings {
   resolveExtensions: boolean
   /** Transform enums and parameter properties with Node's experimental TypeScript transform. Default: false. */
   transformTypes?: boolean
+  /** Browser globals, installed before test imports. DOM files have isolated workers. Default: node. */
+  environment?: 'node' | 'jsdom' | 'happy-dom'
 }
 
 export interface Config extends Partial<RunSettings> {
-  /** Globs relative to the root. Default: `**\/*.intent.{ts,mts,js,mjs}`. */
+  /** Globs relative to the root. Default: `**\/*.intent.{ts,mts,js,mjs,tsx,jsx}`. */
   include?: string[]
   exclude?: string[]
   /** Run-scoped environments, started by the coordinator before any worker runs. */

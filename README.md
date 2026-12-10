@@ -16,7 +16,7 @@ Given/when/then tests where state flows through typed context instead of closure
 - **Typed context.** Each step returns what it creates, and later steps receive it, fully typed, with no annotations.
 - **Safe parallelism.** No shared closures means scenarios are independent by construction. Run them across worker threads or processes.
 - **Agent-native output.** A versioned NDJSON event stream, stable IDs, compact failures with exact rerun commands, `list --json` discovery and an MCP server.
-- **Zero config.** Node 22.18+ runs `.intent.ts` files directly. No build step, no runtime dependencies.
+- **Zero config.** Node 22.18+ runs `.intent.ts` files directly. No build step, no required runtime dependencies. [JSX component tests](docs/configuration.md#jsx-and-dom-component-tests) use an optional TypeScript peer.
 
 ## 60-second quickstart
 

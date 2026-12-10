@@ -80,7 +80,7 @@ There is no `let cart` for every test to share. `twoTees` returns the cart, and 
 - **No shared mutable state.** Steps return what they create, so intents do not share closures. That is what lets them run in parallel safely, across threads or processes, without `beforeEach` resets.
 - **Every outcome in one run.** `then` steps are soft: all of them run, so one run shows every broken outcome instead of stopping at the first.
 - **The `expect` you know.** The Jest and Vitest matchers, asymmetric matchers, `resolves`/`rejects`, `expect.assertions`, spy matchers (on Node mocks and Jest-style mocks) and inline snapshots. See [Assertions](assertions.md).
-- **No build step, no dependencies.** Node 22.18+ runs `.intent.ts` files directly. Intended has no runtime dependencies: mocks are Node's own, and `t.clock` adds async fake timers on top of Node's.
+- **No build step, no required dependencies.** Node 22.18+ runs `.intent.ts` files directly. Node-only suites need no runtime dependencies; JSX uses an optional TypeScript peer. Mocks are Node's own, and `t.clock` adds async fake timers on top of Node's.
 - **Reuse without hooks.** A step like `twoTees` is a value: share it across files, give it parameters, or group several into one with `steps()`. See [Writing intents](writing-intents.md).
 - **Built for agents and editors.** A versioned NDJSON event stream, stable ids, exact rerun commands, `list --json` and an MCP server. The VS Code extension shows every intent and step. See [Agents and editors](agents.md).
 - **Browser tests in the same runner.** [`@intendedjs/playwright`](../packages/playwright/README.md) gives each intent a fresh browser context and attaches a screenshot and an accessibility snapshot to every failure.
@@ -135,7 +135,7 @@ On radashi it converted all 158 files. 154 needed no manual change at all. The o
 
 Intended is a good fit for Node code: libraries, services, APIs and browser flows through Playwright. Stay where you are, or move only part of a suite, if:
 
-- **Your tests render components with JSX or need a DOM.** Intended runs Node's type stripping, not a bundler, so JSX does not run and there is no jsdom or happy-dom environment. Test the real page with `@intendedjs/playwright` instead.
+- **Your tests need bundler plugins, CSS imports or Vue/Svelte single-file compilation.** [JSX and DOM component tests](configuration.md#jsx-and-dom-component-tests) run directly with TypeScript and jsdom or happy-dom. Bundler-specific transforms still need precompiled components or testing the real page with `@intendedjs/playwright`.
 - **Your imports depend on a bundler plugin.** Vite plugins do not run. Aliases work with `alias` (the codemod copies tsconfig `paths`), extensionless imports with `resolveExtensions`, and `enum` with `transformTypes` (see [Configuration](configuration.md)).
 - **You cannot use Node 22.18 or later.** Intended needs its built-in TypeScript support.
 - **Your code under test is CommonJS and you mock its modules.** `mockImport` loads ES modules; `require` keeps one copy of each file, so its imports cannot be swapped.

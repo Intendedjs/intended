@@ -12,6 +12,8 @@ import { executeIntent, toErrorInfo, type Running } from './execute.ts'
 import type { Redact } from './format.ts'
 import { posixRelative } from './stack.ts'
 import { registerAliases, registerExtensionResolution, registerTypeImportElision } from './resolve.ts'
+import { startDom } from './dom.ts'
+import { registerJsx } from './jsx.ts'
 import { registerModuleMocks } from './mock-import.ts'
 
 export interface InitMessage {
@@ -28,6 +30,7 @@ export interface InitMessage {
   maxConcurrency: number
   resolveExtensions?: boolean
   transformTypes?: boolean
+  environment?: 'node' | 'jsdom' | 'happy-dom'
   /** 0 = off. Each worker also enforces it locally, so a single worker bails deterministically. */
   bail: number
   /** Collect V8 line coverage and send it before `bye`. */
@@ -64,6 +67,7 @@ export type FromWorker =
 const send = (msg: FromWorker) => (isMainThread ? process.send!(msg) : parentPort!.postMessage(msg))
 const onMessage = (fn: (msg: ToWorker) => void) => (isMainThread ? process.on('message', fn) : parentPort!.on('message', fn))
 
+let closeDom: Promise<() => Promise<void>> | undefined
 let init: InitMessage
 let redact: Redact | undefined
 const running = new Set<Running>()
@@ -143,6 +147,7 @@ function importFile(file: string) {
       const before = registry.intents.size
       registry.loading = rel(file)
       try {
+        if (init.environment && init.environment !== 'node') await (closeDom ??= startDom(init.root, init.environment))
         await import(pathToFileURL(file).href)
         // Async feature bodies, including ones they start in turn. ponytail: one pending list per worker, fine while files load one at a time.
         while (registry.pending.length) await settle(registry.pending.splice(0))
@@ -278,6 +283,7 @@ onMessage(async (msg) => {
       }
       registerExtensionResolution(!!msg.resolveExtensions)
       if (msg.transformTypes) registerTypeImportElision()
+      registerJsx()
       // Last, so resolution inside a mockImport generation goes through the hooks above.
       registerModuleMocks()
       if (msg.coverage) await startCoverage()
@@ -297,6 +303,14 @@ onMessage(async (msg) => {
       return runBatch(msg.ids, msg.files)
     case 'shutdown':
       await teardownWorkerEnvironments()
+      if (closeDom) {
+        try {
+          const close = await closeDom.catch(() => undefined)
+          await close?.()
+        } catch (error) {
+          emit({ type: 'run:error', message: `DOM teardown failed: ${error instanceof Error ? error.message : String(error)}` })
+        }
+      }
       // bye even if coverage fails, or the coordinator waits out its grace period for this worker.
       try {
         if (init?.coverage) send({ type: 'coverage', coverage: await takeCoverage(init.root) })

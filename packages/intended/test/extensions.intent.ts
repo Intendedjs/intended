@@ -6,9 +6,9 @@ import { extensionCandidates } from '../src/resolve.ts'
 import { runEvents, tempProject } from './helpers.ts'
 
 intent('TypeScript resolution candidates have a stable order', () => {
-  expect(extensionCandidates('/src/math')).toEqual(['/src/math.ts', '/src/math.mts', '/src/math/index.ts'])
-  expect(extensionCandidates('/src/math.js')).toEqual(['/src/math.ts', '/src/math.js.ts', '/src/math.js.mts', '/src/math.js/index.ts'])
-  expect(extensionCandidates('/src/math.mjs')).toEqual(['/src/math.mts', '/src/math.mjs.ts', '/src/math.mjs.mts', '/src/math.mjs/index.ts'])
+  expect(extensionCandidates('/src/math')).toEqual(['/src/math.ts', '/src/math.mts', '/src/math.tsx', '/src/math.jsx', '/src/math/index.ts', '/src/math/index.tsx', '/src/math/index.jsx'])
+  expect(extensionCandidates('/src/math.js')).toEqual(['/src/math.ts', '/src/math.tsx', '/src/math.js.ts', '/src/math.js.mts', '/src/math.js.tsx', '/src/math.js.jsx', '/src/math.js/index.ts', '/src/math.js/index.tsx', '/src/math.js/index.jsx'])
+  expect(extensionCandidates('/src/math.mjs')).toEqual(['/src/math.mts', '/src/math.mjs.ts', '/src/math.mjs.mts', '/src/math.mjs.tsx', '/src/math.mjs.jsx', '/src/math.mjs/index.ts', '/src/math.mjs/index.tsx', '/src/math.mjs/index.jsx'])
 })
 
 for (const pool of ['threads', 'processes'] as const) {

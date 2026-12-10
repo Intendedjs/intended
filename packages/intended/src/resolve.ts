@@ -6,11 +6,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 /** TypeScript fallbacks, in resolution order, after Node's normal resolution fails. */
 export function extensionCandidates(base: string): string[] {
   return [
-    ...(base.endsWith('.js') ? [base.slice(0, -3) + '.ts'] : []),
+    ...(base.endsWith('.js') ? [base.slice(0, -3) + '.ts', base.slice(0, -3) + '.tsx'] : []),
+    ...(base.endsWith('.jsx') ? [base.slice(0, -4) + '.tsx'] : []),
     ...(base.endsWith('.mjs') ? [base.slice(0, -4) + '.mts'] : []),
     `${base}.ts`,
     `${base}.mts`,
+    `${base}.tsx`,
+    `${base}.jsx`,
     `${base}/index.ts`,
+    `${base}/index.tsx`,
+    `${base}/index.jsx`,
   ]
 }
 

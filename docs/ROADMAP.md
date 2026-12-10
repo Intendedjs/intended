@@ -134,7 +134,7 @@ Ordered by how many switching projects each one blocks. Each item says what done
 
 ### Runtime
 
-- [ ] JSX and a DOM environment, the largest remaining blocker (React, Vue and Svelte component tests). Needs a JSX transform with no runtime dependency on a bundler, and a per-file or per-intent `jsdom`/`happy-dom` environment the user installs. Write an ADR first.
+- [x] JSX and a DOM environment: TypeScript JSX transforms without a bundler, automatic and classic runtimes from tsconfig, user-installed `jsdom`/`happy-dom`, isolated DOM files or intents. [ADR 0007](adr/0007-jsx-and-dom.md). *Verify:* `packages/intended/test/jsx-dom.intent.ts` (React interactions, both DOM implementations and worker pools, isolated imports, custom JSX runtime, original locations, inline snapshots, module mocks and coverage). Vue/Svelte single-file compilation and bundler assets remain outside the runtime.
 - [ ] Module mocks for CommonJS code under test. `mockImport` reports CommonJS as an error today because `require` keeps one copy per file; this needs a `require` hook that tags each generation's copies.
 - [ ] Automock: `vi.mock(path)` / `jest.mock(path)` without a factory, generated from the real module's exports with every function a `mock.fn()`. Then the codemod can convert them.
 - [ ] Mocks that change per intent without a new `mockImport` call: a helper or documented pattern for `vi.doMock`, `vi.resetModules` and `vi.unmock`.
