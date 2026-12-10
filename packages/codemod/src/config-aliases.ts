@@ -5,6 +5,8 @@ import ts from 'typescript'
 
 interface Migration {
   alias: Record<string, string>
+  /** The DOM the Vitest `test.environment` or Jest `testEnvironment` names, when Intended has it. */
+  environment?: 'jsdom' | 'happy-dom'
   sources: string[]
   notes: string[]
   conflicts: Set<string>
@@ -34,6 +36,16 @@ function regexKey(pattern: string): string | undefined {
     return prefix?.endsWith('/') ? `${prefix}*` : undefined
   }
   return regexLiteral(pattern.slice(1, -1))
+}
+
+/** `\.css$`, `\.(css|less)$`, `\.(?:png|svg)$` and the like: unanchored at the start, so they match by extension only. */
+const ASSET = /^\\\.(?:\((?:\?:)?[\w|]+\)|\w+)\$$/
+
+/** Jest and Vitest environment names. null: Node, Intended's default. */
+const ENVIRONMENTS: Record<string, 'jsdom' | 'happy-dom' | null> = {
+  node: null, 'jest-environment-node': null,
+  jsdom: 'jsdom', 'jest-environment-jsdom': 'jsdom',
+  'happy-dom': 'happy-dom', '@happy-dom/jest-environment': 'happy-dom',
 }
 
 const covers = (first: string, key: string) => first === key || first.endsWith('*') && key.startsWith(first.slice(0, -1))
@@ -88,9 +100,9 @@ export function aliasesFromFrameworkConfigs(dir: string, defaults: Record<string
       result.notes.push(`${basename(file)}: cannot read ${kind}: ${error instanceof Error ? error.message : String(error)}`)
       continue
     }
-    const note = (node: ts.Node | undefined, message: string) => {
+    const note = (node: ts.Node | undefined, message: string, field: string = kind) => {
       const line = node ? sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1 : 1
-      result.notes.push(`${basename(file)}:${line}: ${kind}: ${message}`)
+      result.notes.push(`${basename(file)}:${line}: ${field}: ${message}`)
     }
     const moduleExports = (node: ts.Node) => ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'module' && node.name.text === 'exports'
     let mutated = false
@@ -213,6 +225,15 @@ export function aliasesFromFrameworkConfigs(dir: string, defaults: Record<string
     const root = basename(file) === 'package.json' ? field(exported, 'jest') : exported
     if (!root && basename(file) === 'package.json') continue
     if (!entries(root)) { note(root, 'dynamic configuration or spread fields; copy aliases manually'); continue }
+    const environmentNode = file === vite ? field(field(root, 'test'), 'environment') : field(root, 'testEnvironment')
+    const setting = file === vite ? 'test.environment' : 'testEnvironment'
+    if (environmentNode) {
+      const name = string(environmentNode)
+      const environment = name === undefined ? undefined : ENVIRONMENTS[name]
+      if (environment === undefined) note(environmentNode, `test environment ${name === undefined ? 'is computed' : JSON.stringify(name)}: Intended has node, jsdom and happy-dom; set environment in intended.config.ts by hand`, setting)
+      else if (environment && result.environment && environment !== result.environment) note(environmentNode, `test environment ${JSON.stringify(name)} differs from the other configuration's; set environment in intended.config.ts by hand`, setting)
+      else if (environment) result.environment = environment
+    }
     const resolveConfig = file === vite ? field(root, 'resolve') : undefined
     const aliases = file === vite ? field(resolveConfig, 'alias') : field(root, 'moduleNameMapper')
     if (!aliases) {
@@ -224,7 +245,7 @@ export function aliasesFromFrameworkConfigs(dir: string, defaults: Record<string
     const rootDir = rootSetting ? string(rootSetting) : dirname(file)
     if (rootDir === undefined) { note(rootSetting, 'dynamic rootDir; copy mappings manually'); continue }
     const base = resolve(dirname(file), rootDir)
-    const rules: Array<{ key?: string; target?: ts.Expression; node: ts.Node; literal?: boolean }> = []
+    const rules: Array<{ key?: string; target?: ts.Expression; node: ts.Node; literal?: boolean; pattern?: string }> = []
     const array = value(aliases)
     if (file === vite && array && ts.isArrayLiteralExpression(array)) {
       for (const entry of array.elements) {
@@ -239,12 +260,18 @@ export function aliasesFromFrameworkConfigs(dir: string, defaults: Record<string
     } else {
       const fields = entries(aliases)
       if (!fields) { note(aliases, 'dynamic alias table or spread fields; copy aliases manually'); continue }
-      for (const [key, target] of fields) rules.push({ key: file === vite ? key : regexKey(key), target, node: target, literal: file === vite })
+      for (const [key, target] of fields) rules.push({ key: file === vite ? key : regexKey(key), target, node: target, literal: file === vite, ...(file === vite ? {} : { pattern: key }) })
     }
     const local: Record<string, string> = Object.create(null)
     const earlier: string[] = []
     let blocked = false
     for (const rule of rules) {
+      // A mapper that only matches file extensions (`\\.(css|svg)$`) maps assets Intended cannot load under any alias,
+      // so skipping it cannot change how a loadable import resolves: later rules still apply.
+      if (!blocked && rule.key === undefined && rule.pattern !== undefined && ASSET.test(rule.pattern)) {
+        note(rule.node, 'asset mapping: Intended does not load CSS or other assets; mock them with mockImport or keep them out of code under test')
+        continue
+      }
       if (blocked || rule.key === undefined || !rule.key || rule.literal && rule.key.includes('*')) {
         note(rule.node, 'unsupported ordered rule; copy this and following aliases manually')
         blocked = true

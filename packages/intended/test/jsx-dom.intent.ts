@@ -48,6 +48,22 @@ intent('click ${ext}', (_, t) => {
   globalThis.removeEventListener('probe', listener)
   expect(received).toBe(true)
   expect(addEventListener).toBe(addEventListener)
+  // Node defines these classes too; the DOM rejects Node's instances.
+  let detail
+  document.body.addEventListener('ping', (e) => { detail = e.detail })
+  document.body.dispatchEvent(new CustomEvent('ping', { detail: 42 }))
+  expect(detail).toBe(42)
+  const controller = new AbortController()
+  let clicks = 0
+  document.body.addEventListener('click', () => clicks++, { signal: controller.signal })
+  controller.abort()
+  document.body.click()
+  expect(clicks).toBe(0)
+  const input = document.createElement('input')
+  input.type = 'file'
+  const file = new File(['x'], 'a.txt')
+  Object.defineProperty(input, 'files', { value: [file] })
+  expect(new FormData().append('f', file)).toBe(undefined)
 })
 `)
         writeFileSync(join(dir, 'intended.config.ts'), `export default { pool: '${pool}', workers: 1, environment: '${environment}', resolveExtensions: true }`)

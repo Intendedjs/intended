@@ -53,7 +53,7 @@ intended init [--e2e] [--agents]      scaffold config, an example and agent guid
 | `--coverage-min <pct>` | off | Fail when line coverage is below `pct`. Implies `--coverage`. |
 | `--max-concurrency <n>` | `5` | Concurrent intents per worker. |
 | `--watch` | off | Rerun the affected files when sources change. |
-| `--inspect` | off | One process, the inspector, serial, timeouts off. |
+| `--inspect` | off | One process, the inspector, serial, retries and timeouts off. |
 | `--inspect-brk` | off | The same, paused before the first test file loads. |
 | `--pass-with-no-intents` | off | Exit 0 when nothing matches. |
 

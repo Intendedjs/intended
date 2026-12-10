@@ -17,8 +17,9 @@ for (const extension of ['ts', 'mts', 'tsx']) {
     const dir = tempProject(t)
     writeFileSync(join(dir, `cart.test.${extension}`), readFileSync(FIXTURE, 'utf8'))
     const out = execFileSync(process.execPath, [CODEMOD_CLI, `cart.test.${extension}`], { cwd: dir, encoding: 'utf8' })
-    expect(readFileSync(join(dir, 'intended.config.ts'), 'utf8')).toBe("import { defineConfig } from 'intended'\n\nexport default defineConfig({ resolveExtensions: true })\n")
-    expect(out).toContain('create  intended.config.ts (resolveExtensions: true)')
+    // No package.json makes the project CommonJS, so the config is .mts: Node would warn about ESM in a .ts file.
+    expect(readFileSync(join(dir, 'intended.config.mts'), 'utf8')).toBe("import { defineConfig } from 'intended'\n\nexport default defineConfig({ resolveExtensions: true })\n")
+    expect(out).toContain('create  intended.config.mts (resolveExtensions: true)')
   })
 }
 

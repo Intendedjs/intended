@@ -93,3 +93,11 @@ feature('Failure details', () => {
       for (const stack of stacks) expect(stack).not.toMatch(/intended\/src|node:internal/)
     })
 })
+
+intent('an error from another realm, such as a DOM implementation, keeps its name and location', async () => {
+  const { toErrorInfo } = await import('../src/execute.ts')
+  const { runInNewContext } = await import('node:vm')
+  const info = toErrorInfo(runInNewContext("new TypeError('not of type Event')"), process.cwd())
+  expect(info.message).toBe('not of type Event')
+  expect(info.name).toBe('TypeError')
+})

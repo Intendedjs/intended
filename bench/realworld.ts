@@ -75,6 +75,14 @@ const suites: Suite[] = [
     commit: '614844ba1f7f34f051959f3d1a953c54eaeaf3b2',
     installed: 'node_modules/vitest',
     tests: 'test/*.spec.ts',
+    prepare(converted) {
+      // Pathe's table repeats a join case. Vitest runs both; Intended ids come from titles, so number the rows by hand.
+      const file = join(converted, 'test/index.intent.ts')
+      const source = readFileSync(file, 'utf8')
+      const edited = source.replace('for (const item of items) {', 'for (const [row, item] of items.entries()) {').replaceAll('intent(`${name}(', 'intent(`#${row} ${name}(')
+      assert(edited.split('#${row}').length === 3 && edited.includes('items.entries()'), 'pathe: the row-numbering edit no longer applies')
+      writeFileSync(file, edited)
+    },
     install: ['pnpm', 'install', '--frozen-lockfile', '--ignore-scripts', '--ignore-workspace', '--config.manage-package-manager-versions=false', '--config.package-manager-strict=false'],
     runners(files, original) {
       const own = join(original, 'node_modules/vitest')
@@ -92,6 +100,10 @@ const suites: Suite[] = [
     commit: '05e20b6698228090ed3d86039db75a81eca2a673',
     installed: 'node_modules/jest',
     install: ['npm', 'ci', '--ignore-scripts'],
+    skip: {
+      // Duplicate titles stay an error, and the codemod leaves titles made from a loop's values as written.
+      'tests/wildcards.test.ts': "its loop titles (`should match ${typeof value} values`) repeat; put the index in them",
+    },
     runners(files, original) {
       const jest = join(original, 'node_modules/jest/bin/jest.js')
       const label = `jest ${version(join(original, 'node_modules/jest'))}`

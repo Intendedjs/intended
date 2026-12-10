@@ -1,6 +1,8 @@
+import { poll } from './wait.ts'
+import { Stubs } from './stubs.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { MockTracker } from 'node:test'
-import { stripVTControlCharacters } from 'node:util'
+import { stripVTControlCharacters, types } from 'node:util'
 import type { Artifact, ErrorInfo, RunEvent, Status, Unversioned } from './events.ts'
 import { SKIP, fnv1a, type IntentDef, type StepDef, type Tools } from './dsl.ts'
 import { diffLines } from './diff.ts'
@@ -115,7 +117,14 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
       return tracker
     },
     get clock() { return clock ??= new Clock(tools.mock.timers) },
+    waitFor: (callback, options) => poll(callback, options, false, controller.signal),
+    waitUntil: (callback, options) => poll(callback, options, true, controller.signal),
+    stubGlobal: (key, value) => (stubs ??= new Stubs()).global(key, value),
+    stubEnv: (key, value) => (stubs ??= new Stubs()).env(key, value),
+    unstubAllGlobals: () => stubs?.restoreGlobals(),
+    unstubAllEnvs: () => stubs?.restoreEnv(),
   }
+  let stubs: Stubs | undefined
   let tracker: MockTracker | undefined
   let clock: Clock | undefined
 
@@ -200,6 +209,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
   // After the cleanups, which may still rely on what was mocked.
   clock?.uninstall()
   tracker?.reset()
+  stubs?.restore()
 
   return {
     status,
@@ -261,7 +271,8 @@ export function toErrorInfo(err: unknown, root: string): ErrorInfo {
     ambiguous = err.ambiguous
     err = err.original
   }
-  if (!(err instanceof Error)) return { message: `non-error thrown: ${short(err)}`, ...(ambiguous ? { ambiguous } : {}) }
+  // A DOM implementation's errors come from its own realm and fail instanceof Error.
+  if (!(err instanceof Error) && !types.isNativeError(err)) return { message: `non-error thrown: ${short(err)}`, ...(ambiguous ? { ambiguous } : {}) }
   const e = err as Error & { expected?: unknown; actual?: unknown; diff?: string; code?: string; operator?: string; showDiff?: boolean; matcherResult?: { expected?: unknown; actual?: unknown } }
   // Playwright-style messages carry ANSI codes and a long "Call log"; keep the diagnosis, drop the noise.
   const info: ErrorInfo = { message: stripVTControlCharacters(e.message).split('\n\nCall log:')[0]!.trimEnd() }

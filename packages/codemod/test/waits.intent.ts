@@ -60,7 +60,7 @@ for (const pool of ['threads', 'processes'] as const) {
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
     const { code, notes } = transform(source, 'waits.test.ts')
     expect(notes).toEqual([])
-    expect(code).toContain('t.signal')
+    expect(code).toContain('t.waitFor(')
     writeFileSync(join(dir, 'waits.intent.ts'), code)
     expect((await runEvents(dir, ['--pool', pool])).events.at(-1)).toMatchObject({ passed: 4, failed: 0 })
     if (pool === 'threads') {

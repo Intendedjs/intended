@@ -193,6 +193,8 @@ The second argument is the same for every step:
 | `t.attach(name, path, contentType?)` | Adds a file to the intent result. Reporters and `get_failure` can show it. |
 | `t.mock` | Node's `node:test` mock tracker, private to this intent. Restored after cleanups. |
 | `t.clock` | Fake timers with async advancement and automatic restoration after cleanups. |
+| `t.waitFor(fn, options?)` / `t.waitUntil(fn, options?)` | Poll `fn` until it stops throwing / returns a truthy value, as in Vitest. Options: a timeout in ms or `{ timeout, interval, message }` (1000 and 50 by default). Real time even under `t.clock`; stops when the intent aborts. |
+| `t.stubGlobal(key, value)` / `t.stubEnv(key, value)` | Replace a global or set (with `undefined`, delete) an environment variable. Restored after cleanups; `t.unstubAllGlobals()` and `t.unstubAllEnvs()` restore them earlier. |
 
 `artifactPath(t, file)` from `intended` returns a path under `.intended/artifacts/<id>/attempt-N/`. Create the file, then `t.attach` it.
 

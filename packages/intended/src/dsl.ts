@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { MockTracker } from 'node:test'
 import type { Clock } from './clock.ts'
+import type { WaitOptions } from './wait.ts'
 import type { IntentMeta, Keyword, Status, StepKind } from './events.ts'
 import { short } from './format.ts'
 import { userLocation } from './stack.ts'
@@ -36,6 +37,21 @@ export interface Tools {
   readonly mock: MockTracker
   /** Fake timers with async promise draining. Installed explicitly and restored after cleanups. */
   readonly clock: Clock
+  /**
+   * Calls `callback` until it stops throwing, then resolves with its value, as `vi.waitFor` does. Options: a timeout in
+   * ms, or `{ timeout, interval, message }` (default 1000 and 50). Real time, even under `t.clock`; stops when the intent aborts.
+   */
+  waitFor<T>(callback: () => T | PromiseLike<T>, options?: WaitOptions): Promise<Awaited<T>>
+  /** Calls `callback` until it returns a truthy value, as `vi.waitUntil` does. A throw fails at once. */
+  waitUntil<T>(callback: () => T | PromiseLike<T>, options?: WaitOptions): Promise<Awaited<T>>
+  /** Replace a global for this intent. Restored when the intent ends, after its cleanups. */
+  stubGlobal(key: PropertyKey, value: unknown): void
+  /** Set or (with `undefined`) delete an environment variable for this intent. Restored after its cleanups. */
+  stubEnv(key: string, value: string | boolean | undefined): void
+  /** Restore stubbed globals now. */
+  unstubAllGlobals(): void
+  /** Restore stubbed environment variables now. */
+  unstubAllEnvs(): void
 }
 
 export interface StepOptions {

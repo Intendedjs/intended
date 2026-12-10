@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { aliasesFromFrameworkConfigs } from '../src/config-aliases.ts'
+import { transform } from '../src/index.ts'
 import { intent, expect } from 'intended'
 import { runEvents, tempProject } from '../../intended/test/helpers.ts'
 
@@ -192,4 +193,36 @@ intent('a dedicated Vitest configuration takes precedence over Vite configuratio
   expect(result.alias['@/*']).toBe('./vitest/*')
   expect(result.notes).toEqual([])
   expect(result.sources).toEqual(['vitest.config.js resolve.alias'])
+})
+
+intent('an asset mapper listed first is reported, and the aliases after it still migrate', (_, t) => {
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'jest.config.js'), `module.exports = { moduleNameMapper: { '\\\\.(css|less)$': 'identity-obj-proxy', '\\\\.svg$': '<rootDir>/svg.js', '^@/(.*)$': '<rootDir>/src/$1' } }\n`)
+  const result = aliasesFromFrameworkConfigs(dir)
+  expect(result.alias).toEqual({ '@/*': './src/*' })
+  expect(result.notes).toEqual([
+    'jest.config.js:1: moduleNameMapper: asset mapping: Intended does not load CSS or other assets; mock them with mockImport or keep them out of code under test',
+    'jest.config.js:1: moduleNameMapper: asset mapping: Intended does not load CSS or other assets; mock them with mockImport or keep them out of code under test',
+  ])
+})
+
+intent('the test environment carries over from Jest and Vitest configs; others are reported', (_, t) => {
+  const cases: Array<[string, string, unknown, string[]]> = [
+    ['jest.config.js', "module.exports = { testEnvironment: 'jest-environment-jsdom' }\n", 'jsdom', []],
+    ['vitest.config.ts', "import { defineConfig } from 'vitest/config'\nexport default defineConfig({ test: { environment: 'happy-dom' } })\n", 'happy-dom', []],
+    ['jest.config.js', "module.exports = { testEnvironment: 'node' }\n", undefined, []],
+    ['jest.config.js', "module.exports = { testEnvironment: 'edge-runtime' }\n", undefined, ['jest.config.js:1: testEnvironment: test environment "edge-runtime": Intended has node, jsdom and happy-dom; set environment in intended.config.ts by hand']],
+  ]
+  for (const [file, text, environment, notes] of cases) {
+    const dir = tempProject(t)
+    writeFileSync(join(dir, file), text)
+    const result = aliasesFromFrameworkConfigs(dir)
+    expect(result.environment).toBe(environment)
+    expect(result.notes).toEqual(notes)
+  }
+})
+
+intent('a per-file environment docblock is a TODO', () => {
+  const { notes } = transform('/**\n * @vitest-environment happy-dom\n */\ntest("x", () => {})\n', 'd.test.ts')
+  expect(notes).toEqual([{ line: 3, message: 'this file asks for the happy-dom test environment; set environment in intended.config.ts, or tag its intents and set environment under projects' }])
 })

@@ -67,9 +67,10 @@ for (const file of files) {
 const tsAliases = converted ? aliasesFromTsconfig(process.cwd()) : undefined
 const frameworkAliases = converted ? aliasesFromFrameworkConfigs(process.cwd(), tsAliases) : { alias: {}, sources: [], notes: [], conflicts: new Set<string>() }
 const alias = Object.keys(frameworkAliases.alias).length ? frameworkAliases.alias : undefined
+const environment = 'environment' in frameworkAliases ? frameworkAliases.environment : undefined
 for (const note of frameworkAliases.notes) { process.stdout.write(`  TODO  ${note}\n`); todos++ }
 const quote = (value: string) => `'${JSON.stringify(value).slice(1, -1).replaceAll("'", "\\'")}'`
-if (convertedTypeScript || alias) {
+if (convertedTypeScript || alias || environment) {
   // Like the input globs and Intended itself, config paths are relative to the working directory.
   const config = globSync('intended.config.*')[0]
   // Enums and parameter properties anywhere the tests may import need Node's type transform, not just stripping.
@@ -79,15 +80,20 @@ if (convertedTypeScript || alias) {
   const options = [
     ...(convertedTypeScript ? ['resolveExtensions: true'] : []),
     ...(typed ? ['transformTypes: true'] : []),
+    ...(environment ? [`environment: '${environment}'`] : []),
     ...(alias ? [`alias: { ${Object.entries(alias).map(([k, v]) => `${k === '__proto__' ? `[${quote(k)}]` : quote(k)}: ${quote(v)}`).join(', ')} }`] : []),
   ].join(', ')
-  const why = [typed && `${typed} uses enums or parameter properties`, tsAliases && 'alias from tsconfig paths', ...frameworkAliases.sources.map(source => `alias from ${source}`)].filter(Boolean).join('; ')
+  const why = [typed && `${typed} uses enums or parameter properties`, environment && `${environment} from the test environment, installed separately`, tsAliases && 'alias from tsconfig paths', ...frameworkAliases.sources.map(source => `alias from ${source}`)].filter(Boolean).join('; ')
   if (config) {
     process.stdout.write(`  TODO  ${config}: add ${options}${why ? ` (${why})` : ''}\n`)
     todos++
   } else {
-    writeFileSync('intended.config.ts', `import { defineConfig } from 'intended'\n\nexport default defineConfig({ ${options} })\n`)
-    process.stdout.write(`create  intended.config.ts (${options}${why ? `: ${why}` : ''})\n`)
+    // ESM syntax in a .ts file of a CommonJS package makes Node warn on every run; .mts is ESM wherever it is.
+    let esm = false
+    try { esm = JSON.parse(readFileSync('package.json', 'utf8')).type === 'module' } catch {}
+    const name = esm ? 'intended.config.ts' : 'intended.config.mts'
+    writeFileSync(name, `import { defineConfig } from 'intended'\n\nexport default defineConfig({ ${options} })\n`)
+    process.stdout.write(`create  ${name} (${options}${why ? `: ${why}` : ''})\n`)
   }
 }
 if (problems) {

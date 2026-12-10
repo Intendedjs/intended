@@ -20,7 +20,9 @@ export async function startDom(root: string, environment: DomEnvironment): Promi
   const methods = new Map<unknown, unknown>()
   const saved = new Map<string, PropertyDescriptor | undefined>()
   const globals = globalThis as Record<string, unknown>
-  const replace = new Set(['window', 'self', 'document', 'navigator', 'Event', 'EventTarget', 'DOMException', 'FormData'])
+  // Node defines these too, but DOM APIs reject Node's instances (an event to dispatch, a listener's signal, a file
+  // for an input). URL, crypto, fetch's Headers and WebSocket stay Node's: DOM code accepts them as they are.
+  const replace = new Set(['window', 'self', 'document', 'navigator', 'Event', 'EventTarget', 'CustomEvent', 'MessageEvent', 'AbortController', 'AbortSignal', 'DOMException', 'Blob', 'File', 'FormData'])
   const keys = new Set<string>(replace)
   for (let obj = window; obj && obj !== Object.prototype; obj = Object.getPrototypeOf(obj)) {
     for (const key of Object.getOwnPropertyNames(obj)) keys.add(key)

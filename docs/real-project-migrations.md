@@ -36,10 +36,10 @@ The codemod moves the logger factories to `mockImport`, converts unnamed factory
 | --- | --- | ---: | ---: |
 | Radashi | `3abe94b3660ae28caf9b7bf859a541b2fecea373` | 154 / 158 | 780 |
 | Pathe | `614844ba1f7f34f051959f3d1a953c54eaeaf3b2` | 1 / 2 | 343 |
-| ts-pattern | `05e20b6698228090ed3d86039db75a81eca2a673` | 53 / 53 | 486 |
+| ts-pattern | `05e20b6698228090ed3d86039db75a81eca2a673` | 52 / 53 | 463 |
 
-Each runner gets the same file selection. Files with codemod TODOs are excluded from every runner. Radashi's remaining four files need manual work, and its converted project still uses the existing package shim for a dynamic Vite alias. Pathe's `utils.spec.ts` needs a multiline inline snapshot format update. Pathe's timed file needs no test-body edits: its ordinary loops get unique registration indices and its Vitest Chai equality assertions are converted automatically.
+Each runner gets the same file selection. Files with codemod TODOs are excluded from every runner. Radashi's remaining four files need manual work, and its converted project still uses the existing package shim for a dynamic Vite alias. Pathe's `utils.spec.ts` needs a multiline inline snapshot format update. Pathe's timed file needs one edit: its table repeats a `join` case, so the benchmark numbers the rows in their titles. Its Vitest Chai equality assertions convert automatically.
 
-ts-pattern's `wildcards` now runs. Its repeated `typeof` titles inside `.forEach` gain registration indices during conversion. Native Intended duplicate titles remain an error.
+ts-pattern's `wildcards` is skipped: its titles inside `.forEach` are made from `typeof value` and repeat. The codemod leaves titles made from a loop's values as written, and Intended rejects duplicate titles, so the file needs the index added by hand.
 
 The benchmark checks passing-test counts on every run before reporting timings. It rejects failed conversions, stale cached revisions, unknown suite names and invalid run counts. Results are medians after one warm-up; the README records a five-run measurement on an Apple M1 with Node 22.22.3. Run locally before drawing performance conclusions.

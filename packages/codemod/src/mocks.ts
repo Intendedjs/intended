@@ -1,7 +1,4 @@
 import ts from 'typescript'
-import { stubHelpers } from './stubs.ts'
-import { waitHelper } from './waits.ts'
-import { resetHelpers } from './reset-mocks.ts'
 import { anchorOf, type Anchored } from './index.ts'
 
 type Edit = { start: number; end: number; text: string }
@@ -267,10 +264,7 @@ export function convertMocks(sf: ts.SourceFile) {
     runOnlyPendingTimers: ['runOnlyPending', 0], runOnlyPendingTimersAsync: ['runOnlyPendingAsync', 0],
     getTimerCount: ['pending', 0], setSystemTime: ['setTime', 1], getMockedSystemTime: ['now', 0], now: ['now', 0],
   }
-  const waitName = fresh('pollUntilSettled')
-  let waitUsed = false
-  const stubsName = fresh('intentStubs')
-  let stubsUsed = false
+  let stubNoted = false
   let concurrent = false
   let metaEnv = false
   walk(sf, n => {
@@ -332,8 +326,7 @@ export function convertMocks(sf: ts.SourceFile) {
           if (args.length < 1 || args.length > 2 || timerSetups.length) {
             todo(n, 'polling needs a callback and optional timeout/options; fake-timer polling requires an explicit t.clock advance loop')
           } else {
-            waitUsed = true
-            replace(n, `${waitName}(${args[0]}, ${args[1] ?? 'undefined'}, ${method === 'waitUntil'}, ${tracker(n).slice(0, -5)}.signal)`)
+            replace(n, `${tracker(n).slice(0, -5)}.${method}(${args.join(', ')})`)
           }
         } else if (['stubGlobal', 'stubEnv', 'unstubAllGlobals', 'unstubAllEnvs'].includes(method) && frameworkKind(m!.owner) === 'vi') {
           const expression = ts.isAwaitExpression(n.parent) ? n.parent : n
@@ -343,8 +336,13 @@ export function convertMocks(sf: ts.SourceFile) {
             while ((ts.isPropertyAccessExpression(expression.parent) || ts.isElementAccessExpression(expression.parent) || ts.isCallExpression(expression.parent)) && expression.parent.expression === expression) expression = expression.parent
             todo(expression, 'stub conversion requires standalone calls in serial tests with the standard arguments; import.meta.env needs a bundler-specific migration')
           } else {
-            stubsUsed = true
-            replace(n, `${stubsName}(${tracker(n).slice(0, -5)}).${method}(${args.join(', ')})`)
+            const call = `${tracker(n).slice(0, -5)}.${method}(`
+            replace(n, `${call}${args.join(', ')})`)
+            // Vitest keeps a stub for later tests unless unstubEnvs / unstubGlobals is set; an intent's ends with it.
+            if (!stubNoted && method.startsWith('stub')) {
+              stubNoted = true
+              notes.push({ line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, info: true, anchor: call, message: `${method}: restored when the intent ends, as with Vitest's unstubEnvs / unstubGlobals; without those settings Vitest kept stubs for later tests` })
+            }
           }
         } else if (method === 'spyOn' && args.length === 2) {
           replace(n, creation(n, frameworkKind(m!.owner)!, 'method', args))
@@ -439,8 +437,6 @@ export function convertMocks(sf: ts.SourceFile) {
   visit(sf)
   for (const fn of tools.keys()) if (![...trackers.values()].includes(fn)) tools.delete(fn)
   const global = [...trackers.values()].includes(undefined)
-  const stubs = stubsUsed ? { name: stubsName, code: stubHelpers(stubsName, fresh('createIntentStubs'), fresh('intentStubStates'), /\.[cm]?tsx?$/.test(sf.fileName)) } : undefined
-  const wait = waitUsed ? waitHelper(waitName, /\.[cm]?tsx?$/.test(sf.fileName)) : undefined
-  const reset = resets ? { name: resetsName, code: resetHelpers(resetsName, /\.[cm]?tsx?$/.test(sf.fileName)) } : undefined
-  return { edits, notes, tools, global, globalName, contextName, toolName, stubs, wait, reset }
+  const reset = resets ? { name: resetsName, create: fresh('createMockRegistry') } : undefined
+  return { edits, notes, tools, global, globalName, contextName, toolName, reset }
 }

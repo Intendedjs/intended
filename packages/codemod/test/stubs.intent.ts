@@ -50,8 +50,9 @@ for (const pool of ['threads', 'processes'] as const) {
     const dir = tempProject(t)
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
     const result = transform(source, 'stubs.test.ts')
-    expect(result.notes).toEqual([])
-    expect(result.code).toContain('t.cleanup(')
+    // One note per file says when the stubs end, which differs from Vitest without unstubEnvs / unstubGlobals.
+    expect(result.notes.map((n) => [n.info, n.message.split(':')[0]])).toEqual([[true, 'stubGlobal']])
+    expect(result.code).toContain('t.stubGlobal(')
     writeFileSync(join(dir, 'stubs.intent.ts'), result.code)
     expect((await runEvents(dir, ['--pool', pool])).events.at(-1)).toMatchObject({ passed: 2, failed: 0 })
     if (pool === 'threads') {
@@ -88,7 +89,7 @@ test('next intent sees restored globals', () => {
   expect(Object.hasOwn(process.env, 'STUB_FAILURE')).toBe(false)
 })`
     const { code, notes } = transform(source, 'failure.test.ts')
-    expect(notes).toEqual([])
+    expect(notes.filter((n) => !n.info)).toEqual([])
     writeFileSync(join(dir, 'failure.intent.ts'), code)
     const run = await runEvents(dir, ['--pool', pool, '--workers', '1'])
     expect(run.events.at(-1)).toMatchObject({ passed: 1, failed: 1 })
@@ -128,7 +129,7 @@ test('dynamic values', () => {
 test('expression body', () => api.stubGlobal('__stubExpression', 1))
 test('expression cleanup', () => { expect(Object.hasOwn(globalThis, '__stubExpression')).toBe(false) })`
     const { code, notes } = transform(source, `stubs.test.${extension}`)
-    expect(notes).toEqual([])
+    expect(notes.filter((n) => !n.info)).toEqual([])
     writeFileSync(join(dir, `stubs.intent.${extension}`), code)
     expect((await runEvents(dir, [`stubs.intent.${extension}`])).events.at(-1)).toMatchObject({ passed: 3, failed: 0 })
   }

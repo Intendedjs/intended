@@ -2,7 +2,7 @@ import ts from 'typescript'
 import { convertMocks } from './mocks.ts'
 import { convertSnapshots } from './snapshots.ts'
 import { convertAssert } from './assert.ts'
-import { loopEach } from './each-loop.ts'
+import { loopEach, MARK } from './each-loop.ts'
 import { hoistModuleMocks } from './module-mocks.ts'
 import { templateTable } from './template-table.ts'
 
@@ -46,14 +46,22 @@ export function transform(source: string, fileName = 'file.ts'): Result {
   // File-level module mocks first: they move imports, so notes count lines of the hoisted source.
   const hoisted = hoistModuleMocks(source, fileName)
   const { code, notes, changed, source: looped } = loopAll(hoisted ?? source, fileName, undefined, hoisted !== undefined)
+  // A docblock environment applies to one file; Intended sets environments for a run or a tag's project.
+  const docblock = /@(jest|vitest)-environment\s+(\S+)/.exec(source)
+  if (changed && docblock) {
+    const line = source.slice(0, docblock.index).split('\n').length
+    notes.push({ line, anchor: docblock[0], message: `this file asks for the ${docblock[2]} test environment; set environment in intended.config.ts, or tag its intents and set environment under projects` })
+  }
   return { code, notes: relocate(notes, looped, code), changed }
 }
 
 /** Reparse each loop rewrite; relocate the final pass's notes into the converted output. */
-function loopAll(source: string, fileName: string, format: string | undefined, mockImport: boolean): Result & { notes: Anchored[]; source: string } {
+function loopAll(source: string, fileName: string, format: string | undefined, mockImport: boolean, loopNotes: Anchored[] = []): Result & { notes: Anchored[]; source: string } {
   const result = transformOnce(source, fileName, format, mockImport)
   const looped = loopEach(source, fileName, result.notes, format)
-  return looped === undefined ? { ...result, source } : loopAll(looped.code, fileName, looped.format, mockImport)
+  // Loops rewrite lines in place, so a loop's note keeps its line through the later passes.
+  if (looped === undefined) return { ...result, notes: [...result.notes, ...loopNotes].sort((a, b) => a.line - b.line), source }
+  return loopAll(looped.code, fileName, looped.format, mockImport, looped.note ? [...loopNotes, looped.note] : loopNotes)
 }
 
 /**
@@ -83,7 +91,7 @@ function relocate(notes: Anchored[], source: string, code: string): Note[] {
   })
 }
 
-/** `format` names the node:util `format` that looped titles call, imported on the same line as Intended. */
+/** `format` names the `eachTitle` from intended/compat that looped titles call, imported on the same line as Intended. */
 function transformOnce(source: string, fileName: string, format: string | undefined, moduleMocks = false): Result & { notes: Anchored[] } {
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const typed = /\.[cm]?tsx?$/.test(fileName)
@@ -254,7 +262,6 @@ function transformOnce(source: string, fileName: string, format: string | undefi
   }
 
   const root: Suite = { labels: [], mode: undefined, beforeEach: [], afterEach: [], decls: [] }
-  if (mocks.wait) root.decls.push(mocks.wait)
   const toolHooks = new Set<string>()
   const internalHooks = new Set<string>()
   if (mocks.reset) {
@@ -262,14 +269,7 @@ function transformOnce(source: string, fileName: string, format: string | undefi
     root.beforeEach.push(setup)
     toolHooks.add(setup)
     internalHooks.add(setup)
-    root.decls.push(mocks.reset.code, `const ${setup} = (${typed ? `${mocks.contextName}: unknown, t: import('intended').Tools` : `${mocks.contextName}, t`}) => { ${mocks.reset.name}.begin(t) }`)
-  }
-  if (mocks.stubs) {
-    const setup = nextName('stubSetup')
-    root.beforeEach.push(setup)
-    toolHooks.add(setup)
-    internalHooks.add(setup)
-    root.decls.push(mocks.stubs.code, `const ${setup} = (${typed ? `${mocks.contextName}: unknown, t: import('intended').Tools` : `${mocks.contextName}, t`}) => { ${mocks.stubs.name}(t) }`)
+    root.decls.push(`const ${mocks.reset.name} = ${mocks.reset.create}()`, `const ${setup} = (${typed ? `${mocks.contextName}: unknown, t: import('intended').Tools` : `${mocks.contextName}, t`}) => { ${mocks.reset.name}.begin(t) }`)
   }
   if (mocks.global) {
     const cleanup = nextName('mockCleanup')
@@ -373,23 +373,48 @@ function transformOnce(source: string, fileName: string, format: string | undefi
   /** Writes the converted intent: one line when it needs no setup, otherwise `.given()` steps for its environments and per-test setup. */
   /** Intended ids come from titles, so an empty or repeated literal title (both allowed by Jest/Vitest) is made unique. */
   const titles = new Set<string>()
-  let loopTitles = false
-  let titleIndex = 'intentTitleIndex'
-  while (new RegExp(`\\b${titleIndex}\\b`).test(source)) titleIndex += '_'
-  const inLoop = (node: ts.Node): boolean => {
+  // One counter per loop nest whose titles cannot vary, declared at the top of the file.
+  const loopCounters = new Map<ts.Node, string>()
+  /** The outermost loop around `node`, not counting loops made from tables (their titles carry the row). */
+  const outerLoop = (node: ts.Node): ts.Node | undefined => {
+    let outer: ts.Node | undefined
     for (let p = node.parent; p; p = p.parent) {
       if (ts.isForOfStatement(p) || ts.isForInStatement(p) || ts.isForStatement(p) || ts.isWhileStatement(p) || ts.isDoStatement(p)) {
-        if (p.getFullText(sf).trimStart().startsWith('/* table titles include row identity */')) continue
-        return true
-      }
-      if (ts.isCallExpression(p) && ts.isPropertyAccessExpression(p.expression) && p.expression.name.text === 'forEach') return true
+        if (!p.getFullText(sf).trimStart().startsWith(MARK)) outer = p
+      } else if (ts.isCallExpression(p) && ts.isPropertyAccessExpression(p.expression) && p.expression.name.text === 'forEach') outer = p
     }
-    return false
+    return outer
+  }
+  /** Whether `title` reads a name declared inside `loop` (its variable, callback parameters, or a const in its body). */
+  const variesIn = (title: ts.Expression, loop: ts.Node) => {
+    const declared = new Set<string>()
+    const collect = (n: ts.Node): void => {
+      if ((ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n)) && ts.isIdentifier(n.name)) declared.add(n.name.text)
+      ts.forEachChild(n, collect)
+    }
+    collect(loop)
+    let varies = false
+    const read = (n: ts.Node): void => {
+      if (ts.isIdentifier(n) && declared.has(n.text) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)) varies = true
+      ts.forEachChild(n, read)
+    }
+    read(title)
+    return varies
   }
   const uniqueTitle = (title: ts.Expression | undefined, stack: Suite[]) => {
-    if (title && inLoop(title)) {
-      loopTitles = true
-      return `(${title.getText(sf)}) + ' [' + ${titleIndex}++ + ']'`
+    const loop = title && outerLoop(title)
+    if (title && loop) {
+      // A title made from the loop's values stays as written: if two iterations repeat one, Intended's duplicate-title
+      // error says to put the index in it. A title no iteration can change repeats for certain, so it is numbered.
+      if (variesIn(title, loop)) return title.getText(sf)
+      let counter = loopCounters.get(loop)
+      if (!counter) {
+        counter = 'loopTitle'
+        for (let i = loopCounters.size + 1; new RegExp(`\\b${counter}\\b`).test(source) || [...loopCounters.values()].includes(counter); i++) counter = `loopTitle${i}`
+        loopCounters.set(loop, counter)
+      }
+      notes.push({ line: lineOf(title), message: `test title ${title.getText(sf)} is the same in every iteration of its loop; numbered (1), (2)... because Intended ids come from titles`, info: true, anchor: `++${counter}` })
+      return `(${title.getText(sf)}) + ' (' + ++${counter} + ')'`
     }
     if (!title || !ts.isStringLiteralLike(title)) return title?.getText(sf) ?? "''"
     const path = stack.flatMap((s) => s.labels).join(' > ')
@@ -569,11 +594,14 @@ function transformOnce(source: string, fileName: string, format: string | undefi
   if (source.match(/\bexpect\s*\(/) && !ownExpect) used.add('expect')
   if (moduleMocks) used.add('mockImport')
   const names = [...used].sort()
-  const formatImport = !format ? '' : cjs ? `const { format: ${format} } = require('node:util'); ` : `import { format as ${format} } from 'node:util'; `
+  const titleImport = format === 'eachTitle' ? 'eachTitle' : `eachTitle${cjs ? ':' : ' as'} ${format}`
+  const formatImport = !format ? '' : cjs ? `const { ${titleImport} } = require('intended/compat'); ` : `import { ${titleImport} } from 'intended/compat'; `
   const importLine = formatImport + (cjs ? `const { ${names.join(', ')} } = require('intended')` : `import { ${names.join(', ')} } from 'intended'`)
   const mockImport = cjs ? `const { mock${mocks.globalName === 'mock' ? '' : `: ${mocks.globalName}`} } = require('node:test')` : `import { mock${mocks.globalName === 'mock' ? '' : ` as ${mocks.globalName}`} } from 'node:test'`
   const assertImport = cjs ? "const assert = require('node:assert')" : "import assert from 'node:assert'"
-  const header = [importLine, ...(chai.used ? [assertImport] : []), ...(mocks.global ? [mockImport] : []), ...(loopTitles ? [`let ${titleIndex} = 0`] : []), ...root.decls].join('\n')
+  const registry = mocks.reset && (cjs ? `const { createMockRegistry${mocks.reset.create === 'createMockRegistry' ? '' : `: ${mocks.reset.create}`} } = require('intended/compat')`
+    : `import { createMockRegistry${mocks.reset.create === 'createMockRegistry' ? '' : ` as ${mocks.reset.create}`} } from 'intended/compat'`)
+  const header = [importLine, ...(registry ? [registry] : []), ...(chai.used ? [assertImport] : []), ...(mocks.global ? [mockImport] : []), ...[...loopCounters.values()].map((name) => `let ${name} = 0`), ...root.decls].join('\n')
   edits.push({ start: insertAt, end: insertAt, text: insertAt ? `\n${header}` : `${header}\n` })
   edits.push(...leafEdits.filter((m) => !edits.some((e) => e.start <= m.start && e.end >= m.end)))
 

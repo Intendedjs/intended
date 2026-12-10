@@ -26,9 +26,10 @@ describe.each([{ n: 1 }, { n: 2 }])('n=$n', ({ n }) => {
 
 intent('describe.each and non-table test.each become loops that run every row under the same titles', async (_, t) => {
   const { code, notes } = transform(source, 'loops.test.ts')
-  expect(notes).toEqual([])
+  // Two {} rows give the same title; the others are told apart by their values.
+  expect(notes).toEqual([{ line: 7, info: true, message: 'test.each: rows could give the same title "row %s is not an error"; each title ends with [row index] because Intended ids come from titles and duplicates are an error' }])
   expect(code.split('\n').length).toBe(source.split('\n').length)
-  expect(code.split('\n')[0]).toBe(`import { format as formatTitle } from 'node:util'; import { expect, feature, intent } from 'intended'`)
+  expect(code.split('\n')[0]).toBe(`import { eachTitle } from 'intended/compat'; import { expect, feature, intent } from 'intended'`)
   const dir = tempProject(t)
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
   writeFileSync(join(dir, 'loops.intent.ts'), code)

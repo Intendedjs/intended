@@ -119,11 +119,11 @@ for (const framework of ['vi', 'jest']) {
   intent(`${framework} unsafe mocks are inert TODOs, each note on its line of the converted file`, async (_, t) => {
     const input = source('mock-todos')
     const result = transform(input)
-    expect(result.notes.length).toBe(framework === 'vi' ? 21 : 23)
+    expect(result.notes.filter((n) => !n.info).length).toBe(framework === 'vi' ? 21 : 23)
     expect(result.code.match(/TODO\(intended\)/g)?.length).toBe(framework === 'vi' ? 21 : 23)
     // Each TODO comment opens on the line above the original code the note points at.
     const lines = result.code.split('\n')
-    expect(result.notes.filter((n) => !lines[n.line - 2]!.includes('TODO(intended)'))).toEqual([])
+    expect(result.notes.filter((n) => !n.info && !lines[n.line - 2]!.includes('TODO(intended)'))).toEqual([])
     expect(result.notes.some((n) => n.message.includes('declaration/worker-scoped'))).toBe(true)
     const dir = tempProject(t)
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}')

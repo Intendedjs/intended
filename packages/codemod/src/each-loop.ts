@@ -1,6 +1,6 @@
 import ts from 'typescript'
 import { format as formatLiteral } from 'node:util'
-import type { Note } from './index.ts'
+import type { Anchored, Note } from './index.ts'
 import { templateTable } from './template-table.ts'
 
 const SUITE = /^(describe|context|suite)(\.(skip|only))?$/
@@ -15,7 +15,10 @@ const LOOPABLE = /the rows mix shapes or are not literals|the rows are not an ar
  * reporting notes in the converted file. Titles format their values with `format` from node:util, which the
  * caller imports under the returned name. Returns undefined when there is nothing to loop.
  */
-export function loopEach(source: string, fileName: string, notes: Note[], format?: string): { code: string; format?: string } | undefined {
+/** Starts each loop made from a table, so the later passes know its titles already come from the rows. */
+export const MARK = '/* .each table */'
+
+export function loopEach(source: string, fileName: string, notes: Note[], format?: string): { code: string; format?: string; note?: Anchored } | undefined {
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const lineOf = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1
   const edits: { start: number; end: number; text: string }[] = []
@@ -76,55 +79,32 @@ export function loopEach(source: string, fileName: string, notes: Note[], format
   const indexed = !dynamic && (tagged ? /\$#/ : /%#|%\$|\$#/).test(title.text.replace(/%%/g, ''))
   const proofTitle = !dynamic && tagged ? title.text.replace(/%[sdifjoOpc#$%]/g, '') : !dynamic ? title.text : ''
   const counted = dynamic || indexed || !distinctTitles(proofTitle, literal ? rowArray.elements : undefined, rowSource)
-  const titleSource = !dynamic ? counted && !indexed ? `${title.text} [${tagged ? '$#' : '%#'}]` : title.text : ''
-  const arg = (i: number) => singles ? (i === 0 ? loopVar : 'undefined') : `${args}[${i}]`
   // Function parameter annotations are not valid in destructuring binding elements.
   const params = fn.parameters.map(p => `${p.dotDotDotToken ? '...' : ''}${p.name.getText(sf)}${p.initializer ? ` = ${p.initializer.getText(sf)}` : ''}`)
   const decl = !params.length ? '' : singles && params.length === 1 && !params[0]!.startsWith('...')
     ? `const ${fn.parameters[0]!.name.getText(sf)} = ${fn.parameters[0]!.initializer ? `${loopVar} === undefined ? (${fn.parameters[0]!.initializer!.getText(sf)}) : ` : ''}${loopVar}; ` : `const [${params.join(', ')}] = ${singles ? `[${loopVar}]` : args}; `
   const argsDecl = arrays || singles ? '' : `const ${args} = Array.isArray(${loopVar}) ? ${loopVar} : [${loopVar}]; `
-  const name = format ?? fresh('formatTitle')
+  const name = format ?? fresh('eachTitle')
   const captured = dynamic || call.arguments.length > 2
   const rowName = captured ? fresh('tableRows') : undefined
   const titleName = dynamic ? fresh('tableTitle') : undefined
   const extras = call.arguments.slice(2).map(() => fresh('tableOption'))
   const prefix = captured ? `{ const ${rowName} = ${rowsText}${typed && literal ? ' as const' : ''}; ${titleName ? `const ${titleName} = ${title.getText(sf)}; if (typeof ${titleName} !== 'string') throw new TypeError('table title must resolve to a string'); ` : ''}${extras.map((extra, i) => SUITE.test(owner) ? `void (${call.arguments[i + 2]!.getText(sf)}); ` : ts.isNumericLiteral(call.arguments[i + 2]!) ? '' : `const ${extra} = ${call.arguments[i + 2]!.getText(sf)}; `).join('')}` : ''
-  const titleText = dynamic ? dynamicTitle(titleName!, singles ? `[${loopVar}]` : args, arg(0), name, index, tagged, typed) : template(titleSource, arg, name, index, tagged, typed)
+  const options = [tagged && 'tagged: true', (dynamic || counted && !indexed) && 'number: true'].filter(Boolean).join(', ')
+  const titleText = `${name}(${dynamic ? titleName : `'${JSON.stringify(title.text).slice(1, -1).replaceAll('\\"', '"').replaceAll("'", "\\'")}'`}, ${singles ? `[${loopVar}]` : args}${counted ? `, ${index}` : options ? ', 0' : ''}${options ? `, { ${options} }` : ''})`
   const iterable = rowName ?? `${rowsText}${typed && literal ? ' as const' : ''}`
-  const head = `${prefix}/* table titles include row identity */for (const ${counted ? `[${index}, ${loopVar}]` : loopVar} of ${counted ? `(${iterable}).entries()` : iterable}) { ${argsDecl}${owner}(${titleText}, `
+  const head = `${prefix}${MARK}for (const ${counted ? `[${index}, ${loopVar}]` : loopVar} of ${counted ? `(${iterable}).entries()` : iterable}) { ${argsDecl}${owner}(${titleText}, `
   const fnHead = `${fn.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword) ? 'async ' : ''}() => { ${decl}`
   const body = ts.isBlock(fn.body) ? source.slice(fn.body.getStart(sf) + 1, fn.body.getEnd()) : `return (${fn.body.getText(sf)}) }`
   const replacement = `${head}${fnHead}${body}${extras.length && !SUITE.test(owner) ? `, ${extras.map((extra, i) => ts.isNumericLiteral(call.arguments[i + 2]!) ? call.arguments[i + 2]!.getText(sf) : extra).join(', ')}` : ''}) }${captured ? ' }' : ''}`
   edits.push({ start: call.getStart(sf), end: call.getEnd(), text: replacement })
   let code = source
   for (const e of edits.sort((a, b) => b.start - a.start)) code = code.slice(0, e.start) + e.text + code.slice(e.end)
-  return { code, format: titleText.includes(`${name}(`) ? name : format }
-}
-
-/** String-valued title expressions are captured once, then formatted per row. */
-function dynamicTitle(title: string, args: string, first: string, format: string, index: string, tagged: boolean, typed: boolean): string {
-  const pattern = tagged ? '/\\$#|\\$([A-Za-z_]\\w*(?:\\.\\w+)*)/g' : '/%[sdifjoOpc#$%]|\\$#|\\$([A-Za-z_]\\w*(?:\\.\\w+)*)/g'
-  const hasIndex = tagged ? `/\\$#/.test(${title})` : `/%#|%\\$|\\$#/.test(${title}.replace(/%%/g, ''))`
-  return `(() => { let position = 0; const value = ${title}.replace(${pattern}, (token, path) => { if (path) { let value${typed ? ': any' : ''} = ${first}; if (value == null || !Object.prototype.hasOwnProperty.call(value, path.split('.')[0])) return token; for (const key of path.split('.')) value = value?.[key]; return ${format}('%s', value) } if (token === '%#' || token === '$#') return String(${index}); if (token === '%$') return String(${index} + 1); if (token === '%%') return '%'; if (token === '%c') return ''; return ${format}(token === '%p' ? '%O' : token, ${tagged ? first : `${args}[position++]`}) }); return ${hasIndex} ? value : value + ' [' + ${index} + ']' })()`
-}
-
-/**
- * Vitest/Jest printf-style titles as a template literal over the row's arguments. Each placeholder goes through
- * `util.format`, as Jest's titles do, so `5` and `5n` or two objects get different titles.
- */
-function template(text: string, arg: (i: number) => string, format: string, index: string, tagged: boolean, typed: boolean): string {
-  let i = 0
-  const pattern = tagged ? /[`\\]|\$\{|\$#|\$([A-Za-z_]\w*(?:\.\w+)*)/g : /[`\\]|\$\{|%[sdifjoOpc#$%]|\$#|\$([A-Za-z_]\w*(?:\.\w+)*)/g
-  const body = text.replace(pattern, (m, path: string | undefined) => {
-    if (m === '`' || m === '\\' || m === '${') return `\\${m}`
-    if (path) return `\${(() => { const value${typed ? ': any' : ''} = ${arg(0)}; return value != null && Object.prototype.hasOwnProperty.call(value, ${JSON.stringify(path.split('.')[0])}) ? ${format}('%s', value?.${path.split('.').join('?.')}) : ${JSON.stringify(m)} })()}`
-    if (m === '%%') return '%'
-    if (m === '%#' || m === '$#') return `\${${index}}`
-    if (m === '%$') return `\${${index} + 1}`
-    if (m === '%c') return ''
-    return `\${${format}('${m === '%p' ? '%O' : m}', ${arg(i++)})}`
-  })
-  return `\`${body}\``
+  // Duplicate titles are an error in Intended, so rows that could share one are told apart by their index, as Vitest's %# would.
+  const note: Anchored | undefined = indexed ? undefined : dynamic || counted
+    ? { line: sf.getLineAndCharacterOfPosition(call.getStart(sf)).line + 1, info: true, anchor: `${MARK}for (const [${index}, ${loopVar}] of`, message: `${owner}.each: rows could give the same title${dynamic ? '' : ` "${title.text}"`}; each title ends with [row index] because Intended ids come from titles and duplicates are an error` }
+    : undefined
+  return { code, format: titleText.includes(`${name}(`) ? name : format, note }
 }
 
 /** Every row's title differs: the placeholders only read primitive literals, and no two rows give the same ones. */

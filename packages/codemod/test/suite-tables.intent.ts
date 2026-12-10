@@ -58,7 +58,7 @@ for (const kind of ['vi', 'jest']) {
         }
       }
       const { code, notes } = transform(input, 'tables.test.js')
-      expect(notes).toEqual([])
+      expect(notes.filter((n) => !n.info || !n.message.includes('[row index]'))).toEqual([])
       writeFileSync(join(dir, 'tables.intent.js'), code)
       const result = await runEvents(dir, ['--pool', pool])
       expect(result.events.filter(e => e.type === 'run:error')).toEqual([])
@@ -101,7 +101,7 @@ test('captures and names', () => {
   expect([row, index, tableRows, tableTitle]).toEqual(['existing row', 'existing index', 'existing rows', 'existing title'])
 })`
     const { code, notes } = transform(source, `forms.test.${extension}`)
-    expect(notes).toEqual([])
+    expect(notes.filter((n) => !n.info || !n.message.includes('[row index]'))).toEqual([])
     writeFileSync(join(dir, `forms.intent.${extension}`), code)
     const result = await runEvents(dir)
     expect(result.events.filter(e => e.type === 'run:error')).toEqual([])
@@ -133,7 +133,7 @@ intent('tagged table fields stay own properties and printf text stays literal', 
     "describe.each([[1.1], [1.2]])('integer %i', n => { test('rounded', () => expect(n).toBeGreaterThan(1)) })",
   ].join('\n')
   const { code, notes } = transform(source, 'fields.test.ts')
-  expect(notes).toEqual([])
+  expect(notes.filter((n) => !n.info || !n.message.includes('[row index]'))).toEqual([])
   const dir = tempProject(t)
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
   writeFileSync(join(dir, 'fields.intent.ts'), code)
@@ -175,20 +175,16 @@ intent('tagged and dynamic suite tables preserve skip and only modifiers', async
       "`('$label', row => { test('skipped', () => { throw new Error('ran skipped body') }) })",
     ].join('\n') : "import { describe, test, expect } from 'vitest'\nconst title = 'only %s #%#'\ndescribe.only.each([[1], [2]])(title, n => { test('selected', () => expect(n).toBeGreaterThan(0)) })\ntest('unselected', () => { throw new Error('ran unselected body') })"
     const { code, notes } = transform(source, 'modifiers.test.ts')
-    expect(notes).toEqual([])
+    expect(notes.filter((n) => !n.info || !n.message.includes('[row index]'))).toEqual([])
     writeFileSync(join(dir, 'modifiers.intent.ts'), code)
     const result = await runEvents(dir)
     expect(result.events.at(-1)).toMatchObject(mode === 'skip' ? { skipped: 2, failed: 0 } : { passed: 2, failed: 0 })
   }
 })
 
-intent('ordinary loops preserve every assertion and give repeated titles unique ids', async (_, t) => {
+intent('a loop title no iteration can change is numbered with a note, and assertions stay', async (_, t) => {
   const { code, notes } = transform(`import { test, expect } from 'vitest'
-const intentTitleIndex = 'occupied'
-const values = [null, {}, [], new Map()]
-values.forEach(value => {
-  test('type ' + typeof value, () => expect(typeof value).to.equal('object'))
-})
+const loopTitle = 'occupied'
 function register() {
   for (const value of [1, 1]) {
     test('same value', () => expect({ value }).to.deep.equal({ value: 1 }))
@@ -197,16 +193,33 @@ function register() {
 register()
 register()
 `, 'loops.test.ts')
-  expect(notes).toEqual([])
+  expect(notes).toEqual([{ line: 6, info: true, message: "test title 'same value' is the same in every iteration of its loop; numbered (1), (2)... because Intended ids come from titles" }])
+  expect(code).toContain("intent(('same value') + ' (' + ++loopTitle1 + ')'")
   const dir = tempProject(t)
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
   writeFileSync(join(dir, 'loops.intent.ts'), code)
   const run = await runEvents(dir)
-  expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 8, failed: 0 })
-  expect(new Set(run.events.filter(e => e.type === 'intent:end').map(e => (e as { id: string }).id)).size).toBe(8)
+  expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 4, failed: 0 })
+  expect(run.events.filter(e => e.type === 'intent:end').map(e => (e as { title: string }).title)).toEqual(['same value (1)', 'same value (2)', 'same value (3)', 'same value (4)'])
   // Equality remains an assertion, including its failure path.
   writeFileSync(join(dir, 'loops.intent.ts'), code.replace('{ value: 1 }', '{ value: 2 }'))
-  expect((await runEvents(dir)).events.at(-1)).toMatchObject({ passed: 4, failed: 4 })
+  expect((await runEvents(dir)).events.at(-1)).toMatchObject({ passed: 0, failed: 4 })
+})
+
+intent('a loop title made from the loop value stays as written; if it repeats, the load error says how to fix it', async (_, t) => {
+  const { code, notes } = transform(`import { test, expect } from 'vitest'
+const values = [null, {}]
+values.forEach(value => {
+  test('type ' + typeof value, () => expect(typeof value).to.equal('object'))
+})
+`, 'loops.test.ts')
+  expect(notes).toEqual([])
+  expect(code).toContain("intent('type ' + typeof value,")
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  writeFileSync(join(dir, 'loops.intent.ts'), code)
+  const run = await runEvents(dir)
+  expect(run.events).toContainEqual(expect.objectContaining({ type: 'run:error', message: expect.stringContaining('for intents made in a loop, put something unique in the title') }))
 })
 
 intent('Vitest Chai equality keeps strict equality for signed zero and NaN', async (_, t) => {

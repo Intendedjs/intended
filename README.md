@@ -209,7 +209,7 @@ Intended reuses a worker across files ([ADR 0004](docs/adr/0004-workers-keep-reg
 | Jest 30, ts-jest transpile-only | 1599 ms |
 | Jest 30, ts-pattern's config (ts-jest type-checks each file) | 3495 ms |
 
-Intended strips types without checking them, so transpile-only Jest is the like-for-like row; it takes 1.23 times as long in this run. All 53 test files now run, including `wildcards`; loop-generated titles get registration indices.
+Intended strips types without checking them, so transpile-only Jest is the like-for-like row; it takes 1.23 times as long in this run. 52 of the 53 test files run; `wildcards` repeats titles in a loop, which Intended rejects, so it is skipped.
 
 | Runner | Pathe, 1 of 2 files, 343 tests |
 | --- | ---: |
