@@ -123,8 +123,8 @@ for (const framework of ['vi', 'jest']) {
   intent(`${framework} unsafe mocks are inert TODOs, each note on its line of the converted file`, async (_, t) => {
     const input = source('mock-todos')
     const result = transform(input)
-    expect(result.notes.length).toBe(35)
-    expect(result.code.match(/TODO\(intended\)/g)?.length).toBe(35)
+    expect(result.notes.length).toBe(framework === 'vi' ? 33 : 35)
+    expect(result.code.match(/TODO\(intended\)/g)?.length).toBe(framework === 'vi' ? 33 : 35)
     // Each TODO comment opens on the line above the original code the note points at.
     const lines = result.code.split('\n')
     expect(result.notes.filter((n) => !lines[n.line - 2]!.includes('TODO(intended)'))).toEqual([])

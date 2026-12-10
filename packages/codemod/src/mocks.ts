@@ -1,4 +1,5 @@
 import ts from 'typescript'
+import { stubHelpers } from './stubs.ts'
 import { anchorOf, type Anchored } from './index.ts'
 
 type Edit = { start: number; end: number; text: string }
@@ -275,6 +276,17 @@ export function convertMocks(sf: ts.SourceFile) {
     runOnlyPendingTimers: ['runOnlyPending', 0], runOnlyPendingTimersAsync: ['runOnlyPendingAsync', 0],
     getTimerCount: ['pending', 0], setSystemTime: ['setTime', 1], getMockedSystemTime: ['now', 0], now: ['now', 0],
   }
+  const stubsName = fresh('intentStubs')
+  let stubsUsed = false
+  let concurrent = false
+  let metaEnv = false
+  walk(sf, n => {
+    if (ts.isCallExpression(n) && /\b(?:it|test|describe)\.concurrent\b/.test(n.expression.getText(sf))) concurrent = true
+    if (ts.isPropertyAccessExpression(n) && n.name.text === 'env' && ts.isMetaProperty(n.expression)
+      || ts.isElementAccessExpression(n) && ts.isMetaProperty(n.expression)
+      || ts.isVariableDeclaration(n) && ts.isObjectBindingPattern(n.name) && n.initializer && ts.isMetaProperty(n.initializer)
+        && n.name.elements.some(e => (e.propertyName ?? e.name).getText(sf) === 'env')) metaEnv = true
+  })
   const timerSetups: ts.CallExpression[] = []
   walk(sf, (n) => { if (ts.isCallExpression(n) && api(n.expression) === 'useFakeTimers') timerSetups.push(n) })
   const repeatedTimers = (n: ts.Node) => {
@@ -298,6 +310,17 @@ export function convertMocks(sf: ts.SourceFile) {
           // Module mocks have their own advice: they are not side effects to move, but imports to load with mockImport.
           todo(n, ['mock', 'doMock', 'resetModules', 'hoisted', 'unmock', 'requireActual', 'importActual'].includes(method) ? hints[method] ?? hints.mock!
             : 'move side effects into beforeEach or an intent using t.mock; declaration/worker-scoped mocks can leak across files')
+        } else if (['stubGlobal', 'stubEnv', 'unstubAllGlobals', 'unstubAllEnvs'].includes(method) && frameworkKind(m!.owner) === 'vi') {
+          const expression = ts.isAwaitExpression(n.parent) ? n.parent : n
+          const standalone = ts.isExpressionStatement(expression.parent) || ts.isArrowFunction(expression.parent) && expression.parent.body === expression && scopes.has(expression.parent)
+          if (!standalone || args.length !== (method.startsWith('stub') ? 2 : 0) || concurrent || metaEnv && ['stubEnv', 'unstubAllEnvs'].includes(method)) {
+            let expression: ts.Node = n
+            while ((ts.isPropertyAccessExpression(expression.parent) || ts.isElementAccessExpression(expression.parent) || ts.isCallExpression(expression.parent)) && expression.parent.expression === expression) expression = expression.parent
+            todo(expression, 'stub conversion requires standalone calls in serial tests with the standard arguments; import.meta.env needs a bundler-specific migration')
+          } else {
+            stubsUsed = true
+            replace(n, `${stubsName}(${tracker(n).slice(0, -5)}).${method}(${args.join(', ')})`)
+          }
         } else if (method === 'spyOn' && args.length === 2) {
           replace(n, `${tracker(n)}.method(${args.join(', ')})`)
         } else if (method === 'useFakeTimers' && repeatedTimers(n)) {
@@ -383,5 +406,6 @@ export function convertMocks(sf: ts.SourceFile) {
   visit(sf)
   for (const fn of tools.keys()) if (![...trackers.values()].includes(fn)) tools.delete(fn)
   const global = [...trackers.values()].includes(undefined)
-  return { edits, notes, tools, global, globalName, contextName }
+  const stubs = stubsUsed ? { name: stubsName, code: stubHelpers(stubsName, fresh('createIntentStubs'), fresh('intentStubStates'), /\.[cm]?tsx?$/.test(sf.fileName)) } : undefined
+  return { edits, notes, tools, global, globalName, contextName, stubs }
 }

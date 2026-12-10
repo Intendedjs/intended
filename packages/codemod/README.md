@@ -43,6 +43,8 @@ After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `inte
 | `restoreAllMocks()` when no `fn` implementation was changed | `t.mock.restoreAll()` |
 | Top-level `vi.mock(path[, factory])` / `jest.mock(path[, factory])` | `mockImport` (ADR 0006): hoisted setup runs first, then each factory runs once before project-local imports, the file's project-local imports load through one `mockImport` call with those mocks, and imports of a mocked module read its mock, so spy assertions keep working. `importOriginal`, `vi.importActual` and `jest.requireActual` in the factory become `import()` of the real module. Without a factory, `automock(await import(path))` creates the spies. Converted only when every module mock in the file can be |
 | Top-level `vi.hoisted(() => ...)` | The inline callback runs once before factories and project-local imports. Destructuring, standalone calls and `await vi.hoisted(async () => ...)` keep their values and order |
+| `vi.stubGlobal(key, value)` / `vi.stubEnv(key, value)` | Per-intent state captures the original descriptor or environment value, then applies the stub. `t.cleanup` restores it after `afterEach`, including on failure |
+| `vi.unstubAllGlobals()` / `vi.unstubAllEnvs()` | Restore the first values saved by that intent and clear the saved state; later stubs start a new cycle |
 | `vi.mocked(x)` | `x` |
 | `clearAllMocks()` when every spy shared across tests is a variable in scope | `spy.mock.resetCalls()` for each of them. Spies made inside a test or hook are fresh per intent and need none |
 | `spyOn(obj, 'm').mockReturnValue(v)` (and `mockImplementation`, `mockResolvedValue`, `mockRejectedValue`) | `t.mock.method(obj, 'm', impl)`, restored when the intent ends |
@@ -70,10 +72,13 @@ Reported as TODOs, because they cannot be converted safely:
 - `clearAllMocks` when a shared spy has no name in scope (an inline `vi.fn()` in an array or object), and `resetAllMocks`: reset individual Node mock contexts explicitly
 - Module mocks inside a test or hook, with a computed path, or next to `doMock`, `unmock` or `requireMock`, and `jest.requireActual` inside a nested function: use [a reusable given step or serialized shared spy](../../docs/writing-intents.md#changing-mocks-between-intents). `resetModules`: load a fresh local generation. Omitting a mock affects the new generation, while existing imports stay mocked. Automatic mocks use real exports; manual `__mocks__` lookup and global automocking settings are not supported
 - Nested or computed `vi.hoisted` callbacks, multiple declarations in one setup statement, and eager factory/setup reads of ordinary file variables or imported values: use a top-level inline `vi.hoisted` callback for shared setup. Deferred closures may reference later ordinary declarations; they run after initialization. Hoisted setup may read earlier hoisted bindings, and mock factories may read hoisted bindings declared anywhere in the file
-- `stubGlobal` / `stubEnv`: use explicit changes with `t.cleanup` to restore them. `waitFor`: write an async retry loop with `t.signal`
+- Declaration/worker-scoped stubs, stubs in files with concurrent tests, chained or return-value stub calls, and environment stubs in files using `import.meta.env`: move changes into serial intents or per-intent hooks and restore with `t.cleanup`. The codemod supports Vitest stubs, not nonexistent Jest stub APIs
+- `waitFor`: write an async retry loop with `t.signal`
 - Any other `vi.*` / `jest.*` member, extracted framework object or unknown spy metadata: use the Node mock API explicitly
 
 Differences to know:
+
+- Converted stubs are always restored per intent, after its `afterEach` hooks. Share setup through `beforeEach` rather than relying on a prior test's stubs. Environment stubs affect `process.env`; deleting with `undefined` and Vitest's `PROD` / `DEV` / `SSR` boolean normalization are preserved. No bundler `import.meta.env` object is installed.
 
 - Timer calls consistently target `t.clock`, preserving each original `await` or its absence. Timers fire in Vitest's order, each seeing its own deadline as the current time, and async advancement settles promise chains between callbacks. Both all-timer helpers stop after 10,000 callbacks.
 - `getMockedSystemTime()` converts to milliseconds, whereas Vitest returns a `Date` or `null`. Review callers that use Date methods. Node clocks require nonnegative wall time and do not fake `performance`, `hrtime`, `nextTick` or `queueMicrotask`. See [clock tools](../../docs/writing-intents.md#mocks-and-time).
