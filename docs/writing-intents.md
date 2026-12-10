@@ -79,7 +79,13 @@ The id is the file, the feature names, and the title, joined so a person can rea
 test/checkout.intent.ts::Checkout > a discount code lowers the total
 ```
 
-Titles are unique inside a file and feature. A duplicate is a load error.
+Titles are unique inside a file and feature. A duplicate is a load error, unlike in Jest and Vitest, because reruns, the editor and reports find an intent by its id. In a loop, make each title unique, for example with the index:
+
+```ts
+values.forEach((value, i) => {
+  intent(`matches ${typeof value} values (#${i})`, () => { /* ... */ })
+})
+```
 
 `feature` may be `async`. The loader waits for the body. Intents declared after an `await` belong to that feature. A body that throws, or never settles, is a load error.
 

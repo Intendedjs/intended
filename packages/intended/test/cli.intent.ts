@@ -56,7 +56,7 @@ feature('Discovery', () => {
     )
     .and('duplicate IDs are rejected', ({ events }) =>
       expect(events.filter((e) => e.type === 'run:error').map((e) => (e as { message: string }).message)).toContain(
-        'failed to load duplicate.intent.ts: duplicate intent id "duplicate.intent.ts::same title". Titles must be unique within a file and feature.',
+        'failed to load duplicate.intent.ts: duplicate intent id "duplicate.intent.ts::same title". Titles must be unique within a file and feature; for intents made in a loop, put something unique in the title, such as the index.',
       ),
     )
     .and('the valid file still ran', ({ events }) => expect(finalEnd(events, 'loads fine').status).toBe('passed'))

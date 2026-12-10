@@ -295,7 +295,7 @@ function declare(mode: Mode, concurrent: boolean, title: string, options: Intent
   const scope = featureScope.getStore() ?? NO_FEATURE
   const features = scope.names
   const id = `${file}::${[...features, title].join(' > ')}${extraId}`
-  if (registry.intents.has(id)) throw new DeclarationError(`duplicate intent id "${id}". Titles must be unique within a file and feature.`)
+  if (registry.intents.has(id)) throw new DeclarationError(`duplicate intent id "${id}". Titles must be unique within a file and feature; for intents made in a loop, put something unique in the title, such as the index.`)
   const def: IntentDef = {
     id,
     title,
