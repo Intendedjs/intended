@@ -89,27 +89,27 @@ There is no `let cart` for every test to share. `twoTees` returns the cart, and 
 
 Medians of 5 runs after a warm-up, on an Apple M1 with 8 cores and Node 22.22. Every number comes from a script in the repository, so you can run it on your own machine.
 
-**Real projects.** The test suites of [radashi](https://github.com/radashi-org/radashi) (Vitest), [Pathe](https://github.com/unjs/pathe) (Vitest), and [ts-pattern](https://github.com/gvergnaud/ts-pattern) (Jest), converted with the codemod. Each is timed on the files that convert without test-body edits, with matching passing-test counts checked for every runner (`pnpm bench:realworld`).
+**Real projects.** The test suites of [radashi](https://github.com/radashi-org/radashi) (Vitest), [Pathe](https://github.com/unjs/pathe) (Vitest), and [ts-pattern](https://github.com/gvergnaud/ts-pattern) (Jest), converted with the codemod. Each is timed on the files that convert without test-body edits (Pathe's gets one recorded edit for repeated titles), with matching passing-test counts checked for every runner (`pnpm bench:realworld`).
 
 | Runner | radashi, 154 files, 780 tests |
 | --- | ---: |
-| Intended (default) | 925 ms |
-| Vitest 5.1, isolation off | **867 ms** |
-| Vitest 5.1 (default) | 4187 ms |
-| Vitest 2.1, the version radashi uses | 9098 ms |
+| Intended (default) | 907 ms |
+| Vitest 5.1, isolation off | **885 ms** |
+| Vitest 5.1 (default) | 4267 ms |
+| Vitest 2.1, the version radashi uses | 9093 ms |
 
-| Runner | ts-pattern, 53 files, 486 tests |
+| Runner | ts-pattern, 52 of 53 files, 463 tests |
 | --- | ---: |
-| Intended (default) | **1297 ms** |
-| Jest 30, ts-jest transpile-only | 1599 ms |
-| Jest 30, ts-pattern's config (type-checks each file) | 3495 ms |
+| Intended (default) | **1363 ms** |
+| Jest 30, ts-jest transpile-only | 1660 ms |
+| Jest 30, ts-pattern's config (type-checks each file) | 3896 ms |
 
 | Runner | Pathe, 1 of 2 files, 343 tests |
 | --- | ---: |
-| Intended (default) | **207 ms** |
-| Vitest 3.0, the version Pathe uses | 470 ms |
-| Vitest 5.1 (default) | 347 ms |
-| Vitest 5.1, isolation off | 341 ms |
+| Intended (default) | **210 ms** |
+| Vitest 3.0, the version Pathe uses | 519 ms |
+| Vitest 5.1 (default) | 349 ms |
+| Vitest 5.1, isolation off | 331 ms |
 
 Pathe's second file needs an inline snapshot format update and is excluded under every runner. [Migration proof and manual steps](real-project-migrations.md).
 
@@ -125,8 +125,8 @@ Pathe's second file needs an inline snapshot format update and is excluded under
 
 What the numbers mean:
 
-- Intended reuses a worker across files ([why](adr/0004-workers-keep-registries.md)), as Vitest does with isolation off. That row is the like-for-like comparison: Intended is 7% slower in this run. Vitest's default starts a fresh environment for each file, which takes about 5 times as long on radashi.
-- Intended strips types without checking them, so on ts-pattern transpile-only Jest is the like-for-like row: it takes 1.23 times as long in this run. Type-checking in the test run, ts-pattern's own setup, takes 2.69 times as long. All 53 test files now run, including `wildcards`.
+- Intended reuses a worker across files ([why](adr/0004-workers-keep-registries.md)), as Vitest does with isolation off. That row is the like-for-like comparison: Intended is 2% slower in this run. Vitest's default starts a fresh environment for each file, which takes about 5 times as long on radashi.
+- Intended strips types without checking them, so on ts-pattern transpile-only Jest is the like-for-like row: it takes 1.22 times as long in this run. Type-checking in the test run, ts-pattern's own setup, takes 2.86 times as long. 52 of the 53 test files run; `wildcards` repeats titles in a loop, which Intended rejects.
 - These are cold runs of the whole suite. In watch mode, Vitest's module graph reruns only what changed and is very fast.
 - One machine, three projects. Run the scripts on yours.
 

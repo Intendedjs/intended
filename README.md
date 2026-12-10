@@ -192,31 +192,31 @@ The [Intended extension](packages/vscode) puts intents in VS Code's Testing view
 
 Medians of 5 runs after a warm-up, on an Apple M1 with 8 cores and Node 22.22. Lower is better.
 
-**Real projects.** `pnpm bench:realworld` converts the test suites of [radashi](https://github.com/radashi-org/radashi) (Vitest), [Pathe](https://github.com/unjs/pathe) (Vitest), and [ts-pattern](https://github.com/gvergnaud/ts-pattern) (Jest) with `intended-codemod`, then times the files that convert without test-body edits under each runner. Project setup and exclusions are recorded in [the migration proof](docs/real-project-migrations.md).
+**Real projects.** `pnpm bench:realworld` converts the test suites of [radashi](https://github.com/radashi-org/radashi) (Vitest), [Pathe](https://github.com/unjs/pathe) (Vitest), and [ts-pattern](https://github.com/gvergnaud/ts-pattern) (Jest) with `intended-codemod`, then times the files that convert without test-body edits (Pathe's gets one recorded edit for repeated titles) under each runner. Project setup and exclusions are recorded in [the migration proof](docs/real-project-migrations.md).
 
 | Runner | radashi, 154 files, 780 tests |
 | --- | ---: |
-| Intended (default) | 925 ms |
-| Vitest 5.1, isolation off (`--no-isolate`) | **867 ms** |
-| Vitest 5.1 (default) | 4187 ms |
-| Vitest 2.1, the version radashi uses | 9098 ms |
+| Intended (default) | 907 ms |
+| Vitest 5.1, isolation off (`--no-isolate`) | **885 ms** |
+| Vitest 5.1 (default) | 4267 ms |
+| Vitest 2.1, the version radashi uses | 9093 ms |
 
-Intended reuses a worker across files ([ADR 0004](docs/adr/0004-workers-keep-registries.md)), as Vitest does with isolation off, so that row is the like-for-like comparison. In this run Intended is 7% slower than Vitest with isolation off. Vitest's default starts a fresh environment for every file.
+Intended reuses a worker across files ([ADR 0004](docs/adr/0004-workers-keep-registries.md)), as Vitest does with isolation off, so that row is the like-for-like comparison. In this run Intended is 2% slower than Vitest with isolation off. Vitest's default starts a fresh environment for every file.
 
-| Runner | ts-pattern, 53 files, 486 tests |
+| Runner | ts-pattern, 52 of 53 files, 463 tests |
 | --- | ---: |
-| Intended (default) | **1297 ms** |
-| Jest 30, ts-jest transpile-only | 1599 ms |
-| Jest 30, ts-pattern's config (ts-jest type-checks each file) | 3495 ms |
+| Intended (default) | **1363 ms** |
+| Jest 30, ts-jest transpile-only | 1660 ms |
+| Jest 30, ts-pattern's config (ts-jest type-checks each file) | 3896 ms |
 
-Intended strips types without checking them, so transpile-only Jest is the like-for-like row; it takes 1.23 times as long in this run. 52 of the 53 test files run; `wildcards` repeats titles in a loop, which Intended rejects, so it is skipped.
+Intended strips types without checking them, so transpile-only Jest is the like-for-like row; it takes 1.22 times as long in this run. 52 of the 53 test files run; `wildcards` repeats titles in a loop, which Intended rejects, so it is skipped.
 
 | Runner | Pathe, 1 of 2 files, 343 tests |
 | --- | ---: |
-| Intended (default) | **207 ms** |
-| Vitest 3.0, the version Pathe uses | 470 ms |
-| Vitest 5.1 (default) | 347 ms |
-| Vitest 5.1, isolation off | 341 ms |
+| Intended (default) | **210 ms** |
+| Vitest 3.0, the version Pathe uses | 519 ms |
+| Vitest 5.1 (default) | 349 ms |
+| Vitest 5.1, isolation off | 331 ms |
 
 Pathe's second file needs an inline snapshot format update and is excluded under every runner. [Migration proof and manual steps](docs/real-project-migrations.md).
 
