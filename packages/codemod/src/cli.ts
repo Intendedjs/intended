@@ -29,6 +29,7 @@ const files = positionals
   .map((f) => f.split(sep).join('/'))
 let todos = 0
 let problems = 0
+let convertedTypeScript = false
 const problem = (message: string) => {
   problems++
   process.stderr.write(`error   ${message}\n`)
@@ -52,10 +53,22 @@ for (const file of files) {
   if (!values['dry-run']) {
     writeFileSync(file, code)
     if (target !== file) renameSync(file, target)
+    if (/\.(ts|mts|tsx)$/.test(file)) convertedTypeScript = true
   }
   process.stdout.write(`convert ${file}${target !== file ? ` → ${target}` : ''}\n`)
   for (const n of notes) process.stdout.write(`  TODO  ${target}:${n.line}  ${n.message}\n`)
   todos += notes.length
+}
+if (convertedTypeScript) {
+  // Like the input globs and Intended itself, config paths are relative to the working directory.
+  const config = globSync('intended.config.*')[0]
+  if (config) {
+    process.stdout.write(`  TODO  ${config}: add resolveExtensions: true for TypeScript imports\n`)
+    todos++
+  } else {
+    writeFileSync('intended.config.ts', "import { defineConfig } from 'intended'\n\nexport default defineConfig({ resolveExtensions: true })\n")
+    process.stdout.write('create  intended.config.ts (resolveExtensions: true)\n')
+  }
 }
 if (problems) {
   process.stderr.write(`\n${problems} file(s) not converted.\n`)

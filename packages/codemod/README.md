@@ -8,6 +8,8 @@ npx @intendedjs/codemod src/**/*.test.ts            # Jest / Vitest: *.test.ts â
 npx @intendedjs/codemod 'test/**/*.js' --dry-run    # report only
 ```
 
+After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `intended.config.ts` in the working directory with `resolveExtensions: true`, so extensionless and `.js`/`.mjs` TypeScript imports keep working. If an `intended.config.*` already exists, it is left unchanged and a TODO asks you to add the setting. `--dry-run` writes no config. It does not add tsconfig `paths` or bundler aliases, and JSX does not run. Code with `enum` or parameter properties needs `transformTypes: true` as well (see [Configuration](../../docs/configuration.md)).
+
 | Source | Becomes |
 | --- | --- |
 | `describe` / `context` / `suite` | `feature` |
@@ -23,6 +25,20 @@ npx @intendedjs/codemod 'test/**/*.js' --dry-run    # report only
 | `it.each` / `test.each` tables (arrays, `as const` constants in the file, template tables) | `intent.each`. Object rows stay as they are; array and primitive rows become `({ value: [a, b] })` / `({ value: n })`. Titles: `$key` stays, `%s`/`%i`/... become `$value.0`, `$value.1`, ..., `%#` and `$#` become `$index` |
 | `require('mocha')`, framework imports | removed; `require('intended')` in CommonJS files, `import` otherwise |
 | Chai, `node:assert`, `expect` from Jest/Vitest | kept. Failures show expected, actual and a diff |
+| `vi.fn()` / `jest.fn(impl)`, `spyOn(object, 'method')` | `t.mock.fn(...)`, `t.mock.method(...)` inside converted tests and per-test hooks. Module/suite-level `fn` uses an imported `mock` from `node:test` |
+| `fn().mockImplementation(f)` / `.mockReturnValue(v)` / `.mockResolvedValue(v)` / `.mockRejectedValue(e)` | a Node mock with the corresponding implementation. Values are captured at creation, including objects and mutable variables |
+| Standalone `spy.mockImplementation(f)`, `spy.mockReturnValue(v)`, `spy.mockClear()` | `spy.mock.mockImplementation(...)`, `spy.mock.resetCalls()` |
+| A single standalone `mockImplementationOnce` / `mockReturnValueOnce` per spy | `spy.mock.mockImplementationOnce(...)`. Aliases count as the same spy |
+| `spy.mock.calls`, `spy.mock.lastCall` | `spy.mock.calls.map((c) => c.arguments)`, `spy.mock.calls.at(-1)?.arguments`. `spy.mock.calls.length` stays as it is |
+| `useFakeTimers()` / `useRealTimers()` / `advanceTimersByTime(ms)` | `t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'setImmediate', 'Date'], now: Date.now() })`, `.reset()`, `.tick(ms)` |
+| Vitest's `useFakeTimers({ toFake: ['Date'] })` and numeric / `new Date(...)` `setSystemTime` with that clock | Date-only Node timers and `.setTime(milliseconds)` |
+| `restoreAllMocks()` when no `fn` implementation was changed | `t.mock.restoreAll()` |
+| `spyOn(obj, 'm').mockReturnValue(v)` (and `mockImplementation`, `mockResolvedValue`, `mockRejectedValue`) | `t.mock.method(obj, 'm', impl)`, restored when the intent ends |
+| Empty or repeated test titles in one suite | `'untitled'`, `'title (2)'`, with a note: Intended ids come from titles |
+
+These rules apply to imported or global `vi` and `jest`, including named import aliases and CommonJS destructuring. Test functions and per-test hooks receive Intended's tools as a second argument; callback-style tests keep their `done` argument. Module-level functions use a global tracker cleanup registered before each intent. Declaration-time method mocks and timers are left as inert TODOs: Intended discovers multiple files before running intents, so an intent cleanup would be too late to isolate those side effects. Move them into `beforeEach` to get per-intent isolation. Node timers cover the listed APIs, including their clear functions, but do not fake Vitest/Jest's additional clocks such as `performance` or `hrtime`.
+
+Mappings follow [Node 22's MockTracker, MockFunctionContext and MockTimers APIs](https://nodejs.org/download/release/v22.22.0/docs/api/test.html), [Vitest's mock API](https://vitest.dev/api/mock.html), [Vitest's timer API](https://vitest.dev/api/vi.html), [Jest's mock API](https://jestjs.io/docs/mock-function-api) and [Jest's timer API](https://jestjs.io/docs/jest-object). Unsupported expressions are commented out and replaced with `undefined`, and their original source lines are reported through the CLI's existing TODO mechanism. Review those TODOs before running the converted suite.
 
 Reported as TODOs, because they cannot be converted safely:
 
@@ -31,10 +47,24 @@ Reported as TODOs, because they cannot be converted safely:
 - `this.retries()` (use `--retries`)
 - `this.currentTest` / `this.test` (Mocha's runtime objects)
 - `this` inside an arrow function (it is the suite's, not the test context)
+- Module/suite/worker-scoped method mocks and timers: move them into `beforeEach` or an intent using `t.mock`
+- Multiple once implementations on one spy, or a once implementation in a loop or nested callback: Node targets the next call index instead of queuing implementations
+- `mockRestore` and `mockReset`: Node restore keeps history and the detached spy's implementation, unlike Jest/Vitest; restore and reset explicitly
+- `mock.results`: Node's `result`/`error` records cannot distinguish `throw undefined` from returning `undefined`, or represent an incomplete call. Inspect records explicitly rather than silently changing `{ type, value }`
+- `mock.instances`, `mock.contexts`, mock naming, standalone resolved/rejected implementations, unsupported chains, and mock methods used for their return value
+- Async timer helpers, `runOnlyPendingTimers` and `runOnlyPendingTimersAsync`: Node cannot reproduce the timer/microtask draining behavior
+- `runAllTimers`: Node's `runAll` advances to the last currently scheduled timer; it does not drain recursively scheduled timers until the queue is empty
+- `setSystemTime` with a general clock, arbitrary fake-timer options, accessor spies, type arguments and spread arguments: review the Node signature and clock behavior
+- Repeated fake-timer setup sharing a tracker: Node throws if timers are already enabled; combine setup in one `beforeEach`
+- `restoreAllMocks` after changing a `fn` implementation: Node also restores those implementations, whereas Jest/Vitest restore method spies
+- `clearAllMocks` / `resetAllMocks`: reset individual Node mock contexts explicitly
+- `resetModules`, `mock`, `doMock`, `hoisted`: prefer dependency injection, or review `t.mock.module` with `--experimental-test-module-mocks`; Node does not provide framework hoisting or cache isolation
+- `stubGlobal` / `stubEnv`: use explicit changes with `t.cleanup` to restore them. `waitFor`: write an async retry loop with `t.signal`
+- Any other `vi.*` / `jest.*` member, extracted framework object or unknown spy metadata: use the Node mock API explicitly
 
 Differences to know:
 
 - `after` hooks run when the worker shuts down, not right after their suite. `before` runs once per worker that runs an intent from the suite.
 - Mocha runs a suite's own tests before its nested suites. Intended runs intents in declaration order.
-- `toMatchSnapshot` and `toMatchInlineSnapshot` calls are kept, but Jest and Vitest store values in another format (quoted strings, `Object {`), so run `intended -u` once after converting and review the diff.
+- Single-line inline snapshots of a string or a thrown error are rewritten to Intended's format. Other snapshots are kept, but Jest and Vitest store them in another format (quoted strings, `Object {`), so run `intended -u` once after converting and review the diff.
 - `.mocharc` settings (`require`, `spec`, root hook plugins) are not converted. Move setup files into an environment and set `timeout` in `intended.config.ts`.

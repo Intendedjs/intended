@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { intent, expect } from 'intended'
@@ -11,6 +11,39 @@ const MOCHA_FIXTURE = fileURLToPath(new URL('./fixtures/mocha/cart.js', import.m
 const CODEMOD_CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
 const MODULES = fileURLToPath(new URL('../node_modules/', import.meta.url))
 const link = (from: string, to: string) => symlinkSync(from, to, process.platform === 'win32' ? 'junction' : 'dir')
+
+for (const extension of ['ts', 'mts', 'tsx']) {
+  intent(`the CLI writes a config after converting ${extension}`, async (_, t) => {
+    const dir = tempProject(t)
+    writeFileSync(join(dir, `cart.test.${extension}`), readFileSync(FIXTURE, 'utf8'))
+    const out = execFileSync(process.execPath, [CODEMOD_CLI, `cart.test.${extension}`], { cwd: dir, encoding: 'utf8' })
+    expect(readFileSync(join(dir, 'intended.config.ts'), 'utf8')).toBe("import { defineConfig } from 'intended'\n\nexport default defineConfig({ resolveExtensions: true })\n")
+    expect(out).toContain('create  intended.config.ts (resolveExtensions: true)')
+  })
+}
+
+for (const extension of ['ts', 'mts', 'js', 'mjs']) {
+  intent(`the CLI preserves an existing ${extension} config and reports the opt-in`, async (_, t) => {
+    const dir = tempProject(t)
+    const config = join(dir, `intended.config.${extension}`)
+    const original = '// custom settings\nexport default { timeout: 1234 }\n'
+    writeFileSync(config, original)
+    writeFileSync(join(dir, 'cart.test.ts'), readFileSync(FIXTURE, 'utf8'))
+    const out = execFileSync(process.execPath, [CODEMOD_CLI, 'cart.test.ts'], { cwd: dir, encoding: 'utf8' })
+    expect(readFileSync(config, 'utf8')).toBe(original)
+    expect(out).toContain(`  TODO  intended.config.${extension}: add resolveExtensions: true`)
+    if (extension !== 'ts') expect(existsSync(join(dir, 'intended.config.ts'))).toBe(false)
+  })
+}
+
+intent('the CLI dry run leaves TypeScript files and config untouched', async (_, t) => {
+  const dir = tempProject(t)
+  const source = readFileSync(FIXTURE, 'utf8')
+  writeFileSync(join(dir, 'cart.test.ts'), source)
+  execFileSync(process.execPath, [CODEMOD_CLI, 'cart.test.ts', '--dry-run'], { cwd: dir })
+  expect(readFileSync(join(dir, 'cart.test.ts'), 'utf8')).toBe(source)
+  expect(existsSync(join(dir, 'intended.config.ts'))).toBe(false)
+})
 
 intent('a Vitest suite converts to intents that run')
   .given('the cart suite', () => ({ source: readFileSync(FIXTURE, 'utf8') }))
@@ -208,3 +241,46 @@ intent('the CLI expands quoted globs and never overwrites an existing intent fil
     expect(readFileSync(join(dir, 'test/b.intent.js'), 'utf8')).toBe('// hand-written\n')
     expect(code).toBe(1)
   })
+
+intent('single-line Jest and Vitest inline snapshots are rewritten to Intended format and pass', async (_, t) => {
+  const source = [
+    "import { test, expect } from 'vitest'",
+    "const boom = (): never => { throw new TypeError(\"can't parse: a`b\") }",
+    "test('snapshots', () => {",
+    "  expect('<b>\"hi\"</b>').toMatchInlineSnapshot(`\"<b>\"hi\"</b>\"`)",
+    "  expect(boom).toThrowErrorMatchingInlineSnapshot(`[TypeError: can't parse: a\\`b]`)",
+    "  expect(boom).toThrowErrorMatchingInlineSnapshot('\"can\\'t parse: a`b\"')",
+    "  expect({ a: 1 }).toMatchInlineSnapshot(`",
+    "    {",
+    "      \"a\": 1,",
+    "    }",
+    "  `)",
+    "})",
+    '',
+  ].join('\n')
+  const { code, notes } = transform(source, 'snap.test.ts')
+  expect(code).toContain("toMatchInlineSnapshot(`<b>\"hi\"</b>`)")
+  expect(code).toContain("toThrowErrorMatchingInlineSnapshot(`can't parse: a\\`b`)")
+  expect(code).toContain("toThrowErrorMatchingInlineSnapshot('can\\'t parse: a`b')")
+  expect(notes).toEqual([{ line: 7, message: expect.stringContaining('run intended -u once') }])
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  // The object snapshot is the one left for `intended -u`; the rest must pass unchanged.
+  writeFileSync(join(dir, 'snap.intent.ts'), code.replace(/expect\(\{ a: 1 \}\)[\s\S]*?`\)\n/, ''))
+  const run = await runEvents(dir)
+  expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 1, failed: 0 })
+})
+
+intent('empty and repeated test titles get unique names so the converted file loads', async (_, t) => {
+  const source = "import { describe, test, expect } from 'vitest'\ndescribe('shift', () => {\n  test('keeps', () => expect(1).toBe(1))\n  test('keeps', () => expect(2).toBe(2))\n  test('', () => expect(3).toBe(3))\n  test.todo('')\n})\ntest('keeps', () => expect(4).toBe(4))\n"
+  const { code, notes } = transform(source, 'titles.test.ts')
+  expect(code).toContain("intent('keeps (2)'")
+  expect(code).toContain("intent('untitled'")
+  expect(code).toContain("intent.todo('untitled (2)')")
+  expect(notes.map((n) => n.line)).toEqual([4, 5, 6])
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  writeFileSync(join(dir, 'titles.intent.ts'), code)
+  const run = await runEvents(dir)
+  expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 4, failed: 0 })
+})

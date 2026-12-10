@@ -1,4 +1,6 @@
 import ts from 'typescript'
+import { convertMocks } from './mocks.ts'
+import { convertSnapshots } from './snapshots.ts'
 
 export type Note = { line: number; message: string }
 export type Result = { code: string; notes: Note[]; changed: boolean }
@@ -33,8 +35,12 @@ const isFn = (n: ts.Node | undefined): n is Fn => !!n && (ts.isArrowFunction(n) 
 export function transform(source: string, fileName = 'file.ts'): Result {
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const typed = /\.[cm]?tsx?$/.test(fileName)
+  const mocks = convertMocks(sf)
+  const snapshots = convertSnapshots(sf)
+  // Expression-level rewrites inside test bodies; each body carries the ones within it.
+  const leafEdits = [...mocks.edits, ...snapshots.edits]
   const edits: Edit[] = []
-  const notes: Note[] = []
+  const notes: Note[] = [...mocks.notes, ...snapshots.notes]
   const used = new Set<string>()
   const envNames = new Set<string>()
   const counters: Record<string, number> = {}
@@ -104,11 +110,27 @@ export function transform(source: string, fileName = 'file.ts'): Result {
   }
 
   /** Function text with local edits applied, bound to its suite's `this` object; `done` callbacks become a promise. */
-  const fnText = (fn: Fn, local: Edit[], ctx?: string, rowParams = false) => {
+  const fnText = (fn: Fn, local: Edit[], ctx?: string, rowParams = false, hook = false) => {
     const start = fn.getStart(sf)
+    local = [...local, ...leafEdits.filter((e) => e.start >= start && e.end <= fn.getEnd())]
+    const tools = mocks.tools.get(fn)
     const isThis = (p: ts.ParameterDeclaration) => ts.isIdentifier(p.name) && p.name.text === 'this'
+    const params = fn.parameters.filter((p) => !isThis(p))
+    if (tools) {
+      const annotation = (hook || ctx) && typed ? ": import('intended').Tools" : ''
+      const at = fn.parameters.end
+      const parens = fn.getChildren(sf).some((c) => c.kind === ts.SyntaxKind.OpenParenToken && c.end <= (params[0]?.getStart(sf) ?? fn.body.getStart(sf)))
+      if (!parens && params.length && !local.some((e) => e.start === params[0]!.getStart(sf) && e.end === params.at(-1)!.getEnd())) {
+        local.push({ start: params[0]!.getStart(sf), end: at, text: `(${params.map((p) => p.getText(sf)).join(', ')}, ${tools}${annotation})` })
+      } else {
+        // Table parameter rewrites already supply their own parentheses for a bare arrow.
+        const table = local.find((e) => e.start === params[0]?.getStart(sf) && e.end === params.at(-1)?.getEnd())
+        if (!parens && table) table.text = `${table.text.slice(0, -1)}, ${tools}${annotation})`
+        else local.push({ start: at, end: at, text: `${fn.parameters.length ? ', ' : ''}${params.length ? '' : `${mocks.contextName}${annotation ? ': unknown' : ''}, `}${tools}${annotation}` })
+      }
+    }
     if (ctx && typed && !fn.parameters.some(isThis))
-      local = [...local, { start: fn.parameters.pos, end: fn.parameters.pos, text: `this: any${fn.parameters.length ? ', ' : ''}` }]
+      local = [...local, { start: fn.parameters.pos, end: fn.parameters.pos, text: `this: any${fn.parameters.length || tools ? ', ' : ''}` }]
     let text = fn.getText(sf)
     for (const e of [...local].sort((a, b) => b.start - a.start)) text = text.slice(0, e.start - start) + e.text + text.slice(e.end - start)
     // Table tests take the row, not a `done` callback.
@@ -116,7 +138,8 @@ export function transform(source: string, fileName = 'file.ts'): Result {
     if (!done) return ctx ? `${text}.bind(${ctx})` : text
     const err = typed ? 'err?: unknown' : 'err'
     const call = ctx ? `(${text}).call(${ctx}, ` : `(${text})(`
-    return `() => new Promise${typed ? '<void>' : ''}((resolve, reject) => ${call}(${err}) => (err ? reject(err) : resolve())))`
+    const toolParams = tools ? hook && typed ? `${mocks.contextName}: unknown, ${tools}: import('intended').Tools` : `${mocks.contextName}, ${tools}` : ''
+    return `(${toolParams}) => new Promise${typed ? '<void>' : ''}((resolve, reject) => ${call}(${err}) => (err ? reject(err) : resolve())${tools ? `, ${tools}` : ''}))`
   }
 
   /** Mocha's per-suite `this`: nested suites inherit from their parent's object. Created on first use. */
@@ -144,7 +167,8 @@ export function transform(source: string, fileName = 'file.ts'): Result {
       if (!kind || !isFn(fn)) continue
       const name = nextName(kind)
       const { local, shared } = thisCalls(fn, 'hook')
-      edits.push({ start: stmt.getStart(sf), end: stmt.getEnd(), text: `const ${name} = ${fnText(fn, local, shared ? ctxFor(chain) : undefined)}` })
+      edits.push({ start: stmt.getStart(sf), end: stmt.getEnd(), text: `const ${name} = ${fnText(fn, local, shared ? ctxFor(chain) : undefined, false, true)}` })
+      if (mocks.tools.has(fn)) toolHooks.add(name)
       ;({ before, after, beforeEach: suite.beforeEach, afterEach: suite.afterEach })[kind].push(name)
     }
     if (before.length || after.length) {
@@ -168,6 +192,13 @@ export function transform(source: string, fileName = 'file.ts'): Result {
   }
 
   const root: Suite = { labels: [], mode: undefined, beforeEach: [], afterEach: [], decls: [] }
+  const toolHooks = new Set<string>()
+  if (mocks.global) {
+    const cleanup = nextName('mockCleanup')
+    root.beforeEach.push(cleanup)
+    toolHooks.add(cleanup)
+    root.decls.push(`const ${cleanup} = (${typed ? `${mocks.contextName}: unknown, t: import('intended').Tools` : `${mocks.contextName}, t`}) => { t.cleanup(() => { ${mocks.globalName}.restoreAll(); ${mocks.globalName}.timers.reset() }) }`)
+  }
 
   /** One reusable step per suite that runs the beforeEach hooks of the whole chain, outer first. */
   const eachStep = (stack: Suite[]) => {
@@ -180,15 +211,17 @@ export function transform(source: string, fileName = 'file.ts'): Result {
     used.add('step')
     suite.each = nextName('eachHooks')
     const lone = levels.length === 1 && levels[0]!.beforeEach.length === 1 && !levels[0]!.afterEach.length
-    if (lone) suite.decls.push(`const ${suite.each} = step('the beforeEach hooks', () => ${levels[0]!.beforeEach[0]}())`)
+    const tools = levels.some((s) => [...s.beforeEach, ...s.afterEach].some((n) => toolHooks.has(n)))
+    const invoke = (n: string) => `${n}(${toolHooks.has(n) ? 'undefined, t' : ''})`
+    if (lone) suite.decls.push(`const ${suite.each} = step('the beforeEach hooks', (${tools ? `${mocks.contextName}, t` : ''}) => ${invoke(levels[0]!.beforeEach[0]!)})`)
     else {
       const lines = levels.flatMap((s) => [
-        ...s.beforeEach.map((n) => `  await ${n}()`),
+        ...s.beforeEach.map((n) => `  await ${invoke(n)}`),
         // Mocha runs afterEach hooks inner suite first, in declaration order: register LIFO.
-        ...[...s.afterEach].reverse().map((n) => `  t.cleanup(() => ${n}())`),
+        ...[...s.afterEach].reverse().map((n) => `  t.cleanup(() => ${invoke(n)})`),
       ])
       const cleanups = levels.some((s) => s.afterEach.length)
-      suite.decls.push(`const ${suite.each} = step('the beforeEach hooks', async (${cleanups ? '_, t' : ''}) => {\n${lines.join('\n')}\n})`)
+      suite.decls.push(`const ${suite.each} = step('the beforeEach hooks', async (${cleanups || tools ? `${mocks.contextName}, t` : ''}) => {\n${lines.join('\n')}\n})`)
     }
     return suite.each
   }
@@ -270,6 +303,18 @@ export function transform(source: string, fileName = 'file.ts'): Result {
   const modeOf = (parent: Suite, modifier: string | undefined) => (parent.mode === 'skip' || modifier === 'skip' ? 'skip' : modifier === 'only' || parent.mode === 'only' ? 'only' : modifier)
 
   /** Writes the converted intent: one line when it needs no setup, otherwise `.given()` steps for its environments and per-test setup. */
+  /** Intended ids come from titles, so an empty or repeated literal title (both allowed by Jest/Vitest) is made unique. */
+  const titles = new Set<string>()
+  const uniqueTitle = (title: ts.Expression | undefined, stack: Suite[]) => {
+    if (!title || !ts.isStringLiteralLike(title)) return title?.getText(sf) ?? "''"
+    const path = stack.flatMap((s) => s.labels).join(' > ')
+    let text = title.text || 'untitled'
+    for (let i = 2; titles.has(`${path}::${text}`); i++) text = `${title.text || 'untitled'} (${i})`
+    titles.add(`${path}::${text}`)
+    if (text === title.text) return title.getText(sf)
+    note(title, `test title ${JSON.stringify(title.text)} ${title.text ? 'repeats an earlier one' : 'is empty'}; renamed to ${JSON.stringify(text)} because Intended ids come from titles`)
+    return `'${text.replace(/[\\']/g, (c) => `\\${c}`)}'`
+  }
   const emitIntent = (call: ts.CallExpression, target: ts.Node, head: string, titleText: string, opts: string, fn: Fn, body: string, stack: Suite[]) => {
     const tail = target === call ? '' : source.slice(call.getEnd(), target.getEnd())
     const envs = stack.filter((s) => s.env).map((s) => s.env!)
@@ -384,7 +429,7 @@ export function transform(source: string, fileName = 'file.ts'): Result {
     if (modifier && !['only', 'skip', 'todo', 'concurrent'].includes(modifier)) return false
     tests++
     const [title, fn, third] = call.arguments
-    const titleText = title?.getText(sf) ?? "''"
+    const titleText = uniqueTitle(title, stack)
     const mode = modeOf(parent, modifier)
     const target = ts.isExpressionStatement(call.parent) ? call.parent : call
 
@@ -408,8 +453,10 @@ export function transform(source: string, fileName = 'file.ts'): Result {
   if (source.match(/\bexpect\s*\(/) && !ownExpect) used.add('expect')
   const names = [...used].sort()
   const importLine = cjs ? `const { ${names.join(', ')} } = require('intended')` : `import { ${names.join(', ')} } from 'intended'`
-  const header = [importLine, ...root.decls].join('\n')
+  const mockImport = cjs ? `const { mock${mocks.globalName === 'mock' ? '' : `: ${mocks.globalName}`} } = require('node:test')` : `import { mock${mocks.globalName === 'mock' ? '' : ` as ${mocks.globalName}`} } from 'node:test'`
+  const header = [importLine, ...(mocks.global ? [mockImport] : []), ...root.decls].join('\n')
   edits.push({ start: insertAt, end: insertAt, text: insertAt ? `\n${header}` : `${header}\n` })
+  edits.push(...leafEdits.filter((m) => !edits.some((e) => e.start <= m.start && e.end >= m.end)))
 
   let code = source
   for (const e of edits.sort((a, b) => b.start - a.start || b.end - a.end)) code = code.slice(0, e.start) + e.text + code.slice(e.end)
