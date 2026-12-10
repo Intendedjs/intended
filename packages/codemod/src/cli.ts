@@ -4,6 +4,7 @@ import { sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { intentFileName, transform } from './index.ts'
 import { needsTransformTypes } from './transform-types.ts'
+import { aliasesFromTsconfig } from './aliases.ts'
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -31,6 +32,7 @@ const files = positionals
 let todos = 0
 let problems = 0
 let convertedTypeScript = false
+let converted = false
 const problem = (message: string) => {
   problems++
   process.stderr.write(`error   ${message}\n`)
@@ -54,26 +56,33 @@ for (const file of files) {
   if (!values['dry-run']) {
     writeFileSync(file, code)
     if (target !== file) renameSync(file, target)
+    converted = true
     if (/\.(ts|mts|tsx)$/.test(file)) convertedTypeScript = true
   }
   process.stdout.write(`convert ${file}${target !== file ? ` → ${target}` : ''}\n`)
   for (const n of notes) process.stdout.write(`  ${n.info ? 'NOTE' : 'TODO'}  ${target}:${n.line}  ${n.message}\n`)
   todos += notes.filter((n) => !n.info).length
 }
-if (convertedTypeScript) {
+const alias = converted ? aliasesFromTsconfig(process.cwd()) : undefined
+if (convertedTypeScript || alias) {
   // Like the input globs and Intended itself, config paths are relative to the working directory.
   const config = globSync('intended.config.*')[0]
   // Enums and parameter properties anywhere the tests may import need Node's type transform, not just stripping.
   const skip = (f: string) => /(^|[\\/])(node_modules|dist|build|coverage|\.git)$/.test(f)
-  const typed = globSync('**/*.{ts,mts,cts,tsx}', { exclude: skip }).filter((f) => !/\.d\.[cm]?ts$/.test(f)).sort()
-    .find((f) => needsTransformTypes(readFileSync(f, 'utf8'), f))?.split(sep).join('/')
-  const options = `resolveExtensions: true${typed ? ', transformTypes: true' : ''}`
+  const typed = convertedTypeScript ? globSync('**/*.{ts,mts,cts,tsx}', { exclude: skip }).filter((f) => !/\.d\.[cm]?ts$/.test(f)).sort()
+    .find((f) => needsTransformTypes(readFileSync(f, 'utf8'), f))?.split(sep).join('/') : undefined
+  const options = [
+    ...(convertedTypeScript ? ['resolveExtensions: true'] : []),
+    ...(typed ? ['transformTypes: true'] : []),
+    ...(alias ? [`alias: { ${Object.entries(alias).map(([k, v]) => `${JSON.stringify(k).replaceAll('"', "'")}: ${JSON.stringify(v).replaceAll('"', "'")}`).join(', ')} }`] : []),
+  ].join(', ')
+  const why = [typed && `${typed} uses enums or parameter properties`, alias && 'alias from tsconfig paths'].filter(Boolean).join('; ')
   if (config) {
-    process.stdout.write(`  TODO  ${config}: add ${options} for TypeScript imports${typed ? ` (${typed} uses enums or parameter properties)` : ''}\n`)
+    process.stdout.write(`  TODO  ${config}: add ${options}${why ? ` (${why})` : ''}\n`)
     todos++
   } else {
     writeFileSync('intended.config.ts', `import { defineConfig } from 'intended'\n\nexport default defineConfig({ ${options} })\n`)
-    process.stdout.write(`create  intended.config.ts (${options}${typed ? `: ${typed} uses enums or parameter properties` : ''})\n`)
+    process.stdout.write(`create  intended.config.ts (${options}${why ? `: ${why}` : ''})\n`)
   }
 }
 if (problems) {

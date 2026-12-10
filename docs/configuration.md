@@ -33,6 +33,7 @@ Flags win, then the `projects` entry for each `--tag` you passed, then this file
 | `basePort` | `40000` | `t.worker.port` is `basePort + workerIndex * 10`. |
 | `resolveExtensions` | `false` | Resolve extensionless TypeScript imports, `.js`/`.mjs` imports of `.ts`/`.mts` files, and folders with `index.ts`. |
 | `transformTypes` | `false` | Run workers with Node's `--experimental-transform-types` to support enums and parameter properties, and drop imports used only as types, as tsc does. |
+| `alias` | none | Import aliases, as tsconfig `paths` or a bundler alias: `{ '@/*': './src/*' }`. See [aliases](#aliases). |
 | `environments` | none | Run-scoped services. See below. |
 | `projects` | none | Partial settings applied when that tag is selected. |
 | `coverage` | see [coverage](#coverage) | Which source files `--coverage` counts. |
@@ -56,7 +57,22 @@ Node's normal resolution runs first, so a real `math.js` still wins. Only when a
 
 This applies to test files and their transitive imports in both worker pools. Bare package imports, `node:` imports and `#internal` imports keep Node's normal resolution. The config file loads before settings are known, so its own imports must still name real files.
 
-`resolveExtensions` does not read tsconfig `paths` aliases or transform TypeScript syntax. Set `transformTypes: true` to run `enum` and parameter properties using Node's experimental TypeScript transform in either worker pool. It also drops imported names a file uses only as types, as tsc, esbuild and ts-jest do. Native type stripping keeps them, so `import { User } from './types'` fails to link when `User` is only a type, unless it is written `import type`. This applies to the project's own TypeScript files, not to `node_modules`. A name that also appears in code as a property key is kept. Like `resolveExtensions`, it can be overridden under `projects` for a selected tag. The default is `false`, using native type stripping only. Intended suppresses the transform's ExperimentalWarning in workers; other warnings are unchanged. The config file itself still needs erasable syntax because it loads before settings are known.
+`resolveExtensions` does not transform TypeScript syntax. Set `transformTypes: true` to run `enum` and parameter properties using Node's experimental TypeScript transform in either worker pool. It also drops imported names a file uses only as types, as tsc, esbuild and ts-jest do. Native type stripping keeps them, so `import { User } from './types'` fails to link when `User` is only a type, unless it is written `import type`. This applies to the project's own TypeScript files, not to `node_modules`. A name that also appears in code as a property key is kept. Like `resolveExtensions`, it can be overridden under `projects` for a selected tag. The default is `false`, using native type stripping only. Intended suppresses the transform's ExperimentalWarning in workers; other warnings are unchanged. The config file itself still needs erasable syntax because it loads before settings are known.
+
+### Aliases
+
+`alias` maps import specifiers to files, as tsconfig `paths`, Vite's `resolve.alias` or Jest's `moduleNameMapper` do:
+
+```ts
+export default defineConfig({
+  alias: { '@/*': './src/*', '@/ui/*': './ui/*', '~env': './src/env.ts' },
+})
+```
+
+- Targets are relative to the config file. A `*` in the key matches any text, which replaces the `*` in the target.
+- An exact key wins, then the wildcard key with the longest prefix, as in TypeScript. Each key has one target.
+- An aliased import may leave out the extension or name a folder, whether or not `resolveExtensions` is on: the target is tried as written, then with the [candidates above](#typescript-imports), then with `.js`, `.mjs` and `/index.js`. An alias that matches but finds no file is an error that names the path it tried.
+- Aliases apply in test files and everything they import, and in [`mockImport`](writing-intents.md#module-mocks) entries and keys. They are not read from tsconfig at run time; the codemod copies tsconfig `paths` into `alias` when it writes the config.
 
 ### Projects
 

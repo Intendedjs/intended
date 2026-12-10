@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { isMainThread, parentPort } from 'node:worker_threads'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { loadConfig } from './config.ts'
 import { startCoverage, takeCoverage, type Coverage } from './coverage.ts'
@@ -11,7 +11,7 @@ import { FAILING, type IntentMeta, type RunEvent, type Status, type Unversioned 
 import { executeIntent, toErrorInfo, type Running } from './execute.ts'
 import type { Redact } from './format.ts'
 import { posixRelative } from './stack.ts'
-import { registerExtensionResolution, registerTypeImportElision } from './resolve.ts'
+import { registerAliases, registerExtensionResolution, registerTypeImportElision } from './resolve.ts'
 import { registerModuleMocks } from './mock-import.ts'
 
 export interface InitMessage {
@@ -271,7 +271,11 @@ onMessage(async (msg) => {
       registry.root = msg.root
       runtime.root = msg.root
       runtime.worker = { index: msg.index, port: msg.port }
-      if (msg.configPath) redact = (await loadConfig(msg.configPath)).redact
+      if (msg.configPath) {
+        const config = await loadConfig(msg.configPath)
+        redact = config.redact
+        registerAliases(config.alias, dirname(msg.configPath))
+      }
       registerExtensionResolution(!!msg.resolveExtensions)
       if (msg.transformTypes) registerTypeImportElision()
       // Last, so resolution inside a mockImport generation goes through the hooks above.

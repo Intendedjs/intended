@@ -43,6 +43,11 @@ export interface Config extends Partial<RunSettings> {
   environments?: Environment<string, unknown>[]
   /** Extra redaction for context snapshots. Return `'[redacted]'` to hide a value. */
   redact?: Redact
+  /**
+   * Import aliases, as tsconfig `paths` or a bundler alias: `{ '@/*': './src/*', '~env': './src/env.ts' }`. Targets are
+   * relative to this config file; a `*` in the key carries over to the target. Aliased imports may omit the extension.
+   */
+  alias?: Record<string, string>
   /** Which source files `--coverage` reports. Files no intent loads are listed at 0%. */
   coverage?: CoverageConfig
   /** Settings applied when a tag is selected with `--tag`, for example `{ e2e: { timeout: 30_000, pool: 'processes' } }`. */

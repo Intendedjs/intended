@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs'
+import { resolve as resolvePath } from 'node:path'
 import { registerHooks, stripTypeScriptTypes } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -14,6 +15,45 @@ export function extensionCandidates(base: string): string[] {
 }
 
 export const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
+
+/** `alias` from the config with its targets made absolute. On globalThis so mockImport from any copy of the package sees it. */
+const aliases = globalThis as { [k: symbol]: [string, string][] | undefined }
+const ALIASES = Symbol.for('intended.alias')
+
+/** The file an aliased specifier names, or undefined if no alias matches. Throws when an alias matches but no file exists. */
+export function aliasFile(specifier: string): string | undefined {
+  // As in tsconfig paths: an exact key first, then the wildcard key with the longest prefix.
+  let best: { target: string; star: string; prefix: number } | undefined
+  for (const [key, target] of aliases[ALIASES] ?? []) {
+    const star = key.indexOf('*')
+    if (star < 0) {
+      if (key === specifier) { best = { target, star: '', prefix: Infinity }; break }
+      continue
+    }
+    const [head, tail] = [key.slice(0, star), key.slice(star + 1)]
+    if (specifier.length >= head.length + tail.length && specifier.startsWith(head) && specifier.endsWith(tail) && head.length > (best?.prefix ?? -1)) {
+      best = { target, star: specifier.slice(head.length, specifier.length - tail.length), prefix: head.length }
+    }
+  }
+  if (!best) return undefined
+  const path = best.target.replace('*', best.star)
+  const hit = [path, ...extensionCandidates(path), `${path}.js`, `${path}.mjs`, `${path}/index.js`].find(isFile)
+  if (!hit) throw Object.assign(new Error(`Cannot find '${specifier}': its alias points at ${path}, which does not exist`), { code: 'ERR_MODULE_NOT_FOUND' })
+  return hit
+}
+
+/** Resolves `alias` keys (`'@/*': './src/*'`, `'~env': './src/env.ts'`) to files relative to `base`, like tsconfig paths. */
+export function registerAliases(alias: Record<string, string> | undefined, base: string) {
+  const entries = Object.entries(alias ?? {})
+  if (!entries.length) return
+  aliases[ALIASES] = entries.map(([key, target]) => [key, resolvePath(base, target)])
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const file = aliasFile(specifier)
+      return nextResolve(file === undefined ? specifier : pathToFileURL(file).href, context)
+    },
+  })
+}
 
 export function registerExtensionResolution(enabled: boolean) {
   // With resolution off, observe failures only so the hint retains the exact (possibly transitive) specifier.

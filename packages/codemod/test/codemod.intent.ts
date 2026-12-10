@@ -36,6 +36,21 @@ intent('the CLI turns on transformTypes when the project uses parameter properti
   expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 1, failed: 0 })
 })
 
+intent('the CLI copies tsconfig paths into alias, so aliased imports load', async (_, t) => {
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  mkdirSync(join(dir, 'src', 'lib'), { recursive: true })
+  writeFileSync(join(dir, 'src', 'lib', 'sum.ts'), 'export const sum = (a: number, b: number) => a + b\n')
+  // Comments, extends, and paths relative to the config that declares them, as TypeScript reads it.
+  writeFileSync(join(dir, 'tsconfig.base.json'), '{\n  // shared\n  "compilerOptions": { "paths": { "@lib/*": ["./src/lib/*"] } }\n}\n')
+  writeFileSync(join(dir, 'tsconfig.json'), '{ "extends": "./tsconfig.base.json" }\n')
+  writeFileSync(join(dir, 'sum.test.ts'), "import { sum } from '@lib/sum'\ntest('sum', () => { expect(sum(1, 2)).toBe(3) })\n")
+  const out = execFileSync(process.execPath, [CODEMOD_CLI, 'sum.test.ts'], { cwd: dir, encoding: 'utf8' })
+  expect(out).toContain("create  intended.config.ts (resolveExtensions: true, alias: { '@lib/*': './src/lib/*' }: alias from tsconfig paths)")
+  const run = await runEvents(dir)
+  expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 1, failed: 0 })
+})
+
 for (const extension of ['ts', 'mts', 'js', 'mjs']) {
   intent(`the CLI preserves an existing ${extension} config and reports the opt-in`, async (_, t) => {
     const dir = tempProject(t)

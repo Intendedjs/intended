@@ -1,6 +1,6 @@
 import { isBuiltin, registerHooks } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { extensionCandidates, isFile } from './resolve.ts'
+import { aliasFile, extensionCandidates, isFile } from './resolve.ts'
 import { parseFrames, isUserFrame } from './stack.ts'
 
 /**
@@ -108,7 +108,8 @@ export async function mockImport(entry: string | string[], mocks: Record<string,
   const parent = caller()
   const table = new Map<string, Record<string, unknown>>()
   for (const [specifier, mock] of Object.entries(mocks)) {
-    const key = builtinKey(specifier) ?? (isPath(specifier) ? projectFile(specifier, parent) : specifier)
+    const aliased = aliasFile(specifier)
+    const key = builtinKey(specifier) ?? (aliased ? pathToFileURL(aliased).href : isPath(specifier) ? projectFile(specifier, parent) : specifier)
     const real = typeof mock === 'function' ? ((await import(`${REAL}${encodeURIComponent(parent)}#${specifier}`)) as Record<string, unknown>) : undefined
     const exports = typeof mock === 'function' ? await mock(real!) : mock
     if (!exports || typeof exports !== 'object') throw new TypeError(`mockImport: the mock for '${specifier}' must be an object of exports`)
@@ -117,8 +118,9 @@ export async function mockImport(entry: string | string[], mocks: Record<string,
   const gen = String(++state.next)
   state.table.set(gen, table)
   const load = (specifier: string) => {
-    if (!isPath(specifier)) throw new TypeError(`mockImport: '${specifier}' is not a project file; import packages directly and mock them instead`)
-    const url = new URL(projectFile(specifier, parent))
+    const aliased = aliasFile(specifier)
+    if (!aliased && !isPath(specifier)) throw new TypeError(`mockImport: '${specifier}' is not a project file; import packages directly and mock them instead`)
+    const url = new URL(aliased ? pathToFileURL(aliased).href : projectFile(specifier, parent))
     url.searchParams.set(TAG, gen)
     return import(url.href)
   }

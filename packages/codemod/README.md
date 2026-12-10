@@ -8,7 +8,7 @@ npx @intendedjs/codemod src/**/*.test.ts            # Jest / Vitest: *.test.ts â
 npx @intendedjs/codemod 'test/**/*.js' --dry-run    # report only
 ```
 
-After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `intended.config.ts` in the working directory with `resolveExtensions: true`, so extensionless and `.js`/`.mjs` TypeScript imports keep working. If an `intended.config.*` already exists, it is left unchanged and a TODO asks you to add the setting. `--dry-run` writes no config. It does not add tsconfig `paths` or bundler aliases, and JSX does not run. Code with `enum` or parameter properties needs `transformTypes: true` as well (see [Configuration](../../docs/configuration.md)).
+After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `intended.config.ts` in the working directory with `resolveExtensions: true`, so extensionless and `.js`/`.mjs` TypeScript imports keep working. If an `intended.config.*` already exists, it is left unchanged and a TODO asks you to add the setting. `--dry-run` writes no config. tsconfig (or jsconfig) `paths` in the working directory are copied into `alias`, so aliased imports keep working; with no TypeScript files converted, the config is written for them alone. Bundler aliases and Jest's `moduleNameMapper` are not read, so copy those into `alias` by hand. JSX does not run. Code with `enum` or parameter properties needs `transformTypes: true` as well (see [Configuration](../../docs/configuration.md)).
 
 | Source | Becomes |
 | --- | --- |
