@@ -28,6 +28,7 @@ Node 22.18 or newer is required. Sources run directly through Node's type stripp
 | `pnpm --filter site dev` | The docs site with live reload. Its pages are the Markdown files in the repository (listed in `site/src/repo-docs.ts`), so edit those, not copies |
 | `pnpm bench` | The synthetic benchmark |
 | `pnpm build` | Compile every package to `dist/` for publishing |
+| `pnpm check:packages` | Build and pack the five npm packages, install the tarballs outside the workspace, then check declarations, exports and installed CLIs |
 
 Run one file or one intent with the CLI directly: `node packages/intended/src/cli.ts packages/intended/test/cli.intent.ts --grep bail`.
 
@@ -43,3 +44,5 @@ Run one file or one intent with the CLI directly: `node packages/intended/src/cl
 ## Versioning
 
 Packages follow [semantic versioning](https://semver.org). Before 1.0, a minor version may contain breaking changes; they are called out in the release notes. The event schema is versioned on its own (`schema/events.v1.json`) and only changes compatibly within a version.
+
+Before publishing, follow [the release checks](docs/releasing.md).
