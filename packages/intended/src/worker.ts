@@ -11,7 +11,7 @@ import { FAILING, type IntentMeta, type RunEvent, type Status, type Unversioned 
 import { executeIntent, toErrorInfo, type Running } from './execute.ts'
 import type { Redact } from './format.ts'
 import { posixRelative } from './stack.ts'
-import { registerExtensionResolution } from './resolve.ts'
+import { registerExtensionResolution, registerTypeImportElision } from './resolve.ts'
 
 export interface InitMessage {
   type: 'init'
@@ -147,8 +147,12 @@ function importFile(file: string) {
         while (registry.pending.length) await settle(registry.pending.splice(0))
       } catch (err) {
         registry.pending.length = 0
-        if (!init.transformTypes && err instanceof Error && (err as NodeJS.ErrnoException).code === 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX') {
-          err.message += '\nSet transformTypes: true in intended.config.ts to run enums and parameter properties.'
+        // Node rethrows one cached error to every later importer of a failed module, so a hint is added once.
+        if (!init.transformTypes && err instanceof Error) {
+          const hint = (err as NodeJS.ErrnoException).code === 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX' ? '\nSet transformTypes: true in intended.config.ts to run enums and parameter properties.'
+            : err instanceof SyntaxError && /does not provide an export named/.test(err.message) && /\.[cm]?tsx?:\d/.test(err.stack ?? '') ? '\nSet transformTypes: true in intended.config.ts to drop imports used only as types.'
+            : undefined
+          if (hint && !err.message.endsWith(hint)) err.message += hint
         }
         const info = toErrorInfo(err, init.root)
         return { ids: [], error: { message: info.message, ...(info.stack ? { stack: info.stack } : {}) } }
@@ -268,6 +272,7 @@ onMessage(async (msg) => {
       runtime.worker = { index: msg.index, port: msg.port }
       if (msg.configPath) redact = (await loadConfig(msg.configPath)).redact
       registerExtensionResolution(!!msg.resolveExtensions)
+      if (msg.transformTypes) registerTypeImportElision()
       if (msg.coverage) await startCoverage()
       snapshots = new SnapshotMatcher({ update: !!msg.updateSnapshots, ci: !!msg.ci, report: (report) => send({ type: 'snapshot', report }) })
       send({ type: 'ready' })

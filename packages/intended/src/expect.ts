@@ -377,10 +377,21 @@ function run(check: Check, not: boolean, ssf: Function): void {
 
 type Apply<R> = (name: string, check: (value: unknown) => void) => R
 
+/** The running intent's assertion count for expect.assertions, kept by execute.ts; undefined outside an intent. */
+export type Assertions = { count: number; expected?: number; any?: boolean }
+const assertions = () => (globalThis as Record<symbol, (() => Assertions | undefined) | undefined>)[Symbol.for('intended.assertions')]?.()
+const counting = (api: string) => {
+  const state = assertions()
+  if (!state) throw new Error(`${api} must be called while an intent is running`)
+  return state
+}
+
 function build<R>(not: boolean, apply: Apply<R>): Matchers<R> {
   const out: Record<string, (...args: never[]) => R> = {}
   for (const [name, impl] of Object.entries(matchers)) {
     out[name] = function matcher(...args: never[]) {
+      const state = assertions()
+      if (state) state.count++
       return apply(name, (value) => run(impl(value, ...args), not, matcher))
     }
   }
@@ -540,6 +551,10 @@ export interface ExpectStatic {
   stringMatching(pattern: string | RegExp): any
   /** A number within `10^-digits / 2` of `n` (default 2 digits), like toBeCloseTo. */
   closeTo(n: number, digits?: number): any
+  /** The intent fails unless exactly `n` matchers ran in it, as in Jest: useful when assertions sit in callbacks. */
+  assertions(n: number): void
+  /** The intent fails unless at least one matcher ran in it. */
+  hasAssertions(): void
   /** The inverse forms: `expect.not.objectContaining({ admin: true })`. */
   not: {
     objectContaining(subset: object): any
@@ -561,6 +576,11 @@ export const expect: ExpectStatic = Object.assign(expectValue, {
   stringContaining: stringContaining(false),
   stringMatching: stringMatching(false),
   closeTo: (n: number, digits = 2) => new Asymmetric(`CloseTo ${n} (${digits} digits)`, (a) => typeof a === 'number' && Math.abs(n - a) < 10 ** -digits / 2),
+  assertions: (n: number) => {
+    if (!Number.isInteger(n) || n < 0) throw new TypeError('expect.assertions() takes a whole number')
+    counting('expect.assertions').expected = n
+  },
+  hasAssertions: () => void (counting('expect.hasAssertions').any = true),
   not: {
     objectContaining: objectContaining(true),
     arrayContaining: arrayContaining(true),

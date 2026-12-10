@@ -1,5 +1,8 @@
 import { intent, expect, feature, AssertionError } from 'intended'
 import { diffLines } from '../src/diff.ts'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { runEvents, tempProject } from './helpers.ts'
 
 /** Runs an assertion and returns the AssertionError it throws. */
 const failureOf = (fn: () => void): AssertionError => {
@@ -177,4 +180,29 @@ feature('Asymmetric matchers', () => {
   })
 
   intent('toContainEqual needs a collection, not a string', () => expect(() => expect('abc').toContainEqual('a')).toThrow('to contain an item equal to'))
+})
+
+intent('expect.assertions and hasAssertions count the matchers each intent runs, across its steps', async (_, t) => {
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  writeFileSync(join(dir, 'count.intent.ts'), `import { intent, expect } from 'intended'
+const later = (fn: () => void) => new Promise<void>((r) => setTimeout(() => { fn(); r() }, 5))
+intent('exact', () => { expect.assertions(2); expect(1).toBe(1); [1].forEach((n) => expect(n).not.toBe(2)) })
+intent('across steps').given('setup', () => { expect.assertions(2); expect(1).toBe(1); return {} }).then('check', async () => { await expect(Promise.resolve(1)).resolves.toBe(1) })
+intent('too few', async () => { expect.assertions(2); await later(() => expect(1).toBe(1)) })
+intent('none', () => { expect.hasAssertions() })
+intent('some', () => { expect.hasAssertions(); expect(true).toBe(true) })
+// Running together, each intent counts only its own matchers.
+intent.concurrent('one of two', async () => { expect.assertions(1); await later(() => expect(1).toBe(1)) })
+intent.concurrent('two of two', async () => { expect.assertions(2); await later(() => { expect(1).toBe(1); expect(2).toBe(2) }) })
+`)
+  writeFileSync(join(dir, 'outside.intent.ts'), "import { expect } from 'intended'\nexpect.assertions(1)\n")
+  const run = await runEvents(dir)
+  const ends = Object.fromEntries(run.events.filter((e) => e.type === 'intent:end').map((e) => [(e as { title: string }).title, e as { status: string; error?: { message: string } }]))
+  expect(Object.fromEntries(Object.entries(ends).map(([k, e]) => [k, e.status]))).toEqual({
+    exact: 'passed', 'across steps': 'passed', 'too few': 'failed', none: 'failed', some: 'passed', 'one of two': 'passed', 'two of two': 'passed',
+  })
+  expect(ends['too few']!.error!.message).toBe('expected 2 assertions to run, but 1 did')
+  expect(ends.none!.error!.message).toBe('expected at least one assertion to run, but none did')
+  expect(run.events.find((e) => e.type === 'run:error')).toMatchObject({ message: expect.stringContaining('expect.assertions must be called while an intent is running') })
 })

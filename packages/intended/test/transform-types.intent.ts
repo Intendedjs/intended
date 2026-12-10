@@ -45,6 +45,44 @@ for (const pool of ['threads', 'processes'] as const) {
       expect(run.stderr).toBe('')
       expect(run.events.filter((e) => e.type === 'log')).toEqual([])
     })
+
+    intent('imports used only as types are dropped, as tsc and esbuild do, and hinted without transformTypes', async (_, t) => {
+      const dir = tempProject(t)
+      writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+      writeFileSync(join(dir, 'shapes.ts'), 'export type Shape = { size: number }\nexport interface Named { name: string }\nexport const unit = 1\n')
+      writeFileSync(join(dir, 'only-types.ts'), "export type Id = string\nthrow new Error('a module of types only is never loaded')\n")
+      // Mixed: one value and two type-only names from one module, an alias, and a whole type-only import.
+      writeFileSync(join(dir, 'area.ts'), [
+        "import { Shape, unit, Named as N } from './shapes.ts'",
+        "import {",
+        "  Id,",
+        "} from './only-types.ts'",
+        "export const area = (s: Shape, n?: N, id?: Id): number => s.size * s.size * unit",
+      ].join('\n') + '\n')
+      writeFileSync(join(dir, 'area.intent.ts'), "import { intent, expect } from 'intended'\nimport { area } from './area.ts'\nintent('area', () => expect(area({ size: 3 })).toBe(9))\n")
+      writeFileSync(join(dir, 'intended.config.ts'), `export default { pool: '${pool}', transformTypes: true }`)
+      const run = await runEvents(dir)
+      expect(run.events.filter((e) => e.type === 'run:error')).toEqual([])
+      expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 1, failed: 0 })
+      expect(run.stderr).toBe('')
+      writeFileSync(join(dir, 'intended.config.ts'), `export default { pool: '${pool}' }`)
+      const errors = (await runEvents(dir)).events.filter((e) => e.type === 'run:error') as { message: string }[]
+      expect(errors).toHaveLength(1)
+      expect(errors[0]!.message).toMatch(/does not provide an export named '(Shape|Id)'/)
+      expect(errors[0]!.message).toContain('\nSet transformTypes: true in intended.config.ts to drop imports used only as types.')
+    })
+
+    intent('files importing one failing module in a worker each get the hint once', async (_, t) => {
+      const dir = tempProject(t)
+      writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+      writeFileSync(join(dir, 'intended.config.ts'), `export default { pool: '${pool}', workers: 1 }`)
+      // Through a re-export, as a library's tests import its index: Node then rethrows one cached error object.
+      writeFileSync(join(dir, 'box.ts'), declarations[1][1])
+      writeFileSync(join(dir, 'index.ts'), "export * from './box.ts'\n")
+      for (const name of ['a', 'b', 'c']) writeFileSync(join(dir, `${name}.intent.ts`), `import './index.ts'\n`)
+      const errors = (await runEvents(dir)).events.filter((e) => e.type === 'run:error') as { message: string }[]
+      expect(errors.map((e) => e.message.split('Set transformTypes').length - 1)).toEqual([1, 1, 1])
+    })
   })
 }
 

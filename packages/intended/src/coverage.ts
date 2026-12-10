@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { Session } from 'node:inspector/promises'
-import { stripTypeScriptTypes } from 'node:module'
+import { stripQuietly } from './resolve.ts'
 import { dirname, isAbsolute, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findFiles } from './config.ts'
@@ -63,15 +63,10 @@ export async function takeCoverage(root: string): Promise<Coverage> {
 /** The text V8 ran: for .ts, types replaced by spaces, so offsets and lines match the original file. */
 function ran(file: string, source: string): string {
   if (!/\.[cm]?tsx?$/.test(file)) return source
-  // ponytail: stripTypeScriptTypes is still flagged experimental; mute only its own warning.
-  const emit = process.emitWarning
-  process.emitWarning = () => {}
   try {
-    return stripTypeScriptTypes(source)
+    return stripQuietly(source)
   } catch {
     return source
-  } finally {
-    process.emitWarning = emit
   }
 }
 

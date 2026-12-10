@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { MockTracker } from 'node:test'
 import { stripVTControlCharacters } from 'node:util'
 import type { Artifact, ErrorInfo, RunEvent, Status, Unversioned } from './events.ts'
@@ -7,6 +8,12 @@ import { pretty, short, snapshot, type Redact } from './format.ts'
 import { seededRandom } from './random.ts'
 import { cleanStack, userLocation } from './stack.ts'
 import { Clock } from './clock.ts'
+import type { Assertions } from './expect.ts'
+
+// expect counts matchers into the running intent's steps, even with intents running concurrently. A global symbol, as
+// for snapshots, so an expect from another copy of the package counts too.
+const assertionScope = new AsyncLocalStorage<Assertions>()
+;(globalThis as Record<symbol, unknown>)[Symbol.for('intended.assertions')] = () => assertionScope.getStore()
 
 // Intent, step and cleanup deadlines must keep running while user timers are mocked.
 const realSetTimeout = setTimeout
@@ -98,6 +105,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
   let status: Status = 'passed'
   let error: ErrorInfo | undefined
   let blocked = false
+  const counted: Assertions = { count: 0 }
 
   for (const [index, s] of def.steps.entries()) {
     const t0 = performance.now()
@@ -108,7 +116,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
       stepStatus = 'blocked'
     } else {
       try {
-        const value = await runStep(opts.debug ? { ...s, timeout: undefined } : s, ctx, tools, controller)
+        const value = await assertionScope.run(counted, () => runStep(opts.debug ? { ...s, timeout: undefined } : s, ctx, tools, controller))
         if (s.catching) {
           stepStatus = 'failed'
           stepError = { message: `expected "${s.title}" to throw, but it returned ${short(value)}` }
@@ -147,6 +155,13 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
 
   realClearTimeout(timer)
   running.delete(handle)
+  const plural = (n: number) => `${n} assertion${n === 1 ? '' : 's'}`
+  const miscount = counted.expected !== undefined && counted.count !== counted.expected ? `expected ${plural(counted.expected)} to run, but ${counted.count} did`
+    : counted.any && !counted.count ? 'expected at least one assertion to run, but none did' : undefined
+  if (miscount && status === 'passed') {
+    status = 'failed'
+    error = { message: miscount }
+  }
 
   for (const fn of cleanups.reverse()) {
     try {
