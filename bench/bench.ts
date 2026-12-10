@@ -1,4 +1,4 @@
-// Synthetic benchmark: the same suite for Intended, node:test, Vitest and Mocha, timed end to end.
+// Synthetic benchmark: the same suite for Intended, node:test, Vitest, Jest and Mocha, timed end to end.
 // Usage: pnpm bench [--files 24] [--per-file 20] [--work-ms 15] [--runs 5]
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -24,7 +24,7 @@ const work = `const work = async (n) => { let x = 0; for (let i = 0; i < 20_000;
 const cases = Array.from({ length: PER_FILE }, (_, i) => i)
 
 /** One project per runner, so no runner can pick up another's files. */
-type Suite = { name: string; file: (f: number) => string; body: string; deps: string[] }
+type Suite = { name: string; file: (f: number) => string; body: string; deps: string[]; type?: 'commonjs' }
 const root = mkdtempSync(join(tmpdir(), 'intended-bench-'))
 const suites: Suite[] = [
   {
@@ -46,6 +46,14 @@ const suites: Suite[] = [
     deps: ['vitest'],
   },
   {
+    // CommonJS with Jest's globals: Jest's default setup (its ESM support is experimental).
+    name: 'jest',
+    file: (f) => `s${f}.test.js`,
+    body: `${work}\n${cases.map((i) => `test('case ${i}', async () => { expect(await work(${i + 1})).toBeGreaterThanOrEqual(0) })`).join('\n')}`,
+    deps: [],
+    type: 'commonjs',
+  },
+  {
     name: 'mocha',
     file: (f) => `s${f}.test.js`,
     body: `import assert from 'node:assert'\n${work}\n${cases.map((i) => `it('case ${i}', async () => { assert.ok((await work(${i + 1})) >= 0) })`).join('\n')}`,
@@ -55,7 +63,7 @@ const suites: Suite[] = [
 const dirOf = (name: string) => join(root, name)
 for (const s of suites) {
   mkdirSync(join(dirOf(s.name), 'node_modules'), { recursive: true })
-  writeFileSync(join(dirOf(s.name), 'package.json'), '{"type":"module"}')
+  writeFileSync(join(dirOf(s.name), 'package.json'), JSON.stringify({ type: s.type ?? 'module' }))
   for (const dep of s.deps) link(join(MODULES, dep), join(dirOf(s.name), 'node_modules', dep))
   for (let f = 0; f < FILES; f++) writeFileSync(join(dirOf(s.name), s.file(f)), s.body)
 }
@@ -65,6 +73,7 @@ const testFiles = Array.from({ length: FILES }, (_, f) => `s${f}.test.js`)
 const jobs = String(Math.max(1, availableParallelism() - 1))
 const VITEST = join(MODULES, 'vitest/vitest.mjs')
 const MOCHA = join(MODULES, 'mocha/bin/mocha.js')
+const JEST = join(MODULES, 'jest/bin/jest.js')
 type Runner = { label: string; suite: string; args: string[]; needs?: string }
 const runners: Runner[] = [
   { label: 'intended (threads, file isolation)', suite: 'intended', args: [CLI, '--reporter', 'compact'] },
@@ -73,6 +82,7 @@ const runners: Runner[] = [
   { label: 'node:test', suite: 'node-test', args: ['--test', '--test-reporter=dot', ...testFiles] },
   { label: 'vitest (threads)', suite: 'vitest', args: [VITEST, 'run', '--pool', 'threads', '--reporter', 'dot'], needs: VITEST },
   { label: 'vitest (forks, default)', suite: 'vitest', args: [VITEST, 'run', '--reporter', 'dot'], needs: VITEST },
+  { label: 'jest (default)', suite: 'jest', args: [JEST, '--ci'], needs: JEST },
   { label: 'mocha (serial, default)', suite: 'mocha', args: [MOCHA, '--reporter', 'dot', ...testFiles], needs: MOCHA },
   { label: 'mocha --parallel', suite: 'mocha', args: [MOCHA, '--parallel', '--jobs', jobs, '--reporter', 'dot', ...testFiles], needs: MOCHA },
 ]

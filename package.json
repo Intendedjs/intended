@@ -11,13 +11,16 @@
     "e2e": "pnpm --filter shop --filter site --filter @intendedjs/playwright --filter intended-vscode e2e",
     "typecheck": "tsc -p tsconfig.json && pnpm --filter site check",
     "build": "pnpm -r --filter './packages/*' build",
-    "bench": "node bench/bench.ts"
+    "bench": "node bench/bench.ts",
+    "bench:browser": "node bench/browser.ts",
+    "bench:realworld": "node bench/realworld.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "ajv": "^8.20.0",
     "expect-type": "^1.4.0",
     "intended": "workspace:*",
+    "jest": "^30.5.2",
     "mocha": "^12.0.3",
     "typescript": "~5.9.0",
     "vitest": "^5.1.2"

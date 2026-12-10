@@ -186,24 +186,46 @@ The [Intended extension](packages/vscode) puts intents in VS Code's Testing view
 
 ## End-to-end testing
 
-[`@intendedjs/playwright`](packages/playwright) gives each intent a fresh browser context, keeps traces, screenshots and an accessibility snapshot on failure, and caches logins per worker. [`@intendedjs/http`](packages/http) covers API tests. The [shop example](examples/shop/README.md) walks through a unit suite, an HTTP suite and a parallel browser suite.
+[`@intendedjs/playwright`](packages/playwright) gives each intent a fresh browser context, keeps a screenshot and an accessibility snapshot on failure, records traces on retries, and caches logins per worker. [`@intendedjs/http`](packages/http) covers API tests. The [shop example](examples/shop/README.md) walks through a unit suite, an HTTP suite and a parallel browser suite.
 
 ## Benchmarks
 
-`pnpm bench` times the same suite under each runner (median of 5 runs after a warm-up, Apple M1, 8 cores, Node 22.22, Vitest 5.1, Mocha 12). Lower is better.
+Medians of 5 runs after a warm-up, on an Apple M1 with 8 cores and Node 22.22. Lower is better.
+
+**A real project.** `pnpm bench:realworld` converts [radashi](https://github.com/radashi-org/radashi)'s own test suite with `intended-codemod`, then times the 139 of 158 files (658 tests) that convert without a manual TODO under each runner.
+
+| Runner | radashi, 139 files, 658 tests |
+| --- | ---: |
+| Intended (default) | **840 ms** |
+| Vitest 5.1, isolation off (`--no-isolate`) | 924 ms |
+| Vitest 5.1 (default) | 4624 ms |
+| Vitest 2.1, the version radashi uses | 10811 ms |
+
+Intended reuses a worker across files ([ADR 0004](docs/adr/0004-workers-keep-registries.md)), as Vitest does with isolation off, so that row is the like-for-like comparison. Vitest's default starts a fresh environment for every file.
+
+**Synthetic suites.** `pnpm bench` runs the same generated suite under each runner (Vitest 5.1, Jest 30, Mocha 12).
 
 | Runner | 24 files × 20 tests, ~15 ms I/O + CPU each | 24 files × 100 tiny CPU-only tests |
 | --- | ---: | ---: |
-| Intended, threads, file isolation (default) | 1638 ms | **1069 ms** |
-| Intended, threads, intent isolation | **1552 ms** | 1165 ms |
-| Intended, processes | 1802 ms | 1557 ms |
-| node:test | 1720 ms | 3590 ms |
-| Vitest, threads | 2238 ms | 1691 ms |
-| Vitest, forks (default) | 2308 ms | 1797 ms |
-| Mocha, serial (default) | 8247 ms | 4099 ms |
-| Mocha `--parallel` | 1746 ms | 1146 ms |
+| Intended, threads, file isolation (default) | 1575 ms | 873 ms |
+| Intended, threads, intent isolation | **1466 ms** | 1000 ms |
+| Intended, processes | 1735 ms | 1043 ms |
+| node:test | 1646 ms | 944 ms |
+| Vitest, threads | 1955 ms | 1175 ms |
+| Vitest, forks (default) | 2192 ms | 1266 ms |
+| Jest (default) | 2320 ms | 2811 ms |
+| Mocha, serial (default) | 8122 ms | 3456 ms |
+| Mocha `--parallel` | 1614 ms | **817 ms** |
 
-Read it with care. It is one synthetic suite of plain JavaScript on one machine. It measures cold CLI runs, not watch-mode reruns, where Vitest's module graph shines. Vitest also pays for its Vite transform pipeline, which buys features this suite does not use.
+**Browser.** `pnpm bench:browser` runs 12 files × 10 page tests (load a page, click, check the text) under Playwright Test 1.65 and under Intended with `@intendedjs/playwright`.
+
+| Runner | 120 page tests |
+| --- | ---: |
+| Intended (default) | **6318 ms** |
+| Playwright Test, `--workers 7` | 7500 ms |
+| Playwright Test (default, half the cores) | 7712 ms |
+
+Read them with care: one machine, cold CLI runs, not watch-mode reruns, where Vitest's module graph shines. Vitest also pays for its Vite transform pipeline, which buys features these suites do not use.
 
 ## Packages
 

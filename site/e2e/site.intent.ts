@@ -84,7 +84,7 @@ feature('Docs', () => {
       for (const href of links) if ((await fetch(site.url + href.slice(1))).status !== 200) broken.push(href)
       return { pages, errors, broken }
     })
-    .then('every guide is built', ({ pages }) => expect(pages).toEqual(expect.arrayContaining(['/', '/getting-started/', '/writing-intents/', '/assertions/', '/configuration/', '/cli/', '/agents/', '/vscode/', '/migrating/', '/shop-example/', '/architecture/', '/decisions/'])))
+    .then('every guide is built', ({ pages }) => expect(pages).toEqual(expect.arrayContaining(['/', '/why-intended/', '/getting-started/', '/writing-intents/', '/assertions/', '/configuration/', '/cli/', '/agents/', '/vscode/', '/migrating/', '/shop-example/', '/architecture/', '/decisions/'])))
     .and('no page logs an error', ({ errors }) => expect(errors).toEqual([]))
     .and('no link is broken', ({ broken }) => expect(broken).toEqual([]))
 

@@ -19,7 +19,7 @@ export default defineConfig({
         Footer: './src/components/Footer.astro',
       },
       sidebar: [
-        { label: 'Start here', items: [{ slug: 'getting-started' }, { slug: 'writing-intents' }] },
+        { label: 'Start here', items: [{ slug: 'why-intended' }, { slug: 'getting-started' }, { slug: 'writing-intents' }] },
         {
           label: 'Guides',
           items: [{ slug: 'assertions' }, { slug: 'configuration' }, { slug: 'cli' }, { slug: 'agents' }, { slug: 'vscode', label: 'VS Code' }, { slug: 'migrating', label: 'Migrating from Jest, Vitest or Mocha' }],

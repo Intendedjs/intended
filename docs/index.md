@@ -6,6 +6,7 @@ Start with the [tutorial](getting-started.md) if you are new. The [shop example]
 
 | Guide | What it is for |
 | --- | --- |
+| [Why Intended](why-intended.md) | Coming from Vitest, Jest or Mocha: what changes, speed, when not to switch |
 | [Getting started](getting-started.md) | Install, write one file, read a failure |
 | [Writing intents](writing-intents.md) | Context, order, features, tables, reuse, tools |
 | [Assertions and snapshots](assertions.md) | `expect`, asymmetric matchers, snapshots |

@@ -10,6 +10,7 @@ export const GITHUB = 'https://github.com/intendedjs/intended'
 
 /** Repository file → page slug. Order does not matter; the sidebar in astro.config.ts sets it. */
 export const PAGES: Record<string, string> = {
+  'docs/why-intended.md': 'why-intended',
   'docs/getting-started.md': 'getting-started',
   'docs/writing-intents.md': 'writing-intents',
   'docs/assertions.md': 'assertions',

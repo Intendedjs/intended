@@ -35,7 +35,7 @@ const installs = [
       tagline: 'Given/when/then scenarios where state flows through typed context instead of closures. They run in parallel safely, and their output works for people and for AI agents.',
       actions: [
         { text: 'Get started', link: '/getting-started/', icon: 'right-arrow' },
-        { text: 'Read the guides', link: '/writing-intents/', variant: 'minimal' },
+        { text: 'Coming from Vitest or Jest?', link: '/why-intended/', variant: 'minimal' },
       ],
     },
   }}
@@ -95,7 +95,7 @@ const installs = [
   </ul>
 
   <h2 id="e2e">End-to-end, without collisions</h2>
-  <p><code>@intendedjs/playwright</code> gives every scenario a fresh browser context and a unique data namespace. On failure it keeps a trace, a screenshot and an accessibility snapshot. Shared setup and checks are <code>steps()</code> groups you import.</p>
+  <p><code>@intendedjs/playwright</code> gives every scenario a fresh browser context and a unique data namespace. On failure it keeps a screenshot and an accessibility snapshot, and retried attempts record a trace. Shared setup and checks are <code>steps()</code> groups you import.</p>
   <Code code={e2e} lang="ts" title="e2e/cart/checkout.intent.ts" />
 
   <h2 id="next">Next steps</h2>
