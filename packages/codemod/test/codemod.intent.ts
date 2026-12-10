@@ -278,9 +278,25 @@ intent('empty and repeated test titles get unique names so the converted file lo
   expect(code).toContain("intent('untitled'")
   expect(code).toContain("intent.todo('untitled (2)')")
   expect(notes.map((n) => n.line)).toEqual([4, 5, 6])
+  expect(notes.every((n) => n.info)).toBe(true)
   const dir = tempProject(t)
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
   writeFileSync(join(dir, 'titles.intent.ts'), code)
   const run = await runEvents(dir)
   expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 4, failed: 0 })
+})
+
+intent("Vitest's Chai assert becomes node:assert, and methods that differ are TODOs", async (_, t) => {
+  const source = "test('asserts', () => {\n  assert(1)\n  assert.deepEqual([{ a: 1 }], [{ a: 1 }])\n  assert.equal('1', 1)\n  assert.isTrue(true)\n})\n"
+  const { code, notes } = transform(source, 'chai.test.ts')
+  expect(code).toContain("import assert from 'node:assert'")
+  expect(code).toContain('assert.deepStrictEqual([{ a: 1 }], [{ a: 1 }])')
+  expect(notes).toEqual([{ line: 5, message: expect.stringContaining('assert.isTrue') }])
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  writeFileSync(join(dir, 'chai.intent.ts'), code.replace(/^.*isTrue.*\n/m, ''))
+  const run = await runEvents(dir)
+  expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 1, failed: 0 })
+  // A file's own assert (node:assert, chai, a helper) is not Vitest's.
+  expect(transform("import assert from 'node:assert'\ntest('own', () => assert.deepEqual(1, 1))\n", 'own.test.ts').code).toContain('assert.deepEqual(1, 1)')
 })

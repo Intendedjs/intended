@@ -15,7 +15,7 @@ if (values.help || !positionals.length) {
 Converts describe/it/test suites (Mocha, Jest, Vitest, node:test) to Intended.
 Files are rewritten in place and renamed to *.intent.* (a.test.ts → a.intent.ts,
 test/a.js → test/a.intent.js) unless --keep-names is set. Files without suites are
-left alone. Anything that needs a human is printed as a TODO.
+left alone. Anything that needs a human is printed as a TODO; changes worth knowing about as a NOTE.
 
 Mocha: npx @intendedjs/codemod 'test/**/*.js'
 `)
@@ -56,8 +56,8 @@ for (const file of files) {
     if (/\.(ts|mts|tsx)$/.test(file)) convertedTypeScript = true
   }
   process.stdout.write(`convert ${file}${target !== file ? ` → ${target}` : ''}\n`)
-  for (const n of notes) process.stdout.write(`  TODO  ${target}:${n.line}  ${n.message}\n`)
-  todos += notes.length
+  for (const n of notes) process.stdout.write(`  ${n.info ? 'NOTE' : 'TODO'}  ${target}:${n.line}  ${n.message}\n`)
+  todos += notes.filter((n) => !n.info).length
 }
 if (convertedTypeScript) {
   // Like the input globs and Intended itself, config paths are relative to the working directory.

@@ -25,6 +25,7 @@ After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `inte
 | `it.each` / `test.each` tables (arrays, `as const` constants in the file, template tables) | `intent.each`. Object rows stay as they are; array and primitive rows become `({ value: [a, b] })` / `({ value: n })`. Titles: `$key` stays, `%s`/`%i`/... become `$value.0`, `$value.1`, ..., `%#` and `$#` become `$index` |
 | `require('mocha')`, framework imports | removed; `require('intended')` in CommonJS files, `import` otherwise |
 | Chai, `node:assert`, `expect` from Jest/Vitest | kept. Failures show expected, actual and a diff |
+| Vitest's `assert` (global or imported from `vitest`, Chai's API) | `node:assert`, with `deepEqual` as `deepStrictEqual`. Methods that mean something else in Node (`throws`, `include`, `isTrue`, ...) are TODOs |
 | `vi.fn()` / `jest.fn(impl)`, `spyOn(object, 'method')` | `t.mock.fn(...)`, `t.mock.method(...)` inside converted tests and per-test hooks. Module/suite-level `fn` uses an imported `mock` from `node:test` |
 | `fn().mockImplementation(f)` / `.mockReturnValue(v)` / `.mockResolvedValue(v)` / `.mockRejectedValue(e)` | a Node mock with the corresponding implementation. Values are captured at creation, including objects and mutable variables |
 | Standalone `spy.mockImplementation(f)`, `spy.mockReturnValue(v)`, `spy.mockClear()` | `spy.mock.mockImplementation(...)`, `spy.mock.resetCalls()` |
@@ -34,7 +35,7 @@ After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `inte
 | Vitest's `useFakeTimers({ toFake: ['Date'] })` and numeric / `new Date(...)` `setSystemTime` with that clock | Date-only Node timers and `.setTime(milliseconds)` |
 | `restoreAllMocks()` when no `fn` implementation was changed | `t.mock.restoreAll()` |
 | `spyOn(obj, 'm').mockReturnValue(v)` (and `mockImplementation`, `mockResolvedValue`, `mockRejectedValue`) | `t.mock.method(obj, 'm', impl)`, restored when the intent ends |
-| Empty or repeated test titles in one suite | `'untitled'`, `'title (2)'`, with a note: Intended ids come from titles |
+| Empty or repeated test titles in one suite | `'untitled'`, `'title (2)'`, printed as a NOTE (not a TODO): Intended ids come from titles |
 
 These rules apply to imported or global `vi` and `jest`, including named import aliases and CommonJS destructuring. Test functions and per-test hooks receive Intended's tools as a second argument; callback-style tests keep their `done` argument. Module-level functions use a global tracker cleanup registered before each intent. Declaration-time method mocks and timers are left as inert TODOs: Intended discovers multiple files before running intents, so an intent cleanup would be too late to isolate those side effects. Move them into `beforeEach` to get per-intent isolation. Node timers cover the listed APIs, including their clear functions, but do not fake Vitest/Jest's additional clocks such as `performance` or `hrtime`.
 

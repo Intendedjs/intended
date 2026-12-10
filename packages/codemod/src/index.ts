@@ -1,8 +1,10 @@
 import ts from 'typescript'
 import { convertMocks } from './mocks.ts'
 import { convertSnapshots } from './snapshots.ts'
+import { convertAssert } from './assert.ts'
 
-export type Note = { line: number; message: string }
+/** `info` notes report a change that needs no action; the rest are TODOs. */
+export type Note = { line: number; message: string; info?: true }
 export type Result = { code: string; notes: Note[]; changed: boolean }
 
 const FRAMEWORKS = new Set(['vitest', '@jest/globals', 'mocha', 'node:test', 'bun:test'])
@@ -37,10 +39,11 @@ export function transform(source: string, fileName = 'file.ts'): Result {
   const typed = /\.[cm]?tsx?$/.test(fileName)
   const mocks = convertMocks(sf)
   const snapshots = convertSnapshots(sf)
+  const chai = convertAssert(sf)
   // Expression-level rewrites inside test bodies; each body carries the ones within it.
-  const leafEdits = [...mocks.edits, ...snapshots.edits]
+  const leafEdits = [...mocks.edits, ...snapshots.edits, ...chai.edits]
   const edits: Edit[] = []
-  const notes: Note[] = [...mocks.notes, ...snapshots.notes]
+  const notes: Note[] = [...mocks.notes, ...snapshots.notes, ...chai.notes]
   const used = new Set<string>()
   const envNames = new Set<string>()
   const counters: Record<string, number> = {}
@@ -312,7 +315,7 @@ export function transform(source: string, fileName = 'file.ts'): Result {
     for (let i = 2; titles.has(`${path}::${text}`); i++) text = `${title.text || 'untitled'} (${i})`
     titles.add(`${path}::${text}`)
     if (text === title.text) return title.getText(sf)
-    note(title, `test title ${JSON.stringify(title.text)} ${title.text ? 'repeats an earlier one' : 'is empty'}; renamed to ${JSON.stringify(text)} because Intended ids come from titles`)
+    notes.push({ line: lineOf(title), message: `test title ${JSON.stringify(title.text)} ${title.text ? 'repeats an earlier one' : 'is empty'}; renamed to ${JSON.stringify(text)} because Intended ids come from titles`, info: true })
     return `'${text.replace(/[\\']/g, (c) => `\\${c}`)}'`
   }
   const emitIntent = (call: ts.CallExpression, target: ts.Node, head: string, titleText: string, opts: string, fn: Fn, body: string, stack: Suite[]) => {
@@ -454,7 +457,8 @@ export function transform(source: string, fileName = 'file.ts'): Result {
   const names = [...used].sort()
   const importLine = cjs ? `const { ${names.join(', ')} } = require('intended')` : `import { ${names.join(', ')} } from 'intended'`
   const mockImport = cjs ? `const { mock${mocks.globalName === 'mock' ? '' : `: ${mocks.globalName}`} } = require('node:test')` : `import { mock${mocks.globalName === 'mock' ? '' : ` as ${mocks.globalName}`} } from 'node:test'`
-  const header = [importLine, ...(mocks.global ? [mockImport] : []), ...root.decls].join('\n')
+  const assertImport = cjs ? "const assert = require('node:assert')" : "import assert from 'node:assert'"
+  const header = [importLine, ...(chai.used ? [assertImport] : []), ...(mocks.global ? [mockImport] : []), ...root.decls].join('\n')
   edits.push({ start: insertAt, end: insertAt, text: insertAt ? `\n${header}` : `${header}\n` })
   edits.push(...leafEdits.filter((m) => !edits.some((e) => e.start <= m.start && e.end >= m.end)))
 
