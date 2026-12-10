@@ -138,5 +138,5 @@ Intended is a good fit for Node code: libraries, services, APIs and browser flow
 - **Your tests need bundler plugins, CSS imports or Vue/Svelte single-file compilation.** [JSX and DOM component tests](configuration.md#jsx-and-dom-component-tests) run directly with TypeScript and jsdom or happy-dom. Bundler-specific transforms still need precompiled components or testing the real page with `@intendedjs/playwright`.
 - **Your imports depend on a bundler plugin.** Vite plugins do not run. Aliases work with `alias` (the codemod copies tsconfig `paths`), extensionless imports with `resolveExtensions`, and `enum` with `transformTypes` (see [Configuration](configuration.md)).
 - **You cannot use Node 22.18 or later.** Intended needs its built-in TypeScript support.
-- **Your code under test is CommonJS and you mock its modules.** `mockImport` loads ES modules; `require` keeps one copy of each file, so its imports cannot be swapped.
+- **Your CommonJS mocks need dynamic `import()`, explicit `createRequire`, or `require` of local ES modules.** [`mockImport`](writing-intents.md#module-mocks) isolates ordinary CommonJS `require` graphs, but those mixed-loader paths do not inherit its mocks.
 - **You need a stable 1.0 API today.** Intended is pre-release, and the API may still change.

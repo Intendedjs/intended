@@ -48,8 +48,10 @@ intent('each call is its own generation, also inside an intent', async () => {
 intent('stack traces name the file without the generation tag', () => {
   cart.fail()
 })
-intent('CommonJS, whose require calls cannot be mocked, is a clear error', async () => {
-  await expect(mockImport('./src/legacy.cjs', {})).rejects.toThrow('mockImport loads ES modules only;')
+intent('CommonJS requires see the generation mocks', async () => {
+  const legacy = await mockImport('./src/legacy.cjs', { './src/db-cjs.cjs': { load: () => 'mocked cjs' } })
+  expect(legacy.load()).toBe('mocked cjs')
+  expect(legacy.default.load()).toBe('mocked cjs')
 })
 intent('a missing file is a clear error', async () => {
   await expect(mockImport('./src/nope.ts', {})).rejects.toThrow("mockImport: cannot find './src/nope.ts'")
@@ -75,7 +77,7 @@ for (const pool of ['threads', 'processes'] as const) {
         'entries of one call share their dependencies, apart from the real ones': 'passed',
         'each call is its own generation, also inside an intent': 'passed',
         'stack traces name the file without the generation tag': 'failed',
-        'CommonJS, whose require calls cannot be mocked, is a clear error': 'passed',
+        'CommonJS requires see the generation mocks': 'passed',
         'a missing file is a clear error': 'passed',
       })
       const stack = ends.find((e) => e.status === 'failed')!.error!.stack!

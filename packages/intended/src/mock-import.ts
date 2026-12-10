@@ -1,4 +1,5 @@
-import { isBuiltin, registerHooks } from 'node:module'
+import { createRequire, isBuiltin, Module, registerHooks } from 'node:module'
+import { sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { aliasFile, extensionCandidates, isFile } from './resolve.ts'
 import { parseFrames, isUserFrame } from './stack.ts'
@@ -19,9 +20,11 @@ const REAL = 'intended-real:'
 /** Generation id → (module key → exports). Keys are file URLs without a query, `node:` built-ins, or bare specifiers. */
 type Table = Map<string, Map<string, Record<string, unknown>>>
 // On globalThis, so the hooks (registered by the worker) and mockImport (possibly from another copy of the package) share it.
-const shared = globalThis as { [k: symbol]: { table: Table; next: number } | undefined }
+type CommonJsModule = Module & { load(file: string): void }
+type CommonJsCache = NodeJS.Require['cache']
+const shared = globalThis as { [k: symbol]: { table: Table; next: number; commonjs: Map<string, CommonJsCache>; commonjsExports: Map<string, unknown> } | undefined }
 const KEY = Symbol.for('intended.moduleMocks')
-const state = (shared[KEY] ??= { table: new Map(), next: 0 })
+const state = (shared[KEY] ??= { table: new Map(), next: 0, commonjs: new Map(), commonjsExports: new Map() })
 
 const withoutQuery = (url: string) => {
   const u = new URL(url)
@@ -29,6 +32,68 @@ const withoutQuery = (url: string) => {
 }
 const builtinKey = (specifier: string) => (isBuiltin(specifier) ? (specifier.startsWith('node:') ? specifier : `node:${specifier}`) : undefined)
 const isPath = (specifier: string) => /^(\.\.?\/|\/|file:)/.test(specifier)
+
+/** Export aliases handle reserved words and names that are not JavaScript identifiers. */
+function namespaceSource(read: string, keys: string[], commonjs = false): string {
+  const names = keys.filter(name => name !== 'default')
+  return [
+    `const value = ${read}`,
+    ...names.map((name, i) => `const e${i} = value[${JSON.stringify(name)}]; export { e${i} as ${JSON.stringify(name)} }`),
+    `export default ${commonjs ? 'value' : "('default' in value ? value.default : value)"}`,
+  ].join('\n')
+}
+
+// Node's generated require captures this cache. Swaps are synchronous and always restored.
+const loader = Module as typeof Module & { _cache: CommonJsCache }
+const ordinaryCache = createRequire(import.meta.url).cache
+let loadingCommonJs = 0
+function withCache<T>(cache: CommonJsCache, fn: () => T): T {
+  const previous = loader._cache
+  loader._cache = cache
+  try { return fn() } finally { loader._cache = previous }
+}
+
+function commonJs(gen: string, file: string, parent?: Module): unknown {
+  let cache = state.commonjs.get(gen)
+  if (!cache) state.commonjs.set(gen, cache = Object.create(null) as CommonJsCache)
+  const existing = cache[file]
+  if (existing) {
+    if (parent && !parent.children.includes(existing)) parent.children.push(existing)
+    return existing.exports
+  }
+  const mod = new Module(file, parent) as CommonJsModule
+  const require = createRequire(file)
+  const mocks = state.table.get(gen)!
+  const replacement = (key: string) => {
+    const value = mocks.get(key)!
+    return Object.keys(value).length === 1 && 'default' in value ? value.default : value
+  }
+  mod.require = (specifier: string) => {
+    const aliased = aliasFile(specifier)
+    const bare = builtinKey(specifier) ?? (!aliased && !isPath(specifier) ? specifier : undefined)
+    if (bare && mocks.has(bare)) return replacement(bare)
+    const resolved = require.resolve(aliased ?? specifier)
+    const key = builtinKey(resolved) ?? pathToFileURL(resolved).href
+    if (mocks.has(key)) return replacement(key)
+    if (isBuiltin(resolved) || resolved.includes(`${sep}node_modules${sep}`) || resolved.endsWith('.node')) {
+      return withCache(ordinaryCache, () => require(aliased ?? specifier))
+    }
+    return commonJs(gen, resolved, mod)
+  }
+  // Cache before evaluation: cycles must receive this partially initialized exports object.
+  cache[file] = mod
+  try {
+    loadingCommonJs++
+    withCache(cache, () => mod.load(file))
+    return mod.exports
+  } catch (error) {
+    delete cache[file]
+    if (parent) parent.children = parent.children.filter(child => child !== mod)
+    throw error
+  } finally {
+    loadingCommonJs--
+  }
+}
 
 /** Registered once per worker, after the extension hooks, so resolution inside a generation uses them. */
 export function registerModuleMocks() {
@@ -60,9 +125,21 @@ export function registerModuleMocks() {
     load(url, context, nextLoad) {
       if (!url.startsWith(MOCK_DIR)) {
         const result = nextLoad(url, context)
-        // require() keeps one copy per file and does not pass the tag on, so CommonJS would silently stay real.
-        if (result.format?.startsWith('commonjs') && url.startsWith('file:') && new URL(url).searchParams.has(TAG)) {
-          throw new Error(`mockImport loads ES modules only; ${fileURLToPath(url)} is CommonJS, so its imports cannot be mocked`)
+        if (url.startsWith('file:') && !url.includes('/node_modules/')) {
+          if (loadingCommonJs && result.format?.startsWith('module')) {
+            throw new Error(`mockImport: CommonJS cannot require a local ES module in a mock generation (${fileURLToPath(url)}); mock that dependency explicitly or use an ESM version of the code under test`)
+          }
+          const gen = new URL(url).searchParams.get(TAG)
+          if (!loadingCommonJs && gen && result.format?.startsWith('commonjs')) {
+            const file = fileURLToPath(url)
+            const value = commonJs(gen, file)
+            state.commonjsExports.set(url, value)
+            const read = `globalThis[Symbol.for('intended.moduleMocks')].commonjsExports.get(${JSON.stringify(url)})`
+            return {
+              format: 'module', shortCircuit: true,
+              source: `${namespaceSource(read, Object.keys(Object(value)), true)}\n//# sourceURL=file:///intended-commonjs/${gen}/${Buffer.from(file).toString('base64url')}`,
+            }
+          }
         }
         return result
       }
@@ -71,13 +148,7 @@ export function registerModuleMocks() {
       const exports = state.table.get(gen)?.get(key)
       if (!exports) throw new Error(`mockImport: generation ${gen} is gone`)
       const read = `globalThis[Symbol.for('intended.moduleMocks')].table.get(${JSON.stringify(gen)}).get(${JSON.stringify(key)})`
-      const names = Object.keys(exports).filter((name) => name !== 'default' && /^[A-Za-z_$][\w$]*$/.test(name))
-      const source = [
-        `const mock = ${read}`,
-        ...names.map((name) => `export const ${name} = mock[${JSON.stringify(name)}]`),
-        // Without a default, the default import is the whole mock, as CommonJS interop gives module.exports.
-        `export default ('default' in mock ? mock.default : mock)`,
-      ].join('\n')
+      const source = namespaceSource(read, Object.keys(exports))
       return { format: 'module', source, shortCircuit: true }
     },
   })

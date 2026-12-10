@@ -9,3 +9,4 @@
 | [0005](0005-node-22-type-stripping.md) | Require Node 22.18+ and use native type stripping |
 | [0006](0006-module-mocks-by-generation.md) | Module mocks load the code under test in a fresh generation |
 | [0007](0007-jsx-and-dom.md) | JSX transforms and isolated DOM files |
+| [0008](0008-commonjs-module-mocks.md) | CommonJS module mocks use generation-scoped require caches |

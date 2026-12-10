@@ -25,6 +25,7 @@ reporters.ts  cache.ts       @intendedjs/mcp   your tool
 | `worker.ts` | Worker entry. Imports files on demand (each once), answers `discover` with metadata, runs batches, handles retries and `--repeat`, attributes output to intents with `AsyncLocalStorage`, and routes uncaught errors to running intents. |
 | `pool.ts` | `WorkerHandle`: one message interface over `worker_threads` and `child_process.fork`. |
 | `api.ts` | The coordinator: config, file discovery, filters, sharding, batch building (isolation, concurrency, serial tag, longest first, seeded shuffle), dispatch, hard deadlines, crash replacement, bail, run environments, caches. Exposes `run()`, `list()`, `intentFiles()`. |
+| `mock-import.ts` | Generation-tagged ESM imports and generation-scoped native CommonJS modules and require caches, with shared package dependencies and mock namespaces. |
 | `jsx.ts`, `dom.ts` | Lazy TypeScript JSX transforms with source maps; user-installed DOM implementations and browser globals. DOM files use fresh workers so libraries capture the correct document. |
 | `env.ts` | `defineEnvironment` with `run`, `worker` and `intent` scopes; `artifactPath`. |
 | `reporters.ts` | `compact`, `tree`, `ndjson`, `junit`, and `renderSpec`. Pure event consumers. |
