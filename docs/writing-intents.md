@@ -71,7 +71,7 @@ feature('Checkout', () => {
 })
 ```
 
-`tags` are strings you select with `--tag` and skip with `--exclude-tag`. `timeout` overrides the config for this intent, in milliseconds.
+`tags` are strings you select with `--tag` and skip with `--exclude-tag`. `timeout` overrides the config for this intent, in milliseconds. `retries` overrides the configured extra-attempt budget; `0` disables retries for this intent.
 
 The id is the file, the feature names, and the title, joined so a person can read it:
 
@@ -183,10 +183,12 @@ The second argument is the same for every step:
 | Field | Use |
 | --- | --- |
 | `t.id`, `t.title`, `t.attempt` | The intent id, its title, and the 1-based attempt (`--retries`, `--repeat`). |
-| `t.signal` | Aborted when the intent times out. Pass it to `fetch` and other cancelable work. |
+| `t.signal` | Aborted when the intent is skipped or times out. Pass it to `fetch` and other cancelable work. |
 | `t.worker` | `{ index, port }`. `port` is `basePort + index * 10` (default base 40000). |
 | `t.namespace` | Unique per attempt. Put it in emails, schema names and tenant ids so parallel intents do not collide. |
 | `t.random()` | A float in `[0, 1)`. The same `--seed` and intent id produce the same sequence. |
+| `t.skip()` | Stop this intent as skipped, abort its signal and block remaining steps. Cleanups still run. |
+| `t.retries()` / `t.retries(n)` | Read or change this intent's retry budget. Changes persist across its retry attempts. |
 | `t.cleanup(fn)` | Runs after the intent, last registered first, including on failure. `fn` receives `{ status }`. |
 | `t.attach(name, path, contentType?)` | Adds a file to the intent result. Reporters and `get_failure` can show it. |
 | `t.mock` | Node's `node:test` mock tracker, private to this intent. Restored after cleanups. |
@@ -204,7 +206,13 @@ import { artifactPath } from 'intended'
 })
 ```
 
-### Mocks and time
+### Runtime skip and retries
+
+Call `t.skip()` when a prerequisite is unavailable at runtime. It throws a control signal and aborts `t.signal`; do not catch it as an application error. The current step is skipped and later steps are blocked. Registered cleanups receive the skipped status. An earlier failure or a failing cleanup still makes the intent fail. Skip and retry controls are only available during steps, including per-intent setup, not during cleanup.
+
+Use `{ retries: n }` to override config/CLI retries for one intent, or `t.retries(n)` to change the budget while it runs. Counts must be nonnegative safe integers and represent additional attempts. `t.retries()` returns the current budget. A runtime change persists into the next attempt; reducing it below attempts already used stops further retries. A retry that ends by skipping is reported as skipped. `--repeat` controls the number of repetitions independently, and debugging disables retries.
+
+## Mocks and time
 
 ```ts
 intent('a retry waits a second')

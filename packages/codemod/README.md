@@ -17,6 +17,9 @@ After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `inte
 | `before` / `beforeAll` / `suiteSetup`, `after` / `afterAll` / `suiteTeardown` | a worker-scoped environment per suite, `.given(suiteHooks1)` |
 | `beforeEach` / `setup`, `afterEach` / `teardown` | a reusable `step` running outer hooks first, with `afterEach` as cleanups (inner first) |
 | `this.timeout(n)` in a test or suite, or a numeric 3rd argument | `{ timeout: n }`, inherited by nested intents |
+| `this.skip()` in a function test or `beforeEach` | `t.skip()`: report skipped, stop execution and run registered cleanup/entered-suite `afterEach` hooks |
+| `this.retries(n)` / `this.retries()` in a function test | `t.retries(n)` / `t.retries()`, preserving runtime conditions and changes across attempts |
+| Suite `this.retries(n)` setters | A declaration-order budget copied into each intent's `{ retries }`, inherited by nested suites. Expressions are evaluated once where the setter ran |
 | `this.slow(n)` | removed |
 | `done` callbacks | a promise |
 | Shared `this` (`this.user = ...` in a hook, read in a test) | a per-suite object (`mochaThis1`) that tests and hooks are bound to. Nested suites inherit from their parent's, as in Mocha. TypeScript functions get a `this: any` parameter |
@@ -61,8 +64,7 @@ Mappings follow [Node 22's MockTracker, MockFunctionContext and MockTimers APIs]
 Reported as TODOs, because they cannot be converted safely:
 
 - `.each` tables that take a `done` callback, and `describe.each` with a template table or a title that is not a string literal
-- `this.skip()` (becomes `return`, so the intent passes instead of skipping)
-- `this.retries()` (use `--retries`)
+- `this.skip()` in worker hooks or `afterEach`, retry controls in hooks, suite retry getters, control-method return-value chains and arrow callbacks using Mocha `this`: migrate these lifetimes explicitly
 - `this.currentTest` / `this.test` (Mocha's runtime objects)
 - `this` inside an arrow function (it is the suite's, not the test context)
 - Module/suite/worker-scoped method mocks and timers: move them into `beforeEach` or an intent using `t.mock`
@@ -80,6 +82,8 @@ Reported as TODOs, because they cannot be converted safely:
 - Any other `vi.*` / `jest.*` member, extracted framework object or unknown spy metadata: use the Node mock API explicitly
 
 Differences to know:
+
+- Converted Mocha retries use nonnegative integer budgets. Each attempt reruns per-intent setup and cleanup. Intended reports a pass after a failure as `flaky`; a final runtime skip remains skipped. Worker-scoped hooks are not retried. Runtime skip aborts the intent signal; previously failed steps and cleanup failures still fail the intent.
 
 - Files using mock metadata, once queues, `mockReset`, `mockRestore` or `resetAllMocks` get private metadata/implementation/descriptor helpers around Node spies. Their bulk clear/reset/restore operations cover mocks created in that converted file and its automocked exports; factories in other files or external mock registries need manual migration. Standalone calls and expression-body tests/hooks are supported; reset return-value chaining remains a TODO. A clear preserves queued once implementations; reset/restore discard them. Result metadata records promise objects as returns rather than waiting for settlement. Cleanup restores shared initial implementations and method descriptors after `afterEach`, including on failure.
 

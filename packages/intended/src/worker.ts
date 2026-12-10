@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { loadConfig } from './config.ts'
 import { startCoverage, takeCoverage, type RawCoverage } from './coverage.ts'
 import { SnapshotMatcher, type SnapshotReport } from './snapshots.ts'
-import { registry, toMeta, type IntentDef } from './dsl.ts'
+import { SKIP, registry, toMeta, type IntentDef } from './dsl.ts'
 import { runtime, teardownWorkerEnvironments } from './env.ts'
 import { FAILING, type IntentMeta, type RunEvent, type Status, type Unversioned } from './events.ts'
 import { executeIntent, toErrorInfo, type Running } from './execute.ts'
@@ -115,6 +115,7 @@ for (const stream of ['stdout', 'stderr'] as const) {
 }
 
 const onFatal = (error: unknown) => {
+  if (error === SKIP) return
   if (running.size === 0) {
     emit({ type: 'log', stream: 'stderr', text: `uncaught error outside any intent: ${error instanceof Error ? error.stack : String(error)}\n`, worker: init?.index ?? -1 })
     return
@@ -193,11 +194,12 @@ async function discover(files: string[]) {
 /** All attempts agree: their status. Mixed pass and fail: flaky. */
 function aggregate(outcomes: Status[]): Status {
   const failing = outcomes.filter((s) => FAILING.has(s)).length
-  return failing === 0 || failing === outcomes.length ? outcomes.at(-1)! : 'flaky'
+  return outcomes.at(-1) !== 'skipped' && failing > 0 && outcomes.includes('passed') ? 'flaky' : outcomes.at(-1)!
 }
 
 async function runIntent(def: IntentDef) {
-  const max = init.repeat > 1 ? init.repeat : init.retries + 1
+  let retryLimit = def.retries ?? init.retries
+  let max = init.repeat > 1 ? init.repeat : init.debug ? 1 : retryLimit + 1
   const outcomes: Status[] = []
   for (let attempt = 1; attempt <= max; attempt++) {
     runningIds.add(def.id)
@@ -211,15 +213,18 @@ async function runIntent(def: IntentDef) {
         attempt,
         worker: { index: init.index, port: init.port },
         defaultTimeout: init.timeout,
+        retryLimit,
         ...(init.debug ? { debug: true } : {}),
         emit,
         ...(redact ? { redact } : {}),
       },
       running,
     )).finally(() => runningIds.delete(def.id))
+    retryLimit = result.retries ?? retryLimit
+    max = init.repeat > 1 ? init.repeat : init.debug ? 1 : retryLimit + 1
     outcomes.push(result.status)
     const failing = FAILING.has(result.status)
-    const final = init.repeat > 1 ? attempt === max : !failing || attempt === max
+    const final = init.repeat > 1 ? attempt === max : !failing || attempt >= max
     const status = final ? aggregate(outcomes) : result.status
     emit({
       type: 'intent:end',

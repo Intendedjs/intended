@@ -50,6 +50,8 @@ export interface IntentMeta {
   mode: 'run' | 'only' | 'skip' | 'todo'
   concurrent: boolean
   timeout?: number
+  /** Per-intent retry budget, overriding config/CLI defaults. */
+  retries?: number
   steps: StepMeta[]
 }
 

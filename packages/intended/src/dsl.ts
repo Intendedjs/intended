@@ -12,7 +12,7 @@ export interface Tools {
   readonly title: string
   /** 1-based attempt number (retries and --repeat). */
   readonly attempt: number
-  /** Aborted when the intent times out. Pass it to fetch, Playwright, timers and so on. */
+  /** Aborted when the intent is skipped or times out. Pass it to fetch, Playwright, timers and so on. */
   readonly signal: AbortSignal
   /** Worker index (0-based) and a per-worker port range start (basePort + index × 10). */
   readonly worker: { readonly index: number; readonly port: number }
@@ -20,6 +20,11 @@ export interface Tools {
   readonly namespace: string
   /** Seeded PRNG in [0, 1). Same seed and intent ID give the same sequence. */
   random(): number
+  /** Stop this intent as skipped. Registered cleanups still run. */
+  skip(): never
+  /** Read or change the retry budget for this intent (additional attempts after failure). */
+  retries(): number
+  retries(count: number): void
   /** Register teardown. Runs LIFO after the intent ends, whatever happened. */
   cleanup(fn: (outcome: { status: Status }) => unknown): void
   /** Attach a file (trace, screenshot, log) to this intent's result. */
@@ -128,6 +133,8 @@ export interface AfterThen<C> {
 }
 
 export interface IntentOptions {
+  /** Override the configured retry budget. Zero disables retries for this intent. */
+  retries?: number
   tags?: string[]
   /** Intent timeout in ms (default 5000 or config `timeout`). */
   timeout?: number
@@ -161,6 +168,8 @@ interface Registry {
    */
   loading?: string
 }
+
+export const SKIP = Symbol.for('intended.skip')
 
 const KEY = Symbol.for('intended.registry')
 const g = globalThis as { [KEY]?: Registry }
@@ -289,6 +298,8 @@ type Mode = IntentMeta['mode']
 type Body = StepFn<{}, unknown>
 
 function declare(mode: Mode, concurrent: boolean, title: string, options: IntentOptions = {}, extraId = ''): IntentDef {
+  const retries = options.retries
+  if (retries !== undefined && (!Number.isSafeInteger(retries) || retries < 0)) throw new DeclarationError('intent retries must be a nonnegative safe integer')
   if (typeof title !== 'string' || !title.trim()) throw new DeclarationError('intent() needs a non-empty title')
   const loc = userLocation(new Error().stack, registry.root) ?? 'unknown:0:0'
   const file = registry.loading ?? loc.replace(/:\d+:\d+$/, '')
@@ -307,6 +318,7 @@ function declare(mode: Mode, concurrent: boolean, title: string, options: Intent
     mode,
     concurrent,
     ...(options.timeout ? { timeout: options.timeout } : {}),
+    ...(retries !== undefined ? { retries: retries } : {}),
     steps: [],
   }
   registry.intents.set(id, def)

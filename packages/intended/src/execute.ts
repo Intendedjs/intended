@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import type { MockTracker } from 'node:test'
 import { stripVTControlCharacters } from 'node:util'
 import type { Artifact, ErrorInfo, RunEvent, Status, Unversioned } from './events.ts'
-import { fnv1a, type IntentDef, type StepDef, type Tools } from './dsl.ts'
+import { SKIP, fnv1a, type IntentDef, type StepDef, type Tools } from './dsl.ts'
 import { diffLines } from './diff.ts'
 import { pretty, short, snapshot, type Redact } from './format.ts'
 import { seededRandom } from './random.ts'
@@ -25,6 +25,7 @@ export interface ExecOptions {
   seed: number
   attempt: number
   worker: { index: number; port: number }
+  retryLimit?: number
   defaultTimeout: number
   /** Debugging (`--inspect`): intent and step timeouts are ignored; `defaultTimeout` is effectively infinite. */
   debug?: boolean
@@ -61,7 +62,7 @@ export function rerunCommand(id: string): string {
   return `intended run --id '${id.replaceAll("'", `'\\''`)}'`
 }
 
-export async function executeIntent(def: IntentDef, opts: ExecOptions, running: Set<Running>): Promise<{ status: Status; durationMs: number; error?: ErrorInfo; artifacts: Artifact[]; context?: unknown }> {
+export async function executeIntent(def: IntentDef, opts: ExecOptions, running: Set<Running>): Promise<{ status: Status; durationMs: number; error?: ErrorInfo; artifacts: Artifact[]; context?: unknown; retries?: number }> {
   const started = performance.now()
   const { emit, attempt } = opts
   emit({ type: 'intent:start', id: def.id, title: def.title, file: def.file, worker: opts.worker.index, attempt })
@@ -78,6 +79,16 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
 
   const cleanups: Array<(outcome: { status: Status }) => unknown> = []
   const artifacts: Artifact[] = []
+  let active = true
+  let retryLimit = opts.retryLimit ?? def.retries ?? 0
+  function retries(): number
+  function retries(count: number): void
+  function retries(count?: number): number | void {
+    if (!active) throw new Error('t.retries() is only available during intent steps')
+    if (arguments.length === 0) return retryLimit
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new RangeError('retries must be a nonnegative safe integer')
+    retryLimit = count
+  }
   const tools: Tools = {
     id: def.id,
     title: def.title,
@@ -86,6 +97,13 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
     worker: opts.worker,
     namespace: `ns${fnv1a(`${opts.runId}|${def.id}|${attempt}`)}`,
     random: seededRandom(Number.parseInt(fnv1a(`${opts.seed}|${def.id}|${attempt}`), 36)),
+    skip: () => {
+      if (!active) throw new Error('t.skip() is only available during intent steps')
+      if (controller.signal.aborted) throw controller.signal.reason
+      controller.abort(SKIP)
+      throw SKIP
+    },
+    retries,
     cleanup: (fn) => void cleanups.push(fn),
     attach: (name, path, contentType) => void artifacts.push({ name, path, ...(contentType ? { contentType } : {}) }),
     get mock() {
@@ -124,7 +142,9 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
           ctx = merge(ctx, value, cleanups, mark)
         }
       } catch (err) {
-        if (s.catching && !controller.signal.aborted) {
+        if (controller.signal.reason === SKIP) {
+          stepStatus = 'skipped'
+        } else if (s.catching && !controller.signal.aborted) {
           ctx = merge(ctx, { error: err }, cleanups, mark)
         } else {
           const reason = controller.signal.aborted ? controller.signal.reason : err
@@ -132,6 +152,11 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
           stepError = toErrorInfo(reason, opts.root)
         }
       }
+    }
+    if (controller.signal.reason === SKIP && stepStatus !== 'blocked') stepStatus = 'skipped'
+    if (stepStatus === 'skipped') {
+      if (status === 'passed') status = 'skipped'
+      blocked = true
     }
     if (stepStatus === 'timeout' || stepStatus === 'failed') {
       if (status !== 'timeout') status = stepStatus
@@ -153,6 +178,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
     })
   }
 
+  active = false
   realClearTimeout(timer)
   running.delete(handle)
   const plural = (n: number) => `${n} assertion${n === 1 ? '' : 's'}`
@@ -167,7 +193,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
     try {
       await withTimeout(Promise.resolve().then(() => fn({ status })), timeoutMs, 'cleanup')
     } catch (err) {
-      if (status === 'passed') status = 'failed'
+      if (status === 'passed' || status === 'skipped') status = 'failed'
       error ??= { ...toErrorInfo(err, opts.root), message: `cleanup failed: ${err instanceof Error ? err.message : String(err)}` }
     }
   }
@@ -177,6 +203,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
 
   return {
     status,
+    retries: retryLimit,
     durationMs: Math.round(performance.now() - started),
     artifacts,
     ...(error ? { error } : {}),

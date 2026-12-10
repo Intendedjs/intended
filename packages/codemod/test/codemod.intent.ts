@@ -109,8 +109,8 @@ intent('a Vitest suite converts to intents that run')
   .and('a table with a done callback is flagged, not silently dropped', ({ result }) => {
     expect(result.code).toContain('/* TODO(intended): it.each is not converted: the test takes a done callback: make it async.')
     // The note counts lines of the converted file, where it points at the commented-out table.
-    expect(result.notes).toEqual([{ line: 53, message: 'it.each was not converted: the test takes a done callback: make it async' }])
-    expect(result.code.split('\n')[52]).toBe("it.each([1, 2])('waits for %i', (n, done) => setTimeout(done, n))")
+    expect(result.notes).toEqual([{ line: 54, message: 'it.each was not converted: the test takes a done callback: make it async' }])
+    expect(result.code.split('\n')[53]).toBe("it.each([1, 2])('waits for %i', (n, done) => setTimeout(done, n))")
   })
   .and('the converted suite passes', ({ run }) => {
     expect(run.code).toBe(0)
@@ -177,7 +177,7 @@ intent('a Mocha suite behaves the same before and after conversion')
   })
   .and('a skipped suite skips its intents', ({ result }) => expect(result.code).toContain("intent.skip('redeems a card'"))
 
-intent('Mocha this.skip, this.retries and this.currentTest are reported')
+intent('Mocha this.skip and this.retries use intent tools; this.currentTest stays a note')
   .when('converting tests that use them', () =>
     transform(
       [
@@ -188,9 +188,9 @@ intent('Mocha this.skip, this.retries and this.currentTest are reported')
       'x.js',
     ),
   )
-  .then('skip becomes return', ({ code }) => expect(code).toContain('if (process.env.CI) return'))
-  .and('each one is a note', ({ notes }) =>
-    expect(notes.map((n) => n.message.split(' ')[0])).toEqual(['this.skip()', 'this.retries()', 'this.currentTest']),
+  .then('skip uses tools', ({ code }) => expect(code).toContain('if (process.env.CI) t.skip()'))
+  .and('only the unsupported runtime object is a note', ({ notes }) =>
+    expect(notes.map((n) => n.message.split(' ')[0])).toEqual(['this.currentTest']),
   )
 
 intent('a failing Chai assertion shows expected, actual and a diff')

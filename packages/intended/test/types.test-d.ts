@@ -170,3 +170,14 @@ automaticAccount.withdraw.mock.mockImplementation(value => value + 1)
 expectTypeOf(automaticAccount.withdraw(1)).toEqualTypeOf<number>()
 // @ts-expect-error constructor arguments retain their types
 new automatic.Account('wrong')
+
+// Runtime control remains a service; its calls do not add context fields.
+intent('runtime control types', { retries: 2 }).given('tools', (_, t) => {
+  expectTypeOf(t.skip).returns.toEqualTypeOf<never>()
+  expectTypeOf(t.retries()).toEqualTypeOf<number>()
+  expectTypeOf(t.retries(0)).toEqualTypeOf<void>()
+  // @ts-expect-error retries takes a number
+  t.retries('2')
+})
+// @ts-expect-error retry options are numbers
+intent('invalid retry option', { retries: '2' }, () => {})

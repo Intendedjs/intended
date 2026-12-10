@@ -28,7 +28,7 @@ Flags win, then the `projects` entry for each `--tag` you passed, then this file
 | `pool` | `threads` | `threads` or `processes`. Use processes when a worker needs its own network, env, or native state. |
 | `workers` | CPU count minus 1, at least 1 | Parallel workers. `serial` forces 1. |
 | `timeout` | `5000` | Per-intent milliseconds. A step timeout is separate, on the step. |
-| `retries` | `0` | Extra attempts after a failure. A pass after a fail is `flaky`. |
+| `retries` | `0` | Default extra attempts after failure. Override with an intent's `{ retries }` or `t.retries(n)` during execution. A pass after a fail is `flaky`. |
 | `maxConcurrency` | `5` | How many `intent.concurrent` intents overlap inside one worker. |
 | `basePort` | `40000` | `t.worker.port` is `basePort + workerIndex * 10`. |
 | `resolveExtensions` | `false` | Resolve extensionless TypeScript imports, `.js`/`.mjs` imports of `.ts`/`.mts` files, and folders with `index.ts`. |

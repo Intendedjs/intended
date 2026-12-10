@@ -26,7 +26,7 @@ const HOOKS: Record<string, HookKind> = {
 }
 
 type Mode = 'skip' | 'only' | undefined
-type Suite = { labels: string[]; mode: Mode; timeout?: string; env?: string; each?: string; ctx?: string; beforeEach: string[]; afterEach: string[]; decls: string[] }
+type Suite = { labels: string[]; mode: Mode; timeout?: string; retries?: string; env?: string; each?: string; ctx?: string; beforeEach: string[]; afterEach: string[]; decls: string[] }
 type Edit = { start: number; end: number; text: string }
 type Fn = ts.ArrowFunction | ts.FunctionExpression
 
@@ -120,7 +120,7 @@ function transformOnce(source: string, fileName: string, format: string | undefi
   const cjs = !esm && /\brequire\(/.test(source)
 
   /** Mocha `this.x()` calls inside a test or hook body: options, removals, notes. */
-  const thisCalls = (fn: Fn, where: 'test' | 'hook') => {
+  const thisCalls = (fn: Fn, where: 'test' | 'beforeEach' | 'afterEach' | 'worker') => {
     const local: Edit[] = []
     let timeout: string | undefined
     let shared = false
@@ -136,15 +136,24 @@ function transformOnce(source: string, fileName: string, format: string | undefi
         if (stmt && method === 'timeout' && arg && ts.isNumericLiteral(arg)) {
           timeout = arg.text
           local.push({ start: stmt.getFullStart(), end: stmt.getEnd(), text: '' })
-          if (where === 'hook') note(stmt, 'this.timeout() in a hook was removed: hooks share the intent timeout (or set `timeout` in the config)')
+          if (where !== 'test') note(stmt, 'this.timeout() in a hook was removed: hooks share the intent timeout (or set `timeout` in the config)')
         } else if (stmt && method === 'slow') {
           local.push({ start: stmt.getFullStart(), end: stmt.getEnd(), text: '' })
-        } else if (stmt && method === 'retries') {
-          local.push({ start: stmt.getFullStart(), end: stmt.getEnd(), text: '' })
-          note(stmt, 'this.retries() was removed: use --retries or config `retries`')
-        } else if (stmt && method === 'skip' && where === 'test') {
-          local.push({ start: stmt.getStart(sf), end: stmt.getEnd(), text: 'return' })
-          note(stmt, 'this.skip() became `return`: the intent now passes instead of being skipped. Prefer intent.skip or a tag')
+        } else if (method === 'skip' || method === 'retries') {
+          const supported = ts.isFunctionExpression(fn) && ts.isCallExpression(call) && call.expression === access
+            && (method === 'skip' ? (where === 'test' || where === 'beforeEach') && call.arguments.length === 0
+              : where === 'test' && (call.arguments.length === 0 || call.arguments.length === 1 && !!stmt))
+          if (supported) {
+            const tools = mocks.tools.get(fn) ?? mocks.toolName
+            mocks.tools.set(fn, tools)
+            local.push({ start: access.getStart(sf), end: access.getEnd(), text: `${tools}.${method}` })
+          } else {
+            const reason = `this.${method}() needs manual migration in this scope or expression; use per-intent tools/options`
+            note(node, reason)
+            let target: ts.Node = ts.isCallExpression(call) && call.expression === access ? call : access
+            while ((ts.isPropertyAccessExpression(target.parent) || ts.isElementAccessExpression(target.parent) || ts.isCallExpression(target.parent)) && target.parent.expression === target) target = target.parent
+            local.push({ start: target.getStart(sf), end: target.getEnd(), text: `void (${commented(reason, target.getText(sf))} undefined)` })
+          }
         } else if (method === 'currentTest' || method === 'test') {
           note(node, `this.${method} is Mocha's runtime object, which Intended does not have: use the intent title or t.cleanup(({ status }) => ...)`)
         } else if (ts.isFunctionExpression(fn)) {
@@ -218,7 +227,7 @@ function transformOnce(source: string, fileName: string, format: string | undefi
       const fn = stmt.expression.arguments.at(-1)
       if (!kind || !isFn(fn)) continue
       const name = nextName(kind)
-      const { local, shared } = thisCalls(fn, 'hook')
+      const { local, shared } = thisCalls(fn, kind === 'beforeEach' || kind === 'afterEach' ? kind : 'worker')
       edits.push({ start: stmt.getStart(sf), end: stmt.getEnd(), text: `const ${name} = ${fnText(fn, local, shared ? ctxFor(chain) : undefined, false, true)}` })
       if (mocks.tools.has(fn)) toolHooks.add(name)
       ;({ before, after, beforeEach: suite.beforeEach, afterEach: suite.afterEach })[kind].push(name)
@@ -239,29 +248,33 @@ function transformOnce(source: string, fileName: string, format: string | undefi
     // Declarations go first in the suite: intents reference them as they are declared.
     if (bodyStart !== undefined && suite.decls.length) {
       const indent = stmts[0] ? indentOf(stmts[0]) : ''
-      edits.push({ start: bodyStart, end: bodyStart, text: `\n${suite.decls.join('\n').split('\n').map((l) => indent + l).join('\n')}` })
+      edits.push({ start: bodyStart, end: bodyStart, text: `\n${suite.decls.join('\n').split('\n').map((l) => indent + l).join('\n')}\n${indent}` })
     }
   }
 
   const root: Suite = { labels: [], mode: undefined, beforeEach: [], afterEach: [], decls: [] }
   if (mocks.wait) root.decls.push(mocks.wait)
   const toolHooks = new Set<string>()
+  const internalHooks = new Set<string>()
   if (mocks.reset) {
     const setup = nextName('mockResetCleanup')
     root.beforeEach.push(setup)
     toolHooks.add(setup)
+    internalHooks.add(setup)
     root.decls.push(mocks.reset.code, `const ${setup} = (${typed ? `${mocks.contextName}: unknown, t: import('intended').Tools` : `${mocks.contextName}, t`}) => { ${mocks.reset.name}.begin(t) }`)
   }
   if (mocks.stubs) {
     const setup = nextName('stubSetup')
     root.beforeEach.push(setup)
     toolHooks.add(setup)
+    internalHooks.add(setup)
     root.decls.push(mocks.stubs.code, `const ${setup} = (${typed ? `${mocks.contextName}: unknown, t: import('intended').Tools` : `${mocks.contextName}, t`}) => { ${mocks.stubs.name}(t) }`)
   }
   if (mocks.global) {
     const cleanup = nextName('mockCleanup')
     root.beforeEach.push(cleanup)
     toolHooks.add(cleanup)
+    internalHooks.add(cleanup)
     root.decls.push(`const ${cleanup} = (${typed ? `${mocks.contextName}: unknown, t: import('intended').Tools` : `${mocks.contextName}, t`}) => { t.cleanup(() => { ${mocks.globalName}.restoreAll() }) }`)
   }
 
@@ -281,9 +294,10 @@ function transformOnce(source: string, fileName: string, format: string | undefi
     if (lone) suite.decls.push(`const ${suite.each} = step('the beforeEach hooks', (${tools ? `${mocks.contextName}, t` : ''}) => ${invoke(levels[0]!.beforeEach[0]!)})`)
     else {
       const lines = levels.flatMap((s) => [
-        ...s.beforeEach.map((n) => `  await ${invoke(n)}`),
-        // Mocha runs afterEach hooks inner suite first, in declaration order: register LIFO.
+        // Internal cleanup must outlive afterEach; user setup may skip or fail before it finishes.
+        ...s.beforeEach.filter(n => internalHooks.has(n)).map((n) => `  await ${invoke(n)}`),
         ...[...s.afterEach].reverse().map((n) => `  t.cleanup(() => ${invoke(n)})`),
+        ...s.beforeEach.filter(n => !internalHooks.has(n)).map((n) => `  await ${invoke(n)}`),
       ])
       const cleanups = levels.some((s) => s.afterEach.length)
       suite.decls.push(`const ${suite.each} = step('the beforeEach hooks', async (${cleanups || tools ? `${mocks.contextName}, t` : ''}) => {\n${lines.join('\n')}\n})`)
@@ -442,7 +456,8 @@ function transformOnce(source: string, fileName: string, format: string | undefi
     const text = eachTitle(title.text, shape, keys).replaceAll('\\', '\\\\').replaceAll(quote, `\\${quote}`).replaceAll('\n', '\\n')
     const titleText = `${quote}${text}${quote}`
     const ms = timeout ?? (third && ts.isNumericLiteral(third) ? third.text : undefined) ?? parent.timeout
-    const opts = ms ? `, { timeout: ${ms} }` : ''
+    const settings = [...(ms ? [`timeout: ${ms}`] : []), ...(parent.retries ? [`retries: ${parent.retries}`] : [])]
+    const opts = settings.length ? `, { ${settings.join(', ')} }` : ''
     const body = fnText(fn, local, undefined, true)
     emitIntent(call, target, `intent${mode ? `.${mode}` : ''}.each(${rowsText})`, titleText, opts, fn, body, stack)
     return undefined
@@ -478,7 +493,33 @@ function transformOnce(source: string, fileName: string, format: string | undefi
       const label = ts.isStringLiteralLike(title) ? title.text : title.getText(sf)
       const suite: Suite = { labels: [...parent.labels, label], mode: parent.mode === 'skip' ? 'skip' : ((modifier as Mode) ?? parent.mode), beforeEach: [], afterEach: [], decls: [] }
       suite.timeout = parent.timeout
+      suite.retries = parent.retries
       if (!ts.isBlock(fn.body)) return visit(fn.body, [...stack, suite]), true
+      const retryCalls: ts.CallExpression[] = []
+      const findRetries = (node: ts.Node): void => {
+        if (node !== fn.body && (ts.isFunctionLike(node) || ts.isClassLike(node))) return
+        if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+          && node.expression.expression.kind === ts.SyntaxKind.ThisKeyword && node.expression.name.text === 'retries') retryCalls.push(node)
+        ts.forEachChild(node, findRetries)
+      }
+      findRetries(fn.body)
+      if (retryCalls.length) {
+        let budget = nextName('mochaRetries')
+        while (new RegExp(`\\b${budget}\\b`).test(source)) budget = nextName('mochaRetries')
+        suite.decls.push(`let ${budget}${typed ? ': number | undefined' : ''} = ${parent.retries ?? 'undefined'}`)
+        suite.retries = budget
+        for (const retry of retryCalls) {
+          if (ts.isFunctionExpression(fn) && retry.arguments.length === 1 && ts.isExpressionStatement(retry.parent)) {
+            edits.push({ start: retry.getStart(sf), end: retry.getEnd(), text: `${budget} = ${retry.arguments[0]!.getText(sf)}` })
+          } else {
+            const reason = 'suite this.retries() getters/chains or arrow callbacks need manual migration'
+            note(retry, reason)
+            let target: ts.Node = retry
+            while ((ts.isPropertyAccessExpression(target.parent) || ts.isElementAccessExpression(target.parent) || ts.isCallExpression(target.parent)) && target.parent.expression === target) target = target.parent
+            edits.push({ start: target.getStart(sf), end: target.getEnd(), text: `void (${commented(reason, target.getText(sf))} undefined)` })
+          }
+        }
+      }
       // `this.timeout(n)` directly in a suite applies to every intent inside it.
       for (const stmt of fn.body.statements) {
         const call = ts.isExpressionStatement(stmt) && ts.isCallExpression(stmt.expression) ? stmt.expression : undefined
@@ -508,7 +549,8 @@ function transformOnce(source: string, fileName: string, format: string | undefi
     }
     const { timeout, local, shared } = thisCalls(fn, 'test')
     const ms = timeout ?? (third && ts.isNumericLiteral(third) ? third.text : undefined) ?? parent.timeout
-    const opts = ms ? `, { timeout: ${ms} }` : ''
+    const settings = [...(ms ? [`timeout: ${ms}`] : []), ...(parent.retries ? [`retries: ${parent.retries}`] : [])]
+    const opts = settings.length ? `, { ${settings.join(', ')} }` : ''
     const body = fnText(fn, local, shared ? ctxFor(stack) : undefined)
     used.add('intent')
     emitIntent(call, target, `intent${mode ? `.${mode}` : ''}`, titleText, opts, fn, body, stack)

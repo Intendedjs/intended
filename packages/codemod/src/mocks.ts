@@ -442,5 +442,5 @@ export function convertMocks(sf: ts.SourceFile) {
   const stubs = stubsUsed ? { name: stubsName, code: stubHelpers(stubsName, fresh('createIntentStubs'), fresh('intentStubStates'), /\.[cm]?tsx?$/.test(sf.fileName)) } : undefined
   const wait = waitUsed ? waitHelper(waitName, /\.[cm]?tsx?$/.test(sf.fileName)) : undefined
   const reset = resets ? { name: resetsName, code: resetHelpers(resetsName, /\.[cm]?tsx?$/.test(sf.fileName)) } : undefined
-  return { edits, notes, tools, global, globalName, contextName, stubs, wait, reset }
+  return { edits, notes, tools, global, globalName, contextName, toolName, stubs, wait, reset }
 }
