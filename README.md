@@ -190,18 +190,26 @@ The [Intended extension](packages/vscode) puts intents in VS Code's Testing view
 
 ## Benchmarks
 
-Medians of 5 runs after a warm-up, on an Apple M1 with 8 cores and Node 22.22. Lower is better.
+Medians of 5 runs (9 for the real projects) after a warm-up, on an Apple M1 with 8 cores and Node 22.22. Lower is better.
 
-**A real project.** `pnpm bench:realworld` converts [radashi](https://github.com/radashi-org/radashi)'s own test suite with `intended-codemod`, then times the 154 of 158 files (780 tests) that convert without a manual TODO under each runner.
+**Real projects.** `pnpm bench:realworld` converts the test suites of [radashi](https://github.com/radashi-org/radashi) (Vitest) and [ts-pattern](https://github.com/gvergnaud/ts-pattern) (Jest) with `intended-codemod`, then times the files that convert without a manual change under each runner.
 
 | Runner | radashi, 154 files, 780 tests |
 | --- | ---: |
-| Intended (default) | **824 ms** |
-| Vitest 5.1, isolation off (`--no-isolate`) | 884 ms |
-| Vitest 5.1 (default) | 4179 ms |
-| Vitest 2.1, the version radashi uses | 9167 ms |
+| Intended (default) | **896 ms** |
+| Vitest 5.1, isolation off (`--no-isolate`) | 986 ms |
+| Vitest 5.1 (default) | 4348 ms |
+| Vitest 2.1, the version radashi uses | 9554 ms |
 
-Intended reuses a worker across files ([ADR 0004](docs/adr/0004-workers-keep-registries.md)), as Vitest does with isolation off, so that row is the like-for-like comparison. Vitest's default starts a fresh environment for every file.
+Intended reuses a worker across files ([ADR 0004](docs/adr/0004-workers-keep-registries.md)), as Vitest does with isolation off, so that row is the like-for-like comparison. Across our runs the two are within 10% of each other, usually with Intended ahead. Vitest's default starts a fresh environment for every file.
+
+| Runner | ts-pattern, 52 files, 463 tests |
+| --- | ---: |
+| Intended (default) | **1497 ms** |
+| Jest 30, ts-jest transpile-only | 2023 ms |
+| Jest 30, ts-pattern's config (ts-jest type-checks each file) | 3959 ms |
+
+Intended strips types without checking them, so transpile-only Jest is the like-for-like row; it takes 1.2 to 1.35 times as long across our runs. One file is left out: a loop in it gives several tests the same title, which Intended rejects.
 
 **Synthetic suites.** `pnpm bench` runs the same generated suite under each runner (Vitest 5.1, Jest 30, Mocha 12).
 
