@@ -79,7 +79,9 @@ intent('a Vitest suite converts to intents that run')
   })
   .and('a table with a done callback is flagged, not silently dropped', ({ result }) => {
     expect(result.code).toContain('/* TODO(intended): it.each is not converted: the test takes a done callback: make it async.')
-    expect(result.notes).toEqual([{ line: 38, message: 'it.each was not converted: the test takes a done callback: make it async' }])
+    // The note counts lines of the converted file, where it points at the commented-out table.
+    expect(result.notes).toEqual([{ line: 53, message: 'it.each was not converted: the test takes a done callback: make it async' }])
+    expect(result.code.split('\n')[52]).toBe("it.each([1, 2])('waits for %i', (n, done) => setTimeout(done, n))")
   })
   .and('the converted suite passes', ({ run }) => {
     expect(run.code).toBe(0)
@@ -291,7 +293,8 @@ intent("Vitest's Chai assert becomes node:assert, and methods that differ are TO
   const { code, notes } = transform(source, 'chai.test.ts')
   expect(code).toContain("import assert from 'node:assert'")
   expect(code).toContain('assert.deepStrictEqual([{ a: 1 }], [{ a: 1 }])')
-  expect(notes).toEqual([{ line: 5, message: expect.stringContaining('assert.isTrue') }])
+  expect(notes).toEqual([{ line: 7, message: expect.stringContaining('assert.isTrue') }])
+  expect(code.split('\n')[6]!.trim()).toBe('assert.isTrue(true)')
   const dir = tempProject(t)
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
   writeFileSync(join(dir, 'chai.intent.ts'), code.replace(/^.*isTrue.*\n/m, ''))

@@ -1,5 +1,5 @@
 import ts from 'typescript'
-import type { Note } from './index.ts'
+import { anchorOf, type Anchored } from './index.ts'
 
 type Edit = { start: number; end: number; text: string }
 type Fn = ts.ArrowFunction | ts.FunctionExpression
@@ -7,7 +7,7 @@ type Fn = ts.ArrowFunction | ts.FunctionExpression
 /** Mock APIs are deliberately conservative: an unsupported expression becomes an inert TODO. */
 export function convertMocks(sf: ts.SourceFile) {
   const edits: Edit[] = []
-  const notes: Note[] = []
+  const notes: Anchored[] = []
   const tools = new Map<Fn, string>()
   const scopes = new Map<Fn, boolean>()
   const options = { noResolve: true, noLib: true, allowJs: true }
@@ -77,7 +77,7 @@ export function convertMocks(sf: ts.SourceFile) {
   }
   const add = (n: ts.Node, text: string) => edits.push({ start: n.getStart(sf), end: n.getEnd(), text })
   const todo = (n: ts.Node, reason: string) => {
-    notes.push({ line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, message: `${ts.isCallExpression(n) ? n.expression.getText(sf) : n.getText(sf)}: ${reason}` })
+    notes.push({ line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, message: `${ts.isCallExpression(n) ? n.expression.getText(sf) : n.getText(sf)}: ${reason}` , anchor: anchorOf(n, sf) })
     const original = n.getText(sf).replaceAll('*/', '* /')
     trackers.delete(n)
     replace(n, `${ts.isExpressionStatement(n.parent) ? 'void ' : ''}(/* TODO(intended): ${reason}\n${original}\n*/ undefined)`)

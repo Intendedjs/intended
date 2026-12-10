@@ -6,6 +6,10 @@ import { loopEach } from './each-loop.ts'
 
 /** `info` notes report a change that needs no action; the rest are TODOs. */
 export type Note = { line: number; message: string; info?: true }
+/** While converting, a note also carries text that survives into the converted file, to find its line there. */
+export type Anchored = Note & { anchor?: string }
+/** The first line of a node's text, which conversion keeps (reindented, or inside a TODO comment). */
+export const anchorOf = (node: ts.Node, sf: ts.SourceFile) => node.getText(sf).split('\n')[0]!.trim()
 export type Result = { code: string; notes: Note[]; changed: boolean }
 
 const FRAMEWORKS = new Set(['vitest', '@jest/globals', 'mocha', 'node:test', 'bun:test'])
@@ -36,14 +40,47 @@ const isFn = (n: ts.Node | undefined): n is Fn => !!n && (ts.isArrowFunction(n) 
  * `done` callbacks become promises. What cannot be converted safely is reported as a note.
  */
 /** Converts one test file. `describe.each` and non-table `test.each` become loops first, one at a time. */
-export function transform(source: string, fileName = 'file.ts', format?: string): Result {
+export function transform(source: string, fileName = 'file.ts'): Result {
+  const { code, notes, changed, source: looped } = loopAll(source, fileName, undefined)
+  return { code, notes: relocate(notes, looped, code), changed }
+}
+
+/** Loops rewrite lines in place, so the notes still count lines of `source` until `relocate` maps them. */
+function loopAll(source: string, fileName: string, format: string | undefined): Result & { notes: Anchored[]; source: string } {
   const result = transformOnce(source, fileName, format)
   const looped = loopEach(source, fileName, result.notes, format)
-  return looped === undefined ? result : transform(looped.code, fileName, looped.format)
+  return looped === undefined ? { ...result, source } : loopAll(looped.code, fileName, looped.format)
+}
+
+/**
+ * Notes count source lines, but the CLI prints them against the converted file, where setup moves into steps and
+ * imports gain lines. Converted code keeps each line's text (reindented, or inside a TODO comment), so each note moves
+ * to the next converted line holding its source line's text, searching in order. A note whose line is not found
+ * keeps its source line.
+ */
+function relocate(notes: Anchored[], source: string, code: string): Note[] {
+  const from = source.split('\n')
+  const to = code.split('\n').map((l) => l.trim())
+  let last = { source: 0, line: -1 }
+  return notes.map(({ anchor, ...n }) => {
+    const text = anchor || from[n.line - 1]?.trim()
+    if (!text) return n
+    // Notes on one source line share a converted line; a later line is searched for after the previous match.
+    const start = n.line === last.source ? last.line : last.line + 1
+    const find = (match: (l: string) => boolean) => {
+      const i = to.findIndex((l, i) => i >= start && match(l))
+      return i >= 0 ? i : to.findIndex(match)
+    }
+    const exact = find((l) => l === text)
+    const i = exact >= 0 ? exact : find((l) => l.includes(text))
+    if (i < 0) return n
+    last = { source: n.line, line: i }
+    return { ...n, line: i + 1 }
+  })
 }
 
 /** `format` names the node:util `format` that looped titles call, imported on the same line as Intended. */
-function transformOnce(source: string, fileName: string, format: string | undefined): Result {
+function transformOnce(source: string, fileName: string, format: string | undefined): Result & { notes: Anchored[] } {
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const typed = /\.[cm]?tsx?$/.test(fileName)
   const mocks = convertMocks(sf)
@@ -52,13 +89,13 @@ function transformOnce(source: string, fileName: string, format: string | undefi
   // Expression-level rewrites inside test bodies; each body carries the ones within it.
   const leafEdits = [...mocks.edits, ...snapshots.edits, ...chai.edits]
   const edits: Edit[] = []
-  const notes: Note[] = [...mocks.notes, ...snapshots.notes, ...chai.notes]
+  const notes: Anchored[] = [...mocks.notes, ...snapshots.notes, ...chai.notes]
   const used = new Set<string>()
   const envNames = new Set<string>()
   const counters: Record<string, number> = {}
   const nextName = (base: string) => `${base}${(counters[base] = (counters[base] ?? 0) + 1)}`
   const lineOf = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1
-  const note = (node: ts.Node, message: string) => notes.push({ line: lineOf(node), message })
+  const note = (node: ts.Node, message: string) => notes.push({ line: lineOf(node), message, anchor: anchorOf(node, sf) })
   const indentOf = (node: ts.Node) => /^[ \t]*/.exec(source.slice(source.lastIndexOf('\n', node.getStart(sf) - 1) + 1))![0]
   let tests = 0
   let ownExpect = false
@@ -324,7 +361,7 @@ function transformOnce(source: string, fileName: string, format: string | undefi
     for (let i = 2; titles.has(`${path}::${text}`); i++) text = `${title.text || 'untitled'} (${i})`
     titles.add(`${path}::${text}`)
     if (text === title.text) return title.getText(sf)
-    notes.push({ line: lineOf(title), message: `test title ${JSON.stringify(title.text)} ${title.text ? 'repeats an earlier one' : 'is empty'}; renamed to ${JSON.stringify(text)} because Intended ids come from titles`, info: true })
+    notes.push({ line: lineOf(title), message: `test title ${JSON.stringify(title.text)} ${title.text ? 'repeats an earlier one' : 'is empty'}; renamed to ${JSON.stringify(text)} because Intended ids come from titles`, info: true, anchor: text })
     return `'${text.replace(/[\\']/g, (c) => `\\${c}`)}'`
   }
   const emitIntent = (call: ts.CallExpression, target: ts.Node, head: string, titleText: string, opts: string, fn: Fn, body: string, stack: Suite[]) => {

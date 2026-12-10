@@ -6,6 +6,9 @@ import { intent, expect } from 'intended'
 import { transform } from '@intendedjs/codemod'
 import { runEvents, tempProject } from '../../intended/test/helpers.ts'
 
+/** Each note's line in the converted file, with the code there. */
+const located = (r: { code: string; notes: { line: number }[] }) => r.notes.map((n) => [n.line, r.code.split('\n')[n.line - 1]!.trim()])
+
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.test.ts`, import.meta.url), 'utf8')
 
 intent('timer scenarios pass unchanged in Vitest and after conversion to t.clock', async (_, t) => {
@@ -117,13 +120,14 @@ for (const framework of ['vi', 'jest']) {
     expect(run.code).toBe(0)
   })
 
-  intent(`${framework} unsafe mocks are inert TODOs on their original lines`, async (_, t) => {
+  intent(`${framework} unsafe mocks are inert TODOs, each note on its line of the converted file`, async (_, t) => {
     const input = source('mock-todos')
     const result = transform(input)
-    const converted = new Set([18, 20, 21, 22, 23, 24, 25, 26])
-    const expected = [3, 4, ...Array.from({ length: 41 }, (_, i) => i + 7).filter((line) => !converted.has(line))]
-    expect(result.notes.map((n) => n.line)).toEqual(expected)
-    expect(result.code.match(/TODO\(intended\)/g)?.length).toBe(expected.length)
+    expect(result.notes.length).toBe(35)
+    expect(result.code.match(/TODO\(intended\)/g)?.length).toBe(35)
+    // Each TODO comment opens on the line above the original code the note points at.
+    const lines = result.code.split('\n')
+    expect(result.notes.filter((n) => !lines[n.line - 2]!.includes('TODO(intended)'))).toEqual([])
     expect(result.notes.some((n) => n.message.includes('call index, not a queue'))).toBe(true)
     expect(result.notes.some((n) => n.message.includes('throw undefined'))).toBe(true)
     expect(result.notes.some((n) => n.message.includes('declaration/worker-scoped'))).toBe(true)
@@ -197,12 +201,12 @@ intent('once queues, aliases and repeatable callbacks require explicit call indi
   const callback = vi.fn()
   ;[1, 2].forEach(() => { callback.mockReturnValueOnce(3) })
 })`
-  expect(transform(source).notes.map((n) => n.line)).toEqual([4, 5, 7, 9])
+  expect(located(transform(source))).toEqual([[6, 'fn.mockReturnValueOnce(1)'], [9, 'alias.mockImplementationOnce(() => 2)'], [13, 'loop.mockReturnValueOnce(i)'], [17, 'callback.mockReturnValueOnce(3)']])
 })
 
 intent('repeated timer setup is reported and discarded creation chains need no tracker', () => {
   const repeated = transform("beforeEach(() => { vi.useFakeTimers() })\nit('timers', () => { vi.useFakeTimers() })")
-  expect(repeated.notes.map((n) => n.line)).toEqual([2])
+  expect(located(repeated)).toEqual([[7, 'vi.useFakeTimers()']])
   expect(repeated.notes[0]!.message).toContain('already enabled')
   const chain = transform("const fn = vi.fn().mockReturnValueOnce(1)\nit('todo', () => {})")
   expect(chain.notes).toHaveLength(1)
@@ -246,7 +250,7 @@ it('patches globals', () => {
   expect(Math.max(1, 2)).toBe(99)
   expect(setTimeout).not.toBe(original.timeout)
 })`, 'a.test.ts')
-  expect(first.notes.map((n) => n.line)).toEqual([3, 4])
+  expect(located(first)).toEqual([[8, 'vi.useFakeTimers()'], [11, "vi.spyOn(Math, 'max')"]])
   writeFileSync(join(dir, 'a.intent.ts'), first.code)
   writeFileSync(join(dir, 'b.intent.ts'), `import { intent, expect } from 'intended'
 import { original } from './original.ts'
@@ -313,5 +317,6 @@ describe('suite', () => {
   const run = await runEvents(dir)
   expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 2, failed: 0 })
   const unnamed = transform("import { afterEach, test, vi } from 'vitest'\nconst handlers = [vi.fn()]\nafterEach(() => { vi.clearAllMocks() })\ntest('x', () => handlers[0]())\n", 'unnamed.test.ts')
-  expect(unnamed.notes).toEqual([{ line: 3, message: expect.stringContaining('clearAllMocks: a spy shared across tests has no name in scope') }])
+  expect(unnamed.notes).toEqual([{ line: 10, message: expect.stringContaining('clearAllMocks: a spy shared across tests has no name in scope') }])
+  expect(located(unnamed)).toEqual([[10, 'vi.clearAllMocks()']])
 })

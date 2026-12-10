@@ -10,7 +10,7 @@ const LOOPABLE = /the rows mix shapes or are not literals|the rows are not an ar
  * `describe.each(rows)(title, fn)` (and `test.each` whose rows are not a static table) as a plain loop around an ordinary
  * `describe`/`test`, so the normal conversion handles what is inside. Rows spread into the parameters as in Vitest and
  * Jest: an array row is the argument list, anything else is the one argument. The rewrite keeps every line where it
- * was, so TODOs still point at the original lines. Titles format their values with `format` from node:util, which the
+ * was, so the notes of later passes still count source lines. Titles format their values with `format` from node:util, which the
  * caller imports under the returned name. Returns undefined when there is nothing to loop.
  */
 export function loopEach(source: string, fileName: string, notes: Note[], format?: string): { code: string; format?: string } | undefined {
