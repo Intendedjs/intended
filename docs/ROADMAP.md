@@ -4,7 +4,7 @@ Source of truth for build progress. Each task names its verification. Spec: `prd
 
 Run everything from the repo root:
 
-- `pnpm test` - self-hosted suite (Intended running its own tests): 382 intents
+- `pnpm test` - self-hosted suite (Intended running its own tests): 387 intents
 - `pnpm typecheck` - `tsc --noEmit`, including the type-level tests
 - `pnpm e2e` - Playwright suites for `examples/shop` (20 intents), `site` (10 intents) and the HTML report (`packages/playwright`, 6 intents), plus the VS Code extension in real VS Code 1.96 and stable (`packages/vscode`, 3 intents)
 - `pnpm bench` - synthetic benchmark
@@ -144,7 +144,7 @@ Ordered by how many switching projects each one blocks. Each item says what done
 
 These are reported as TODOs today (full list in `packages/codemod/README.md`):
 
-- [ ] `vi.hoisted`, and module mock factories that read variables declared later in the file.
+- [x] `vi.hoisted`: top-level inline setup runs before factories and project-local imports, preserving destructuring, async callbacks and setup order. Factories can read later hoisted declarations or close over later ordinary bindings. Unsafe eager reads of ordinary bindings remain TODOs with migration guidance. *Verify:* `packages/codemod/test/module-mocks.intent.ts` (real Vitest before conversion, both pools, initialization order and unsupported cases).
 - [ ] `vi.stubGlobal` / `vi.stubEnv` and their `unstub*` calls, using `t.cleanup` to restore.
 - [ ] `vi.waitFor` / `vi.waitUntil`: needs an Intended helper, or a generated retry loop with `t.signal`.
 - [ ] `mockRestore`, `mockReset` and `resetAllMocks` with Jest's semantics, where Node's differ (history kept, implementations restored).

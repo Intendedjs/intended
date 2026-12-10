@@ -89,7 +89,7 @@ intent('module mocks that cannot convert exactly stay TODOs, and so do the rest 
   for (const source of [
     "import { a } from './a'\nvi.mock(path)\nvi.mock('./c', () => ({}))\ntest('x', () => {})\n",
     "import { a } from './a'\ntest('x', () => { vi.mock('./b', () => ({})) })\n",
-    "import { a } from './a'\nconst real = vi.hoisted(() => 1)\nvi.mock('./b', () => ({ real }))\ntest('x', () => {})\n",
+    "import { a } from './a'\nconst real = helper(vi.hoisted(() => 1))\nvi.mock('./b', () => ({ real }))\ntest('x', () => {})\n",
     "import { a } from './a'\njest.mock('./b', () => ({ f: () => jest.requireActual('./b').f }))\ntest('x', () => {})\n",
   ]) {
     const { code, notes } = transform(source, 'x.test.ts')
@@ -181,4 +181,81 @@ intent('doMock, resetModules and unmock TODOs point to reusable generation patte
     expect(notes.find(n => n.message.startsWith('vi.resetModules:'))?.message).toContain('fresh local generation')
     expect(notes.find(n => n.message.startsWith('vi.unmock:'))?.message).toContain('existing imports stay mocked')
   }
+})
+
+for (const pool of ['threads', 'processes'] as const) {
+  intent(`hoisted setup runs before factories and imports (${pool})`, async (_, t) => {
+    const source = `import { test, expect, vi } from 'vitest'
+import { checkout } from './checkout'
+import { save } from './db'
+vi.mock('./db', () => ({ save: setup.save }))
+const setup = vi.hoisted(() => ({ save: vi.fn(() => 'hoisted') }))
+const asyncSetup = await vi.hoisted(async () => ({ suffix: await Promise.resolve('ready') }))
+vi.hoisted(() => { globalThis.__hoistedOrder = 'before imports' })
+test('uses later hoisted bindings and later closure bindings', () => {
+  expect(checkout('a')).toBe('hoisted 10 EUR real axios')
+  expect(save).toHaveBeenCalledWith('a')
+  expect(asyncSetup.suffix).toBe('ready')
+  expect(globalThis.__hoistedOrder).toBe('before imports')
+})
+`
+    const { dir, notes } = await run(t, source)
+    writeFileSync(join(dir, 'checkout.ts'), `if (globalThis.__hoistedOrder !== 'before imports') throw new Error('setup ran after imports')\n${project['checkout.ts']}`)
+    expect(notes).toEqual([])
+    const result = await runEvents(dir, ['--pool', pool])
+    expect(result.events.filter(e => e.type === 'run:error')).toEqual([])
+    expect(result.events.at(-1)).toMatchObject({ passed: 1, failed: 0 })
+    if (pool === 'threads') {
+      const vitest = fileURLToPath(new URL('../../../node_modules/vitest', import.meta.url))
+      symlinkSync(vitest, join(dir, 'node_modules/vitest'), process.platform === 'win32' ? 'junction' : 'dir')
+      writeFileSync(join(dir, 'checkout.test.ts'), source)
+      const original = await promisify(execFile)(process.execPath, [join(vitest, 'vitest.mjs'), 'run', '--maxWorkers', '1'], { cwd: dir })
+      expect(original.stdout).toContain('1 passed')
+    }
+  })
+}
+
+intent('module factories keep deferred references to later ordinary declarations', async (_, t) => {
+  const source = `import { test, expect, vi } from 'vitest'
+import { checkout } from './checkout'
+vi.mock('./db', () => ({ save: () => later }))
+const { deferred } = vi.hoisted(() => ({ deferred: () => later }))
+const later = 'later binding'
+test('later binding', () => { expect(checkout('a')).toBe('later binding 10 EUR real axios'); expect(deferred()).toBe(later) })`
+  const { dir, notes, run: result } = await run(t, source)
+  expect(notes).toEqual([])
+  expect(result.events.at(-1)).toMatchObject({ passed: 1, failed: 0 })
+  expect((await runEvents(dir, ['--pool', 'processes'])).events.at(-1)).toMatchObject({ passed: 1, failed: 0 })
+  const vitest = fileURLToPath(new URL('../../../node_modules/vitest', import.meta.url))
+  symlinkSync(vitest, join(dir, 'node_modules/vitest'), process.platform === 'win32' ? 'junction' : 'dir')
+  writeFileSync(join(dir, 'checkout.test.ts'), source)
+  const original = await promisify(execFile)(process.execPath, [join(vitest, 'vitest.mjs'), 'run', '--maxWorkers', '1'], { cwd: dir })
+  expect(original.stdout).toContain('1 passed')
+})
+
+intent('unsafe hoisted setup and eager reads of ordinary bindings stay TODOs', () => {
+  for (const setup of [
+    "const later = vi.fn(); vi.mock('./db', () => ({ save: later }))",
+    "vi.mock('./db', () => ({ save: later })); const later = vi.fn()",
+    "const setup = vi.hoisted(() => imported); vi.mock('./db', () => setup)",
+    "const ordinary = 1; const setup = vi.hoisted(() => ordinary); vi.mock('./db', () => setup)",
+    "const first = vi.hoisted(() => second); const second = vi.hoisted(() => ({})); vi.mock('./db', () => first)",
+    "test('nested', () => { vi.hoisted(() => ({})) }); vi.mock('./db', () => ({}))",
+    "const setup = vi.hoisted(callback); vi.mock('./db', () => setup)",
+  ]) {
+    const { code, notes } = transform(`import { test, vi } from 'vitest'\nimport { imported } from './db'\n${setup}\ntest('x', () => {})`, 'unsafe.test.ts')
+    expect(code).not.toContain('await mockImport(')
+    expect(notes.length).toBeGreaterThan(0)
+  }
+})
+
+intent('hoisted setup without module mocks preserves destructuring, order and async execution', async (_, t) => {
+  const source = `import { test, expect, vi } from 'vitest'
+const { first } = vi.hoisted((): Later => ({ first: 1 }))
+type Later = { first: number }
+const second = await vi.hoisted(async () => first + await Promise.resolve(1))
+test('setup', () => { expect(second).toBe(2) })`
+  const { notes, run: result } = await run(t, source)
+  expect(notes).toEqual([])
+  expect(result.events.at(-1)).toMatchObject({ passed: 1, failed: 0 })
 })

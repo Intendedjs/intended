@@ -2,13 +2,13 @@ import ts from 'typescript'
 
 /**
  * File-level `vi.mock(path, factory)` / `jest.mock(path, factory)` as `mockImport` (ADR 0006). Vitest and Jest hoist
- * these mocks above the imports. Here each factory runs once, right after the imports, into a const; the file's
+ * these mocks above the imports. Hoisted setup runs first, then each factory runs once into a const; the file's
  * project-local imports load in one mockImport generation that sees those mocks; and imports of a mocked module bind
  * to its const, so assertions on its spies keep working. Anything this cannot do exactly converts nothing, and the
  * mock calls stay TODOs.
  */
 export function hoistModuleMocks(source: string, fileName: string): string | undefined {
-  if (!/\b(vi|jest)\.mock\s*\(/.test(source)) return undefined
+  if (!/\b(?:(vi|jest)\.mock|vi\.hoisted)\s*\(/.test(source)) return undefined
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const imports = sf.statements.filter(ts.isImportDeclaration)
   // ESM only: top-level await, and no require.
@@ -21,6 +21,42 @@ export function hoistModuleMocks(source: string, fileName: string): string | und
   type Mock = { statement: ts.Statement; path: string; factory?: ts.ArrowFunction | ts.FunctionExpression }
   const found: Mock[] = []
   let unsupported = false
+  const setup = new Map<ts.Statement, ts.CallExpression>()
+  for (const statement of sf.statements) {
+    const expression = ts.isExpressionStatement(statement) ? statement.expression
+      : ts.isVariableStatement(statement) && statement.declarationList.declarations.length === 1
+        ? statement.declarationList.declarations[0]!.initializer : undefined
+    const call = expression && ts.isAwaitExpression(expression) ? expression.expression : expression
+    if (call && mockCall(call, 'hoisted') && text(call.expression) === 'vi.hoisted'
+      && call.arguments.length === 1 && (ts.isArrowFunction(call.arguments[0]!) || ts.isFunctionExpression(call.arguments[0]!))
+      && (call.arguments[0] as ts.ArrowFunction).parameters.length === 0) setup.set(statement, call)
+  }
+  const options = { noResolve: true, noLib: true, allowJs: true }
+  const host = ts.createCompilerHost(options)
+  host.getSourceFile = name => name === fileName ? sf : undefined
+  const checker = ts.createProgram([fileName], options, host).getTypeChecker()
+  const statementOf = (n: ts.Node): ts.Node => n.parent && n.parent !== sf ? statementOf(n.parent) : n
+  // Hoisted callbacks and factories may close over later bindings,
+  // but reading them during factory initialization would hit the temporal dead zone.
+  const checkReferences = (body: ts.Node, hoisted: boolean, deferred = false): void => {
+    if (ts.isTypeNode(body)) return
+    if (ts.isIdentifier(body) && !(ts.isPropertyAccessExpression(body.parent) && body.parent.name === body)
+      && !(ts.isPropertyAssignment(body.parent) && body.parent.name === body)) {
+      const symbol = ts.isShorthandPropertyAssignment(body.parent)
+        ? checker.getShorthandAssignmentValueSymbol(body.parent) : checker.getSymbolAtLocation(body)
+      for (const declaration of symbol?.declarations ?? []) {
+        const statement = statementOf(declaration)
+        if (statement.parent !== sf || statement === statementOf(body)) continue
+        if (ts.isImportDeclaration(statement)) {
+          if (!deferred && !['vitest', '@jest/globals'].includes((statement.moduleSpecifier as ts.StringLiteral).text)) unsupported = true
+        } else if (setup.has(statement as ts.Statement)) {
+          if (hoisted && statement.getStart(sf) >= statementOf(body).getStart(sf) && !deferred) unsupported = true
+        } else if (!ts.isFunctionDeclaration(statement) && !deferred) unsupported = true
+      }
+    }
+    ts.forEachChild(body, child => checkReferences(child, hoisted, deferred || ts.isFunctionLike(child)))
+  }
+  for (const call of setup.values()) ts.forEachChild(call.arguments[0]!, child => checkReferences(child, true))
   // jest.requireActual('x') calls made by the factory itself (not a nested function), which can become `await import`.
   const actuals = (factory: ts.ArrowFunction | ts.FunctionExpression): ts.CallExpression[] | undefined => {
     const calls: ts.CallExpression[] = []
@@ -36,19 +72,21 @@ export function hoistModuleMocks(source: string, fileName: string): string | und
     return nested ? undefined : calls
   }
   const visit = (n: ts.Node): void => {
-    if (mockCall(n, 'mock') || mockCall(n, 'doMock') || mockCall(n, 'unmock') || mockCall(n, 'hoisted') || mockCall(n, 'importMock') || mockCall(n, 'requireMock')) {
+    if (!(mockCall(n, 'hoisted') && [...setup.values()].includes(n))
+      && (mockCall(n, 'mock') || mockCall(n, 'doMock') || mockCall(n, 'unmock') || mockCall(n, 'hoisted') || mockCall(n, 'importMock') || mockCall(n, 'requireMock'))) {
       const [path, factory] = n.arguments
       const top = ts.isExpressionStatement(n.parent) && n.parent.parent === sf
       if (mockCall(n, 'mock') && top && path && ts.isStringLiteralLike(path) && n.arguments.length <= 2
         && (!factory || (ts.isArrowFunction(factory) || ts.isFunctionExpression(factory))
           && factory.parameters.length <= 1 && !/\b(vi\.importMock|jest\.requireMock)\b/.test(text(factory)) && actuals(factory) !== undefined)) {
+        if (factory) ts.forEachChild(factory, child => checkReferences(child, false))
         found.push({ statement: n.parent as ts.Statement, path: path.text, ...(factory ? { factory: factory as ts.ArrowFunction | ts.FunctionExpression } : {}) })
       } else unsupported = true
     }
     ts.forEachChild(n, visit)
   }
   visit(sf)
-  if (unsupported || !found.length) return undefined
+  if (unsupported || (!found.length && !setup.size)) return undefined
 
   const taken = new Set(source.match(/[A-Za-z_$][\w$]*/g))
   const fresh = (base: string) => {
@@ -58,7 +96,11 @@ export function hoistModuleMocks(source: string, fileName: string): string | und
     return name
   }
   const mocks = new Map<string, string>() // path → const name
-  const lines: string[] = []
+  const lines: string[] = [...setup].map(([statement, call]) => {
+    const start = call.getStart(sf) - statement.getStart(sf)
+    const original = text(statement)
+    return original.slice(0, start) + `(${text(call.arguments[0]!)})()` + original.slice(call.getEnd() - statement.getStart(sf)) + ';'
+  })
   const auto = found.some(m => !m.factory) ? fresh('automock') : undefined
   if (auto) lines.push(`import { automock${auto === 'automock' ? '' : ` as ${auto}`} } from 'intended'`)
   for (const m of found) {
@@ -120,6 +162,7 @@ export function hoistModuleMocks(source: string, fileName: string): string | und
     const table = [...mocks].map(([path, name]) => `${JSON.stringify(path)}: ${name}`).join(', ')
     lines.push(`const [${patterns.join(', ')}] = await mockImport([${entries.join(', ')}], { ${table} })`)
   }
+  for (const statement of setup.keys()) edits.push({ start: statement.getStart(sf), end: statement.getEnd(), text: '' })
   for (const m of found) edits.push({ start: m.statement.getStart(sf), end: m.statement.getEnd(), text: '' })
   // `vi.mocked(x)` only narrows types.
   const unwrap = (n: ts.Node): void => {
