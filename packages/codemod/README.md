@@ -45,6 +45,7 @@ After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `inte
 | Top-level `vi.hoisted(() => ...)` | The inline callback runs once before factories and project-local imports. Destructuring, standalone calls and `await vi.hoisted(async () => ...)` keep their values and order |
 | `vi.stubGlobal(key, value)` / `vi.stubEnv(key, value)` | Per-intent state captures the original descriptor or environment value, then applies the stub. `t.cleanup` restores it after `afterEach`, including on failure |
 | `vi.unstubAllGlobals()` / `vi.unstubAllEnvs()` | Restore the first values saved by that intent and clear the saved state; later stubs start a new cycle |
+| `vi.waitFor(callback, options?)` / `vi.waitUntil(callback, options?)` | A generated real-timer polling helper bound to `t.signal`. `waitFor` retries errors and returns any successful value; `waitUntil` retries falsy values and stops on errors. Async checks never overlap |
 | `vi.mocked(x)` | `x` |
 | `clearAllMocks()` when every spy shared across tests is a variable in scope | `spy.mock.resetCalls()` for each of them. Spies made inside a test or hook are fresh per intent and need none |
 | `spyOn(obj, 'm').mockReturnValue(v)` (and `mockImplementation`, `mockResolvedValue`, `mockRejectedValue`) | `t.mock.method(obj, 'm', impl)`, restored when the intent ends |
@@ -73,10 +74,12 @@ Reported as TODOs, because they cannot be converted safely:
 - Module mocks inside a test or hook, with a computed path, or next to `doMock`, `unmock` or `requireMock`, and `jest.requireActual` inside a nested function: use [a reusable given step or serialized shared spy](../../docs/writing-intents.md#changing-mocks-between-intents). `resetModules`: load a fresh local generation. Omitting a mock affects the new generation, while existing imports stay mocked. Automatic mocks use real exports; manual `__mocks__` lookup and global automocking settings are not supported
 - Nested or computed `vi.hoisted` callbacks, multiple declarations in one setup statement, and eager factory/setup reads of ordinary file variables or imported values: use a top-level inline `vi.hoisted` callback for shared setup. Deferred closures may reference later ordinary declarations; they run after initialization. Hoisted setup may read earlier hoisted bindings, and mock factories may read hoisted bindings declared anywhere in the file
 - Declaration/worker-scoped stubs, stubs in files with concurrent tests, chained or return-value stub calls, and environment stubs in files using `import.meta.env`: move changes into serial intents or per-intent hooks and restore with `t.cleanup`. The codemod supports Vitest stubs, not nonexistent Jest stub APIs
-- `waitFor`: write an async retry loop with `t.signal`
+- Polling at declaration/worker scope, invalid polling signatures and polling in files that install fake timers: move it into an intent or per-intent hook, and advance `t.clock` explicitly when fake time is needed. Jest has no `waitFor` / `waitUntil` APIs to convert
 - Any other `vi.*` / `jest.*` member, extracted framework object or unknown spy metadata: use the Node mock API explicitly
 
 Differences to know:
+
+- Converted polling accepts a numeric timeout or `{ timeout, interval, message }`, with defaults of 1000 ms and 50 ms. A deadline also bounds a pending async callback. Success, failure, timeout and intent abortion clear the helper timers and abort listener. Timeout/interval values must be finite nonnegative numbers. Fake-timer auto-advancement remains a manual migration.
 
 - Converted stubs are always restored per intent, after its `afterEach` hooks. Share setup through `beforeEach` rather than relying on a prior test's stubs. Environment stubs affect `process.env`; deleting with `undefined` and Vitest's `PROD` / `DEV` / `SSR` boolean normalization are preserved. No bundler `import.meta.env` object is installed.
 

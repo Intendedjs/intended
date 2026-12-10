@@ -1,5 +1,6 @@
 import ts from 'typescript'
 import { stubHelpers } from './stubs.ts'
+import { waitHelper } from './waits.ts'
 import { anchorOf, type Anchored } from './index.ts'
 
 type Edit = { start: number; end: number; text: string }
@@ -276,6 +277,8 @@ export function convertMocks(sf: ts.SourceFile) {
     runOnlyPendingTimers: ['runOnlyPending', 0], runOnlyPendingTimersAsync: ['runOnlyPendingAsync', 0],
     getTimerCount: ['pending', 0], setSystemTime: ['setTime', 1], getMockedSystemTime: ['now', 0], now: ['now', 0],
   }
+  const waitName = fresh('pollUntilSettled')
+  let waitUsed = false
   const stubsName = fresh('intentStubs')
   let stubsUsed = false
   let concurrent = false
@@ -310,6 +313,13 @@ export function convertMocks(sf: ts.SourceFile) {
           // Module mocks have their own advice: they are not side effects to move, but imports to load with mockImport.
           todo(n, ['mock', 'doMock', 'resetModules', 'hoisted', 'unmock', 'requireActual', 'importActual'].includes(method) ? hints[method] ?? hints.mock!
             : 'move side effects into beforeEach or an intent using t.mock; declaration/worker-scoped mocks can leak across files')
+        } else if (['waitFor', 'waitUntil'].includes(method) && frameworkKind(m!.owner) === 'vi') {
+          if (args.length < 1 || args.length > 2 || timerSetups.length) {
+            todo(n, 'polling needs a callback and optional timeout/options; fake-timer polling requires an explicit t.clock advance loop')
+          } else {
+            waitUsed = true
+            replace(n, `${waitName}(${args[0]}, ${args[1] ?? 'undefined'}, ${method === 'waitUntil'}, ${tracker(n).slice(0, -5)}.signal)`)
+          }
         } else if (['stubGlobal', 'stubEnv', 'unstubAllGlobals', 'unstubAllEnvs'].includes(method) && frameworkKind(m!.owner) === 'vi') {
           const expression = ts.isAwaitExpression(n.parent) ? n.parent : n
           const standalone = ts.isExpressionStatement(expression.parent) || ts.isArrowFunction(expression.parent) && expression.parent.body === expression && scopes.has(expression.parent)
@@ -407,5 +417,6 @@ export function convertMocks(sf: ts.SourceFile) {
   for (const fn of tools.keys()) if (![...trackers.values()].includes(fn)) tools.delete(fn)
   const global = [...trackers.values()].includes(undefined)
   const stubs = stubsUsed ? { name: stubsName, code: stubHelpers(stubsName, fresh('createIntentStubs'), fresh('intentStubStates'), /\.[cm]?tsx?$/.test(sf.fileName)) } : undefined
-  return { edits, notes, tools, global, globalName, contextName, stubs }
+  const wait = waitUsed ? waitHelper(waitName, /\.[cm]?tsx?$/.test(sf.fileName)) : undefined
+  return { edits, notes, tools, global, globalName, contextName, stubs, wait }
 }

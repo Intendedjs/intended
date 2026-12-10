@@ -244,6 +244,7 @@ function transformOnce(source: string, fileName: string, format: string | undefi
   }
 
   const root: Suite = { labels: [], mode: undefined, beforeEach: [], afterEach: [], decls: [] }
+  if (mocks.wait) root.decls.push(mocks.wait)
   const toolHooks = new Set<string>()
   if (mocks.stubs) {
     const setup = nextName('stubSetup')
