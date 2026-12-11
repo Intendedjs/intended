@@ -309,6 +309,13 @@
         "context": {
           "description": "Bounded, redacted snapshot of the context. Class instances carry a $type key."
         },
+        "metrics": {
+          "description": "Named finite numbers from this attempt; omitted when none were recorded. Final results carry only the final attempt's metrics.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "type": "string", "pattern": "\\S" },
+          "additionalProperties": { "type": "number" }
+        },
         "artifacts": {
           "type": "array",
           "items": {

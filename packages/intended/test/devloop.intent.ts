@@ -68,15 +68,14 @@ feature('--watch', () => {
       })
       child.on('error', () => {})
       let out = ''
+      let stderr = ''
+      child.stdout.on('data', (d: Buffer) => (out += d))
+      child.stderr.on('data', (d: Buffer) => (stderr += d))
       const waitFor = (text: string, from = 0) =>
-        new Promise<void>((resolve) => {
-          const check = () => out.indexOf(text, from) >= 0 && resolve()
-          child.stdout.on('data', (d: Buffer) => {
-            out += d
-            check()
-          })
-          check()
-        })
+        t.waitUntil(() => {
+          if (child.exitCode !== null || child.signalCode !== null) throw new Error(`watch process exited: ${stderr}`)
+          return out.indexOf(text, from) >= 0
+        }, 25_000)
       await waitFor('watching for changes')
       const mark = out.length
       // File watchers can miss an edit made the instant they start; keep saving until the rerun shows.
@@ -84,6 +83,7 @@ feature('--watch', () => {
       let n = 0
       edit(n)
       const resave = setInterval(() => edit(++n), 1_000)
+      t.cleanup(() => clearInterval(resave))
       await waitFor('1 failed', mark).finally(() => clearInterval(resave))
       return { first: out.slice(0, mark), second: out.slice(mark) }
     })
@@ -105,14 +105,16 @@ feature('--watch', () => {
       let stderr = ''
       child.stdout.on('data', (d: Buffer) => (stdout += d))
       child.stderr.on('data', (d: Buffer) => (stderr += d))
-      const until = async (done: () => boolean) => {
-        while (!done()) await new Promise((r) => setTimeout(r, 50))
-      }
+      const until = (done: () => boolean) => t.waitUntil(() => {
+        if (child.exitCode !== null || child.signalCode !== null) throw new Error(`watch process exited: ${stderr}`)
+        return done()
+      }, 25_000)
       await until(() => stderr.includes('watching for changes'))
       const edit = (n: number) => writeFileSync(join(dir, 'math.ts'), `export const add = (a: number, b: number) => a - b // ${n}\n`)
       let n = 0
       edit(n)
       const resave = setInterval(() => edit(++n), 1_000)
+      t.cleanup(() => clearInterval(resave))
       await until(() => stdout.split('"type":"run:end"').length > 2).finally(() => clearInterval(resave))
       return { lines: stdout.trim().split('\n'), stderr }
     })

@@ -1,6 +1,6 @@
 // Type-level tests for context inference. Checked by `pnpm typecheck`; never executed.
 import { expectTypeOf } from 'expect-type'
-import { automock, intent, step, type Tools } from 'intended'
+import { automock, defineConfig, intent, step, type RunEvent, type Tools } from 'intended'
 
 class Account {
   balance: number
@@ -181,3 +181,19 @@ intent('runtime control types', { retries: 2 }).given('tools', (_, t) => {
 })
 // @ts-expect-error retry options are numbers
 intent('invalid retry option', { retries: '2' }, () => {})
+
+intent('named resources and measurements', { uses: ['db'] }, (_, t) => {
+  expectTypeOf(t.metric('latency', 1.5)).toEqualTypeOf<void>()
+  // @ts-expect-error - measurements are numeric
+  t.metric('latency', 'fast')
+  // @ts-expect-error - measurement names are strings
+  t.metric(1, 2)
+})
+// @ts-expect-error - resource names are strings
+intent('invalid resource type', { uses: [1] }, () => {})
+defineConfig({ limits: { db: 2 }, passRate: 0.9 })
+// @ts-expect-error - caps are numbers
+defineConfig({ limits: { db: '2' } })
+// @ts-expect-error - pass rates are numbers
+defineConfig({ passRate: '0.9' })
+expectTypeOf<Extract<RunEvent, { type: 'intent:end' }>['metrics']>().toEqualTypeOf<Record<string, number> | undefined>()

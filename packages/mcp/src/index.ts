@@ -104,17 +104,19 @@ export function createServer(root: string): McpServer {
     exclusive(async () => {
       let out = ''
       const reporter = compact({ write: (s) => (out += s), color: false })
-      const failures: Array<{ id: string; status: string; rerun?: string }> = []
+      const failures: Array<{ id: string; status: string; rerun?: string; metrics?: Record<string, number> }> = []
+      const metrics: Record<string, Record<string, number>> = Object.create(null)
       const { exitCode, summary } = await run(opts, (e: RunEvent) => {
         reporter.onEvent(e)
+        if (e.type === 'intent:end' && e.final && e.metrics) metrics[e.id] = e.metrics
         if (e.type === 'intent:end' && e.final && e.status !== 'passed' && e.status !== 'skipped' && e.status !== 'todo')
-          failures.push({ id: e.id, status: e.status, ...(e.rerun ? { rerun: e.rerun } : {}) })
+          failures.push({ id: e.id, status: e.status, ...(e.rerun ? { rerun: e.rerun } : {}), ...(e.metrics ? { metrics: e.metrics } : {}) })
       })
       const { v: _v, type: _t, ...counts } = summary
       const obsolete = summary.snapshots?.obsolete ? `\n${summary.snapshots.obsolete} obsolete snapshot(s): remove them with update_snapshots only if those intents were deleted or changed on purpose.` : ''
       return {
         ...text(out.trim() + (failures.length ? '\n\nUse get_failure with an id above for full context, diff and source.' : '') + obsolete),
-        structuredContent: { exitCode, ...counts, failures },
+        structuredContent: { exitCode, ...counts, failures, ...(Object.keys(metrics).length ? { metrics } : {}) },
       }
     })
 
@@ -212,6 +214,7 @@ export function createServer(root: string): McpServer {
         error,
         source: sourceExcerpt(root, error?.loc ?? record.end.loc),
         context: record.end.context,
+        metrics: record.end.metrics,
         output: record.logs.join('') || undefined,
         artifacts,
         rerun: record.end.rerun,

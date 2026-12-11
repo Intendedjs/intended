@@ -29,6 +29,8 @@ Flags win, then the `projects` entry for each `--tag` you passed, then this file
 | `workers` | CPU count minus 1, at least 1 | Parallel workers. `serial` forces 1. |
 | `timeout` | `5000` | Per-intent milliseconds. A step timeout is separate, on the step. |
 | `retries` | `0` | Default extra attempts after failure. Override with an intent's `{ retries }` or `t.retries(n)` during execution. A pass after a fail is `flaky`. |
+| `passRate` | none | Minimum passing fraction under `--repeat > 1`, with `0 < passRate <= 1`. Ignored without repeat. |
+| `limits` | none | Named resource caps, for example `{ db: 2, stripe: 1 }`. Values must be positive safe integers. |
 | `maxConcurrency` | `5` | How many `intent.concurrent` intents overlap inside one worker. |
 | `basePort` | `40000` | `t.worker.port` is `basePort + workerIndex * 10`. |
 | `resolveExtensions` | `false` | Resolve extensionless TypeScript imports, `.js`/`.mjs` imports of `.ts`/`.mts` files, and folders with `index.ts`. |
@@ -143,6 +145,24 @@ The tag `serial` is also special at schedule time: those intents run in a final 
 Inside a batch, non-concurrent intents run one by one. Consecutive `intent.concurrent` intents run with `Promise.all`, up to `maxConcurrency`.
 
 `--seed n` shuffles batches and seeds `t.random()`. Without a seed, longer batches (from `.intended/durations.json`) start first.
+
+### Named concurrency limits
+
+```ts
+export default defineConfig({
+  limits: { db: 2, stripe: 1 },
+})
+```
+
+Declare resources with `intent('charges a card', { uses: ['db', 'stripe'] }, body)`. Each attempt holds one slot in every named limit, from before its first setup step until after all cleanup and disposals. Retries and repetitions release and acquire separately. Duplicate names use one slot. Names must be non-empty strings; an unknown name is a discovery error, including in `list`, even if filters would exclude that intent.
+
+The coordinator grants all requested slots atomically across threads, processes and concurrent intents in one worker. Waiting never holds a partial set, so resource ordering cannot deadlock. Requests are FIFO per resource: a request passes an earlier blocked one only when they share no resource, so nothing starves and a busy `stripe` never holds up intents that only use `db`. Waiting time counts toward neither the intent timeout nor the coordinator's hard deadline. Worker death releases its slots after termination; bail cancels requests for intents that have not started, while running intents finish their retries or repetitions. Intents without `uses`, skipped declarations and todos do not consume slots. Limits work with all isolation modes; serial isolation still runs one intent at a time.
+
+### Repeat pass rate
+
+`intended --repeat 10 --pass-rate 0.9` requires at least nine passing attempts per intent. All passing is `passed`; meeting the threshold with any non-passing attempt is `flaky`; falling below it is `failed` with the observed count and required percentage. The rate counts only attempts that ran: skipped and todo attempts are left out, so an intent that skips every attempt stays `skipped`. Without `passRate`, repeat and retry outcomes keep their existing behavior. `--retries` is unaffected.
+
+A configured `passRate` is validated but ignored when repeat is 1, so a project can set its repeat policy without changing ordinary runs. An explicit CLI or API `passRate` requires repeat greater than 1. Invalid fractions are usage/config errors (exit 2). Repeat and pass-rate flags are included in failure and flake rerun commands.
 
 ## Environments
 

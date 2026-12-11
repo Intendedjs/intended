@@ -64,7 +64,7 @@ export function rerunCommand(id: string): string {
   return `intended run --id '${id.replaceAll("'", `'\\''`)}'`
 }
 
-export async function executeIntent(def: IntentDef, opts: ExecOptions, running: Set<Running>): Promise<{ status: Status; durationMs: number; error?: ErrorInfo; artifacts: Artifact[]; context?: unknown; retries?: number }> {
+export async function executeIntent(def: IntentDef, opts: ExecOptions, running: Set<Running>): Promise<{ status: Status; durationMs: number; error?: ErrorInfo; artifacts: Artifact[]; metrics?: Record<string, number>; context?: unknown; retries?: number }> {
   const started = performance.now()
   const { emit, attempt } = opts
   emit({ type: 'intent:start', id: def.id, title: def.title, file: def.file, worker: opts.worker.index, attempt })
@@ -81,6 +81,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
 
   const cleanups: Array<(outcome: { status: Status }) => unknown> = []
   const artifacts: Artifact[] = []
+  const metrics: Record<string, number> = Object.create(null)
   let active = true
   let retryLimit = opts.retryLimit ?? def.retries ?? 0
   function retries(): number
@@ -106,6 +107,12 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
       throw SKIP
     },
     retries,
+    metric: (name, value) => {
+      if (!active) throw new Error('t.metric() is only available during intent steps')
+      if (typeof name !== 'string' || !name.trim()) throw new TypeError('metric name must be a non-empty string')
+      if (typeof value !== 'number' || !Number.isFinite(value)) throw new TypeError('metric value must be a finite number')
+      metrics[name] = value
+    },
     cleanup: (fn) => void cleanups.push(fn),
     attach: (name, path, contentType) => void artifacts.push({ name, path, ...(contentType ? { contentType } : {}) }),
     get mock() {
@@ -216,6 +223,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
     retries: retryLimit,
     durationMs: Math.round(performance.now() - started),
     artifacts,
+    ...(Object.keys(metrics).length ? { metrics } : {}),
     ...(error ? { error } : {}),
     ...(status !== 'passed' ? { context: snapshot(ctx, opts.redact) } : {}),
   }

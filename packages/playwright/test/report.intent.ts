@@ -73,9 +73,13 @@ feature('HTML report', () => {
       await expect(failed.locator('pre.diff .ins')).toHaveCount(3)
     })
     .and('simple mismatches show expected and received', async ({ failed }) =>
-      expect(failed.locator('dl.values')).toHaveText('Expected45Received50'),
+      expect(failed.locator('.error dl.values')).toHaveText('Expected45Received50'),
     )
     .and('output is from the final attempt only', async ({ failed }) => expect(failed.locator('h4:text-is("Output") + pre')).toHaveText('applying code SAVE5'))
+    .and('metrics show escaped names and the final attempt values', async ({ failed }) => {
+      await expect(failed.locator('dl.metrics dt')).toHaveText(['durationMs<&"', 'resource'.repeat(40)])
+      await expect(failed.locator('dl.metrics dd')).toHaveText(['25', '1'])
+    })
     .and('the screenshot was copied next to the report and loads', async ({ failed }) =>
       check(await failed.getByRole('img', { name: 'screenshot' }).evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(320),
     )
@@ -93,9 +97,9 @@ feature('HTML report', () => {
       await expect(intents(page)).toHaveCount(1)
       await expect(page.getByRole('button', { name: /^Failed/ })).toHaveAttribute('aria-pressed', 'true')
     })
-    .and('Flaky shows the retried payment and when it passed', async ({ page }) => {
+    .and('Flaky shows the retried payment and its final attempt', async ({ page }) => {
       await page.getByRole('button', { name: /^Flaky/ }).click()
-      await expect(intents(page).locator('.status-label')).toHaveText(['flaky, passed on attempt 2'])
+      await expect(intents(page).locator('.status-label')).toHaveText(['flaky, attempt 2'])
     })
     .and('search matches step text across statuses', async ({ page }) => {
       await page.getByRole('button', { name: /^All/ }).click()

@@ -38,6 +38,7 @@ Execution
   --timeout <ms>        per-intent timeout (default 5000)
   --retries <n>         retry failing intents; pass-after-fail is reported as flaky
   --repeat <n>          run each intent n times; mixed outcomes are reported as flaky
+  --pass-rate <p>       require a passing fraction (0 < p <= 1) with --repeat > 1
   --seed <n>            shuffle order deterministically; seeds t.random()
   --bail [n]            stop after n failures (default 1)
   -u, --update-snapshots  rewrite changed snapshots, remove obsolete ones
@@ -167,6 +168,7 @@ function parse(argv: string[]) {
       timeout: { type: 'string' },
       retries: { type: 'string' },
       repeat: { type: 'string' },
+      'pass-rate': { type: 'string' },
       seed: { type: 'string' },
       bail: { type: 'string' },
       'max-concurrency': { type: 'string' },
@@ -201,6 +203,7 @@ function runFlags(v: Values): Partial<RunOptions> {
     ...(v.timeout ? { timeout: int(v.timeout, 'timeout') } : {}),
     ...(v.retries ? { retries: int(v.retries, 'retries') } : {}),
     ...(v.repeat ? { repeat: int(v.repeat, 'repeat') } : {}),
+    ...(v['pass-rate'] !== undefined ? { passRate: Number(v['pass-rate']) } : {}),
     ...(v.seed ? { seed: int(v.seed, 'seed') } : {}),
     ...(v.bail !== undefined ? { bail: v.bail === '' ? 1 : int(v.bail, 'bail') } : {}),
     ...(v['max-concurrency'] ? { maxConcurrency: int(v['max-concurrency'], 'max-concurrency') } : {}),
@@ -223,7 +226,7 @@ function makeReporters(v: Values): Reporter[] {
     const factory = REPORTERS[name as ReporterName]
     if (!factory) throw new Error(`unknown reporter "${name}" (${Object.keys(REPORTERS).join(', ')})`)
     const output = file ?? (MACHINE.has(name) ? v.output : undefined)
-    return factory({ write: (s) => process.stdout.write(s), color: color && !output, live: tty && name === 'tree', ...(output ? { output } : {}) })
+    return factory({ write: (s) => (MACHINE.has(name) ? process.stdout : humanOut(v)).write(s), color: color && !output, live: tty && name === 'tree', ...(output ? { output } : {}) })
   })
 }
 
@@ -264,7 +267,7 @@ async function watchLoop(opts: RunOptions, v: Values): Promise<number> {
   const pending = new Set<string>()
   let timer: NodeJS.Timeout | undefined
   let running = Promise.resolve()
-  watch(root, { recursive: true }, (_event, name) => {
+  const watcher = watch(root, { recursive: true }, (_event, name) => {
     if (!name || /(^|[\\/])(node_modules|\.git|\.intended|dist)([\\/]|$)/.test(name)) return
     pending.add(resolve(root, name))
     clearTimeout(timer)
@@ -285,7 +288,11 @@ async function watchLoop(opts: RunOptions, v: Values): Promise<number> {
     }, 150)
   })
   out.write('\nwatching for changes (ctrl-c to exit)\n')
-  return new Promise(() => {}) // runs until interrupted
+  return new Promise((_, reject) => watcher.on('error', (error) => {
+    watcher.close()
+    clearTimeout(timer)
+    reject(error)
+  })) // runs until interrupted or watching fails
 }
 
 // `intended list | head` closes the pipe early; that is not an error.

@@ -101,3 +101,21 @@ intent('an agent finds untested code with get_coverage and closes the gap', { ti
     expect(before).toContain('Write intents that exercise the marked lines')
   })
   .and('after the new intents everything is covered', ({ after }) => expect(after).toContain('Every line of every source file is covered.'))
+
+intent('MCP returns metrics for passing results, failures and cached failure details')
+  .given(anAgentSession)
+  .and('intents that record measurements', ({ dir }) => {
+    writeFileSync(join(dir, 'metrics.intent.ts'), `import { intent } from 'intended'
+intent('passing measurement', (_, t) => t.metric('latency', 12))
+intent('failing measurement', (_, t) => { t.metric('size', 3); throw new Error('failed') })`)
+  })
+  .when('running the measured intents', async ({ call }) => ({ ran: await call('run_intents', { files: ['metrics.intent.ts'] }) }))
+  .and('reading the cached failure', async ({ call }) => ({ failure: JSON.parse(textOf(await call('get_failure', { id: 'metrics.intent.ts::failing measurement' }))) }))
+  .then('structured output includes both measurements', ({ ran }) => expect(ran.structuredContent).toMatchObject({
+    metrics: {
+      'metrics.intent.ts::passing measurement': { latency: 12 },
+      'metrics.intent.ts::failing measurement': { size: 3 },
+    },
+    failures: [{ id: 'metrics.intent.ts::failing measurement', metrics: { size: 3 } }],
+  }))
+  .and('failure details preserve measurements', ({ failure }) => expect(failure.metrics).toEqual({ size: 3 }))

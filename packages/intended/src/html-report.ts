@@ -128,7 +128,7 @@ function renderIntent(i: Intent, copy: (file: string) => string | undefined): st
   const parts = title.split(' > ')
   const shownSteps = i.steps.length ? i.steps : []
   const search = [title, end.loc, ...i.steps.map((s) => `${s.keyword} ${s.title}`), end.error?.message ?? '', ...i.steps.map((s) => s.error?.message ?? '')].join('\n').toLowerCase()
-  const label = end.status === 'flaky' ? `flaky, passed on attempt ${end.attempt}` : end.status
+  const label = end.status === 'flaky' ? `flaky, attempt ${end.attempt}` : end.status
 
   const body: string[] = []
   if (shownSteps.length) {
@@ -138,8 +138,9 @@ function renderIntent(i: Intent, copy: (file: string) => string | undefined): st
   } else if (end.status === 'skipped' || end.status === 'todo') {
     body.push(`<p class="note">${end.status === 'todo' ? 'Not written yet.' : 'Skipped.'}</p>`)
   }
-  if (end.error && !i.steps.some((s) => s.error)) body.push(renderError(end.error))
+  if (end.error && !i.steps.some((s) => s.error?.message === end.error!.message)) body.push(renderError(end.error))
   if (end.context && Object.keys(end.context).length) body.push(`<h4>Context</h4><pre class="block">${esc(renderSnapshot(end.context))}</pre>`)
+  if (end.metrics) body.push(`<h4>Metrics</h4><dl class="values metrics">${Object.entries(end.metrics).map(([name, value]) => `<dt>${esc(name)}</dt><dd>${value}</dd>`).join('')}</dl>`)
   const output = i.logs.join('')
   if (output.trim()) body.push(`<h4>Output</h4><pre class="block">${esc(output.trimEnd())}</pre>`)
   const artifacts = end.artifacts.map((a) => ({ ...a, href: copy(a.path) }))
@@ -232,6 +233,7 @@ pre.diff { background: var(--card); border: 1px solid var(--line); border-radius
 pre.diff span { display: block; padding: 0 10px; } .del { background: var(--del); } .ins { background: var(--ins); } .ctx { color: var(--muted); }
 pre.block, .error-block { background: var(--code); border-radius: 6px; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 dl.values { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 2px 10px; margin: 6px 0 0; font-size: 13px; }
+dl.metrics { grid-template-columns: minmax(0,max-content) auto; column-gap: 24px; justify-content: start; } .metrics dt { overflow-wrap: anywhere; } .metrics dd { text-align: right; font-variant-numeric: tabular-nums; }
 dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
 code { font-family: var(--mono); font-size: 0.92em; }
 h4 { margin: 12px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }

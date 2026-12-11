@@ -52,6 +52,8 @@ export interface IntentMeta {
   timeout?: number
   /** Per-intent retry budget, overriding config/CLI defaults. */
   retries?: number
+  /** Named resource limits acquired for each attempt. */
+  uses?: string[]
   steps: StepMeta[]
 }
 
@@ -102,6 +104,8 @@ export type RunEvent =
       error?: ErrorInfo
       context?: Json
       artifacts: Artifact[]
+      /** Named measurements from this attempt. */
+      metrics?: Record<string, number>
       rerun?: string
       /** The intent's tags, when it has any. */
       tags?: string[]

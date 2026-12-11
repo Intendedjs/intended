@@ -28,6 +28,8 @@ export interface InitMessage {
   timeout: number
   retries: number
   repeat: number
+  passRate?: number
+  limits?: Record<string, number>
   maxConcurrency: number
   resolveExtensions?: boolean
   transformTypes?: boolean
@@ -47,6 +49,7 @@ export type ToWorker =
   | { type: 'discover'; files: string[] }
   | { type: 'handles'; runHandles: Record<string, unknown> }
   | { type: 'run'; ids: string[]; files: string[] }
+  | { type: 'limit:granted'; id: string; granted: boolean }
   /** Bail: finish the running intent, start no more. */
   | { type: 'stop' }
   | { type: 'shutdown' }
@@ -61,6 +64,8 @@ export type FromWorker =
     }
   | { type: 'event'; event: Unversioned<RunEvent> }
   | { type: 'done' }
+  | { type: 'limit:acquire'; id: string }
+  | { type: 'limit:release'; id: string }
   | { type: 'coverage'; coverage: RawCoverage }
   | { type: 'snapshot'; report: SnapshotReport }
   | { type: 'bye' }
@@ -75,6 +80,7 @@ const running = new Set<Running>()
 let stopped = false
 let failures = 0
 const runningIds = new Set<string>()
+const acquiring = new Map<string, (granted: boolean) => void>()
 /** Which intent the current async context belongs to, so output is attributed even when intents run concurrently. */
 const currentIntent = new AsyncLocalStorage<string>()
 
@@ -188,7 +194,13 @@ async function discover(files: string[]) {
     const { ids, error } = await importFile(file)
     if (error) errors.push({ file: rel(file), ...error })
     for (const id of ids) {
-      intents.push(toMeta(registry.intents.get(id)!))
+      const def = registry.intents.get(id)!
+      const unknown = def.uses?.filter((name) => !Object.hasOwn(init.limits ?? {}, name))
+      if (unknown?.length) {
+        errors.push({ file: rel(file), message: `intent "${def.title}" uses unknown limit(s): ${unknown.join(', ')}. Define them in config limits.` })
+        continue
+      }
+      intents.push(toMeta(def))
       sources[id] = file
     }
   }
@@ -206,6 +218,19 @@ async function runIntent(def: IntentDef) {
   let max = init.repeat > 1 ? init.repeat : init.debug ? 1 : retryLimit + 1
   const outcomes: Status[] = []
   for (let attempt = 1; attempt <= max; attempt++) {
+    if (stopped && attempt === 1) return
+    const limited = !!def.uses?.length && def.mode !== 'skip' && def.mode !== 'todo'
+    if (limited) {
+      const granted = await new Promise<boolean>((resolve) => {
+        acquiring.set(def.id, resolve)
+        send({ type: 'limit:acquire', id: def.id })
+      })
+      if (!granted) return
+      if (stopped && attempt === 1) {
+        send({ type: 'limit:release', id: def.id })
+        return
+      }
+    }
     runningIds.add(def.id)
     snapshots.reset(def.id, attempt)
     const result = await currentIntent.run(def.id, () => executeIntent(
@@ -223,13 +248,24 @@ async function runIntent(def: IntentDef) {
         ...(redact ? { redact } : {}),
       },
       running,
-    )).finally(() => runningIds.delete(def.id))
+    )).finally(() => {
+      runningIds.delete(def.id)
+      if (limited) send({ type: 'limit:release', id: def.id })
+    })
     retryLimit = result.retries ?? retryLimit
     max = init.repeat > 1 ? init.repeat : init.debug ? 1 : retryLimit + 1
     outcomes.push(result.status)
     const failing = FAILING.has(result.status)
     const final = init.repeat > 1 ? attempt === max : !failing || attempt >= max
-    const status = final ? aggregate(outcomes) : result.status
+    let status = final ? aggregate(outcomes) : result.status
+    let error = result.error
+    // Skipped and todo attempts did not run, so they count toward neither side of the rate.
+    const ran = outcomes.filter((s) => s !== 'skipped' && s !== 'todo')
+    const passes = ran.filter((s) => s === 'passed').length
+    if (final && init.repeat > 1 && init.passRate !== undefined && passes < ran.length) {
+      status = passes / ran.length >= init.passRate ? 'flaky' : 'failed'
+      if (status === 'failed') error = { message: `passed ${passes} of ${ran.length} attempts; requires a pass rate of ${Number((init.passRate * 100).toPrecision(15))}%` }
+    }
     emit({
       type: 'intent:end',
       id: def.id,
@@ -241,7 +277,8 @@ async function runIntent(def: IntentDef) {
       attempt,
       final,
       artifacts: result.artifacts,
-      ...(result.error ? { error: result.error } : {}),
+      ...(result.metrics ? { metrics: result.metrics } : {}),
+      ...(error ? { error } : {}),
       ...(result.context !== undefined ? { context: result.context as never } : {}),
     })
     if (final) {
@@ -302,6 +339,10 @@ onMessage(async (msg) => {
     }
     case 'stop':
       stopped = true
+      break
+    case 'limit:granted':
+      acquiring.get(msg.id)?.(msg.granted)
+      acquiring.delete(msg.id)
       break
     case 'handles':
       runtime.runHandles = msg.runHandles

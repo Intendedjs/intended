@@ -189,6 +189,7 @@ The second argument is the same for every step:
 | `t.random()` | A float in `[0, 1)`. The same `--seed` and intent id produce the same sequence. |
 | `t.skip()` | Stop this intent as skipped, abort its signal and block remaining steps. Cleanups still run. |
 | `t.retries()` / `t.retries(n)` | Read or change this intent's retry budget. Changes persist across its retry attempts. |
+| `t.metric(name, value)` | Record a named finite number. Names are non-empty strings; the last value for each name wins. |
 | `t.cleanup(fn)` | Runs after the intent, last registered first, including on failure. `fn` receives `{ status }`. |
 | `t.attach(name, path, contentType?)` | Adds a file to the intent result. Reporters and `get_failure` can show it. |
 | `t.mock` | Node's `node:test` mock tracker, private to this intent. Restored after cleanups. |
@@ -207,6 +208,28 @@ import { artifactPath } from 'intended'
   t.attach('notes', path, 'text/plain')
 })
 ```
+
+### Metrics
+
+```ts
+intent('responds quickly', async (_, t) => {
+  const start = performance.now()
+  await request()
+  t.metric('latencyMs', performance.now() - start)
+})
+```
+
+Metrics describe the intent without changing its outcome. A name must be a string containing non-whitespace text, and a value must be a finite number. Recording the same name again replaces its value. Calls are allowed during steps, including per-intent setup, and rejected during cleanup or after execution. Each attempt starts with no measurements; with retries or `--repeat`, final results carry only the final attempt's metrics, never an accumulation. Unmeasured results omit the `metrics` field. NDJSON, HTML, JUnit and MCP expose measurements; tree and compact output stay unchanged.
+
+### Shared resource limits
+
+```ts
+intent('charges a card', { uses: ['stripe'] }, async (_, t) => {
+  await chargeCard(t.namespace)
+})
+```
+
+Set `limits: { stripe: 1 }` in config to cap this resource across every worker and concurrent intent. Every used name must exist in config; unknown names are discovery errors. An attempt acquires all its resources together before setup, and holds them through cleanup. Each retry or repetition acquires separately. Waiting does not consume the intent timeout. See [named concurrency limits](configuration.md#named-concurrency-limits).
 
 ### Runtime skip and retries
 

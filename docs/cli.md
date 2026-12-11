@@ -46,6 +46,7 @@ intended init [--e2e] [--agents]      scaffold config, an example and agent guid
 | `--timeout <ms>` | `5000` | Per-intent timeout. |
 | `--retries <n>` | `0` | Retry failures. A later pass is `flaky`. |
 | `--repeat <n>` | `1` | Run each intent n times. Mixed results are `flaky`. |
+| `--pass-rate <p>` | off | With `--repeat > 1`, require a passing fraction `0 < p <= 1`. Below it fails; meeting it with mixed outcomes is flaky. |
 | `--seed <n>` | file order, longest first | Shuffle batches and seed `t.random()`. |
 | `--bail [n]` | off | Stop scheduling after n failures. Bare `--bail` means 1. |
 | `-u`, `--update-snapshots` | compare | Write new snapshot values and remove obsolete ones. |
@@ -57,7 +58,9 @@ intended init [--e2e] [--agents]      scaffold config, an example and agent guid
 | `--inspect-brk` | off | The same, paused before the first test file loads. |
 | `--pass-with-no-intents` | off | Exit 0 when nothing matches. |
 
-Details of isolation, projects and coverage are in [configuration](configuration.md).
+`--pass-rate` counts only attempts that ran; skipped and todo attempts are left out. An explicit `--pass-rate` without `--repeat > 1`, or an invalid fraction, is exit 2. A configured `passRate` is ignored without repeat. Failure rerun commands preserve `--repeat` and `--pass-rate`. Without a threshold, repeat behavior is unchanged.
+
+Details of isolation, named resource limits (`limits` and intent `uses`), projects and coverage are in [configuration](configuration.md).
 
 ## Output
 
@@ -78,7 +81,7 @@ The default reporter is `tree` on a terminal and `compact` otherwise. `tree` sho
 intended --reporter compact --reporter html
 ```
 
-`junit` is a JUnit XML file. Control characters and ANSI color are stripped.
+`junit` is a JUnit XML file. Control characters and ANSI color are stripped. Measurements from `t.metric(name, value)` appear as testcase `<properties>` in JUnit and under Metrics on each intent in HTML. Only the final attempt's measurements are shown after retries or repeats.
 
 ## Commands
 

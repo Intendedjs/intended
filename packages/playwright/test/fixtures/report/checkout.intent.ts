@@ -32,6 +32,8 @@ feature('Checkout', () => {
     .given('a cart with $50', () => ({ cart: { total: 50, codes: [] as string[] } }))
     .when('applying SAVE5 <script>alert(1)</script>', (_, t) => {
       console.log('applying code SAVE5')
+      t.metric('durationMs<&"', t.attempt * 12.5)
+      t.metric('resource'.repeat(40), 1)
       const file = artifactPath(t, 'screenshot.png')
       writeFileSync(file, PNG)
       t.attach('screenshot', file, 'image/png')

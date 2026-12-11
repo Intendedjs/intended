@@ -49,7 +49,7 @@ export function formatFailure(end: EventOf<'intent:end'>, steps: EventOf<'step:e
       if (s.error) out.push(formatError(s.error, '      ', p))
     }
   }
-  if (end.error && !steps.some((s) => s.error)) out.push(formatError(end.error, '    ', p))
+  if (end.error && !steps.some((s) => s.error?.message === end.error!.message)) out.push(formatError(end.error, '    ', p))
   if (end.context && Object.keys(end.context).length) out.push(`  context: ${renderSnapshot(end.context)}`)
   for (const a of end.artifacts) out.push(`  ${a.name}: ${relative(process.cwd(), a.path) || a.path}`)
   const text = logs.join('')
@@ -196,12 +196,13 @@ export function junit(o: ReporterOptions): Reporter {
         const cases = items.map((i) => {
           const name = xml(i.id.split('::').slice(1).join('::'))
           const open = `    <testcase classname="${xml(file)}" name="${name}" time="${(i.durationMs / 1000).toFixed(3)}"`
+          const properties = i.metrics ? `\n      <properties>\n${Object.entries(i.metrics).map(([name, value]) => `        <property name="${xml(name)}" value="${value}"/>`).join('\n')}\n      </properties>` : ''
           if (FAILING.has(i.status)) {
             const detail = formatFailure(i, t.steps.get(i.id) ?? [], t.logs.get(i.id) ?? [])
-            return `${open}>\n      <failure message="${xml(i.error?.message ?? i.status)}" type="${i.status}">${xml(detail)}</failure>\n    </testcase>`
+            return `${open}>${properties}\n      <failure message="${xml(i.error?.message ?? i.status)}" type="${i.status}">${xml(detail)}</failure>\n    </testcase>`
           }
-          if (i.status === 'skipped' || i.status === 'todo') return `${open}>\n      <skipped message="${i.status}"/>\n    </testcase>`
-          return `${open}/>`
+          if (i.status === 'skipped' || i.status === 'todo') return `${open}>${properties}\n      <skipped message="${i.status}"/>\n    </testcase>`
+          return properties ? `${open}>${properties}\n    </testcase>` : `${open}/>`
         })
         return `  <testsuite name="${xml(file)}" tests="${items.length}" failures="${failures}" skipped="${skipped}" time="${time.toFixed(3)}">\n${cases.join('\n')}\n  </testsuite>`
       })

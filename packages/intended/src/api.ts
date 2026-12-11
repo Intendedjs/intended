@@ -9,7 +9,7 @@ import { completeCoverage, fromRaw, mergeRaw, type Coverage, type RawCoverage } 
 import { reconcileSnapshots, writeInlineSnapshots, type SnapshotReport, type SnapshotSummary } from './snapshots.ts'
 import type { FromWorker } from './worker.ts'
 import { FAILING, NOTABLE, SCHEMA_VERSION, type EventOf, type IntentMeta, type Isolation, type RunEvent, type Unversioned } from './events.ts'
-import { rerunCommand } from './execute.ts'
+import { isPlainObject, rerunCommand } from './execute.ts'
 import { spawnWorker, type WorkerHandle } from './pool.ts'
 import { seededRandom, shuffle } from './random.ts'
 
@@ -93,19 +93,22 @@ interface Prepared {
 // ponytail: "no timeout" while debugging is a very long one; 2 × this + 2s still fits setTimeout's 32-bit limit.
 const DEBUG_TIMEOUT = 1_000_000_000
 
-async function prepare(opts: SelectOptions & Partial<RunSettings> & { inspect?: 'inspect' | 'inspect-brk' }): Promise<Prepared> {
+async function prepare(opts: SelectOptions & Partial<RunSettings> & { inspect?: 'inspect' | 'inspect-brk'; repeat?: number }): Promise<Prepared> {
   const root = resolve(opts.root ?? process.cwd())
   const configPath = findConfig(root, opts.config)
   // The coordinator imports only the config, before settings are known; test imports and resolve hooks live in workers.
   const config = await loadConfig(configPath)
   const projectSettings = Object.assign({}, ...(opts.tags ?? []).map((t) => config.projects?.[t] ?? {})) as Partial<RunSettings>
-  const pick = <K extends keyof RunSettings>(k: K): RunSettings[K] => opts[k] ?? projectSettings[k] ?? config[k] ?? DEFAULTS[k]
+  // Only undefined falls through, so an explicit null in config reaches validation instead of being ignored.
+  const pick = <K extends keyof RunSettings>(k: K): RunSettings[K] => [opts[k], projectSettings[k], config[k], DEFAULTS[k]].find((value) => value !== undefined) as RunSettings[K]
   const settings: RunSettings = {
     isolation: pick('isolation'),
     pool: pick('pool'),
     workers: pick('workers'),
     timeout: pick('timeout'),
     retries: pick('retries'),
+    passRate: pick('passRate'),
+    limits: pick('limits'),
     maxConcurrency: pick('maxConcurrency'),
     basePort: pick('basePort'),
     resolveExtensions: pick('resolveExtensions'),
@@ -116,6 +119,10 @@ async function prepare(opts: SelectOptions & Partial<RunSettings> & { inspect?: 
   if (!['file', 'intent', 'serial'].includes(settings.isolation)) throw new UsageError(`unknown isolation "${settings.isolation}" (file, intent, serial)`)
   if (!['threads', 'processes'].includes(settings.pool)) throw new UsageError(`unknown pool "${settings.pool}" (threads, processes)`)
   if (!(settings.workers >= 1)) throw new UsageError('workers must be at least 1')
+  if (opts.repeat !== undefined && (!Number.isSafeInteger(opts.repeat) || opts.repeat < 0)) throw new UsageError('repeat must be a nonnegative safe integer')
+  if (settings.passRate !== undefined && (typeof settings.passRate !== 'number' || !(settings.passRate > 0 && settings.passRate <= 1))) throw new UsageError('--pass-rate must be a number greater than 0 and at most 1')
+  if (opts.passRate !== undefined && !(opts.repeat! > 1)) throw new UsageError('--pass-rate requires --repeat greater than 1')
+  if (settings.limits !== undefined && (!isPlainObject(settings.limits) || Object.entries(settings.limits).some(([name, cap]) => !name.trim() || !Number.isSafeInteger(cap) || cap <= 0))) throw new UsageError('limits must be an object of non-empty names and positive safe integers')
   if (opts.inspect) Object.assign(settings, { pool: 'processes', workers: 1, isolation: 'serial', timeout: DEBUG_TIMEOUT, retries: 0 })
   if (settings.isolation === 'serial') settings.workers = 1
 
@@ -207,8 +214,10 @@ async function withPool<T>(prep: Prepared, count: number, extra: { runId: string
         timeout: prep.settings.timeout,
         retries: prep.settings.retries,
         repeat: extra.repeat,
+        ...(extra.repeat > 1 && prep.settings.passRate !== undefined ? { passRate: prep.settings.passRate } : {}),
+        ...(prep.settings.limits ? { limits: prep.settings.limits } : {}),
         bail: extra.bail,
-        maxConcurrency: prep.settings.maxConcurrency,
+        maxConcurrency: prep.settings.isolation === 'serial' ? 1 : prep.settings.maxConcurrency,
         basePort: prep.settings.basePort,
         resolveExtensions: prep.settings.resolveExtensions,
         transformTypes: prep.settings.transformTypes,
@@ -401,6 +410,7 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
       const logs = new Map<string, string[]>()
       let failures = 0
       let stopping = false
+      let drainLimits = () => {}
 
       const record = (e: RunEvent) => {
         if (e.type === 'intent:start') steps.set(e.id, [])
@@ -423,12 +433,13 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
           if (FAILING.has(e.status) && opts.bail && ++failures >= opts.bail && !stopping) {
             stopping = true
             for (const w of workers) w.send({ type: 'stop' })
+            drainLimits()
           }
         }
       }
       const forward = (e: Unversioned<RunEvent>) => {
         // Every final failing or flaky result carries the command that reruns just that intent.
-        if (e.type === 'intent:end' && e.final && NOTABLE.has(e.status)) e = { ...e, rerun: rerunCommand(e.id) }
+        if (e.type === 'intent:end' && e.final && NOTABLE.has(e.status)) e = { ...e, rerun: rerunCommand(e.id) + (repeat > 1 ? ` --repeat ${repeat}${prep.settings.passRate !== undefined ? ` --pass-rate ${prep.settings.passRate}` : ''}` : '') }
         if (e.type === 'intent:end' && metas.get(e.id)?.tags.length) e = { ...e, tags: metas.get(e.id)!.tags }
         emit(e)
         record({ v: SCHEMA_VERSION, ...e } as RunEvent)
@@ -438,6 +449,34 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
         const queue = [...batches]
         let serialPhase = false
         const inflight = new Map<WorkerHandle, { batch: Batch; started: Set<string>; ended: Set<string>; timers: Map<string, NodeJS.Timeout> }>()
+        const waiting: Array<{ worker: WorkerHandle; id: string; uses: string[] }> = []
+        const held = new Map<WorkerHandle, Map<string, string[]>>()
+        const used = new Map<string, number>()
+        // Atomic acquisition, so a waiter never holds a partial set. FIFO per resource: a waiter may pass an earlier
+        // blocked one only when they share no resource, so nobody starves and unrelated limits never block each other.
+        drainLimits = () => {
+          const reserved = new Set<string>()
+          for (let i = 0; i < waiting.length; i++) {
+            const next = waiting[i]!
+            const cancelled = stopping && !inflight.get(next.worker)?.started.has(next.id)
+            if (!cancelled && next.uses.some((name) => reserved.has(name) || (used.get(name) ?? 0) >= prep.settings.limits![name]!)) {
+              for (const name of next.uses) reserved.add(name)
+              continue
+            }
+            waiting.splice(i--, 1)
+            if (!cancelled) {
+              const owned = held.get(next.worker) ?? new Map<string, string[]>()
+              owned.set(next.id, next.uses)
+              held.set(next.worker, owned)
+              for (const name of next.uses) used.set(name, (used.get(name) ?? 0) + 1)
+            }
+            next.worker.send({ type: 'limit:granted', id: next.id, granted: !cancelled })
+          }
+        }
+        const release = (w: WorkerHandle, id: string) => {
+          for (const name of held.get(w)?.get(id) ?? []) used.set(name, used.get(name)! - 1)
+          held.get(w)?.delete(id)
+        }
 
         const pump = () => {
           if (stopping) queue.length = 0
@@ -465,9 +504,12 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
           if (dead.has(w)) return
           dead.add(w)
           const st = inflight.get(w) ?? { batch: { ids: [], files: [], weight: 0 }, started: new Set<string>(), ended: new Set<string>(), timers: new Map() }
-          inflight.delete(w)
           st.timers.forEach(clearTimeout)
           await w.kill()
+          for (let i = waiting.length - 1; i >= 0; i--) if (waiting[i]!.worker === w) waiting.splice(i, 1)
+          for (const id of held.get(w)?.keys() ?? []) release(w, id)
+          held.delete(w)
+          drainLimits()
           for (const id of st.started) {
             if (st.ended.has(id)) continue
             const m = metas.get(id)!
@@ -491,6 +533,7 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
           replacement.send({ type: 'handles', runHandles })
           attach(replacement)
           workers[workers.indexOf(w)] = replacement
+          inflight.delete(w)
           pump()
         }
 
@@ -498,7 +541,14 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
           w.on((msg) => {
             if (dead.has(w)) return
             const st = inflight.get(w)
-            if (msg.type === 'event') {
+            if (msg.type === 'limit:acquire' && st) {
+              const uses = metas.get(msg.id)?.uses ?? []
+              waiting.push({ worker: w, id: msg.id, uses })
+              drainLimits()
+            } else if (msg.type === 'limit:release') {
+              release(w, msg.id)
+              drainLimits()
+            } else if (msg.type === 'event') {
               const e = msg.event
               if (st && e.type === 'intent:start') {
                 st.started.add(e.id)

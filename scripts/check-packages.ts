@@ -45,7 +45,7 @@ import { browser } from '@intendedjs/playwright'
 import { createServer } from '@intendedjs/mcp'
 import { transform } from '@intendedjs/codemod'
 import { createServer as httpServer } from 'node:http'
-intent('installed packages work together', async (_, t) => {
+intent('installed packages work together', { uses: ['db'] }, async (_, t) => {
   expect(typeof browser).toBe('function')
   const server = createServer(process.cwd())
   await server.close()
@@ -57,6 +57,7 @@ intent('installed packages work together', async (_, t) => {
   expect((await http('http://127.0.0.1:' + address.port).get('/')).body).toEqual({ ok: true })
   const subject = await mockImport('./subject.ts', { './value.ts': { value: 42 } })
   expect(subject.answer).toBe(42)
+  t.metric('answer', subject.answer)
 })
 `)
   write('subject.ts', "import { value } from './value.ts'\nexport const answer = value\n")
@@ -64,14 +65,15 @@ intent('installed packages work together', async (_, t) => {
   // Compile against the installed declarations, then execute the same source through each pool.
   write('tsconfig.json', JSON.stringify({ compilerOptions: { target: 'ES2023', module: 'NodeNext', moduleResolution: 'NodeNext', noEmit: true, strict: true, allowImportingTsExtensions: true }, include: ['*.ts'] }))
   node(['node_modules/typescript/bin/tsc', '-p', 'tsconfig.json'])
-  write('intended.config.mjs', `export default { include: ['**/*.intent.{ts,cjs}'] }\n`)
+  write('intended.config.mjs', `export default { include: ['**/*.intent.{ts,cjs}'], limits: { db: 1 } }\n`)
   write('commonjs.intent.cjs', `const { intent, expect } = require('intended')
 intent('installed CommonJS entry loads the public API', () => expect(42).toBe(42))
 `)
   for (const pool of ['threads', 'processes']) {
-    const output = node(['node_modules/intended/dist/cli.js', 'smoke.intent.ts', '--pool', pool, '--reporter', 'ndjson'])
+    const output = node(['node_modules/intended/dist/cli.js', 'smoke.intent.ts', '--pool', pool, '--reporter', 'ndjson', '--repeat', '2', '--pass-rate', '1'])
     const events = output.trim().split('\n').map(line => JSON.parse(line))
     assert(events.some(event => event.type === 'run:end' && event.passed === 1 && event.failed === 0), output)
+    assert.deepEqual(events.find(event => event.type === 'intent:end' && event.final)?.metrics, { answer: 42 })
     const commonjs = node(['node_modules/intended/dist/cli.js', 'commonjs.intent.cjs', '--pool', pool, '--reporter', 'compact'])
     assert(commonjs.includes('1 passed'), commonjs)
     console.log(`installed CLI: passed (${pool})`)

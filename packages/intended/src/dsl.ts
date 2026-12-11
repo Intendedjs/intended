@@ -26,6 +26,8 @@ export interface Tools {
   /** Read or change the retry budget for this intent (additional attempts after failure). */
   retries(): number
   retries(count: number): void
+  /** Record a finite number; the last value for each name wins within an attempt. */
+  metric(name: string, value: number): void
   /** Register teardown. Runs LIFO after the intent ends, whatever happened. */
   cleanup(fn: (outcome: { status: Status }) => unknown): void
   /** Attach a file (trace, screenshot, log) to this intent's result. */
@@ -149,6 +151,8 @@ export interface AfterThen<C> {
 }
 
 export interface IntentOptions {
+  /** Named resources to acquire for each attempt, from config `limits`. */
+  uses?: string[]
   /** Override the configured retry budget. Zero disables retries for this intent. */
   retries?: number
   tags?: string[]
@@ -315,6 +319,8 @@ type Body = StepFn<{}, unknown>
 
 function declare(mode: Mode, concurrent: boolean, title: string, options: IntentOptions = {}, extraId = ''): IntentDef {
   const retries = options.retries
+  const uses = options.uses
+  if (uses !== undefined && (!Array.isArray(uses) || [...uses].some((name) => typeof name !== 'string' || !name.trim()))) throw new DeclarationError('intent uses must be an array of non-empty strings')
   if (retries !== undefined && (!Number.isSafeInteger(retries) || retries < 0)) throw new DeclarationError('intent retries must be a nonnegative safe integer')
   if (typeof title !== 'string' || !title.trim()) throw new DeclarationError('intent() needs a non-empty title')
   const loc = userLocation(new Error().stack, registry.root) ?? 'unknown:0:0'
@@ -333,6 +339,7 @@ function declare(mode: Mode, concurrent: boolean, title: string, options: Intent
     tags: options.tags ?? [],
     mode,
     concurrent,
+    ...(uses?.length ? { uses: [...new Set(uses)] } : {}),
     ...(options.timeout ? { timeout: options.timeout } : {}),
     ...(retries !== undefined ? { retries: retries } : {}),
     steps: [],

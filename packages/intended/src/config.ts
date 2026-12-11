@@ -27,6 +27,10 @@ export interface RunSettings {
   workers: number
   timeout: number
   retries: number
+  /** Minimum fraction of passing attempts under --repeat; ignored without repeat. */
+  passRate?: number
+  /** Global concurrent attempt caps for named resources. */
+  limits?: Record<string, number>
   maxConcurrency: number
   basePort: number
   /** Let relative imports omit .ts, use .js/.mjs for .ts/.mts, or name a folder with index.ts, like a bundler. Default: false. */
