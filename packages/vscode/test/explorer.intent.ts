@@ -100,7 +100,7 @@ feature('VS Code explorer', () => {
         ev({ type: 'intent:start', id: bad, attempt: 2 }),
         ev({ type: 'step:end', id: bad, index: 0, status: 'passed', durationMs: 2 }),
         ev({ type: 'step:end', id: bad, index: 1, status: 'failed', durationMs: 3, error: { message: 'expected 10 to be 9' } }),
-        end(bad!, 'failed', { attempt: 2, context: { items: [10] } }),
+        end(bad!, 'failed', { attempt: 2, context: { items: [10] }, metrics: { ms: 12.5 } }),
         ev({ type: 'intent:start', id: good }),
         end(good!, 'passed'),
       ].map((e) => results.add(e))
@@ -108,7 +108,7 @@ feature('VS Code explorer', () => {
     })
     .then('only final results count as changes', ({ changed }) => expect(changed).toEqual([false, false, false, false, false, false, true, false, true]))
     .and('the final attempt is kept, step by step', ({ results, ids: [bad] }) =>
-      expect(results.intents.get(bad!)).toMatchObject({ status: 'failed', attempt: 2, context: { items: [10] }, steps: [{ index: 0, status: 'passed' }, { index: 1, status: 'failed' }] }),
+      expect(results.intents.get(bad!)).toMatchObject({ status: 'failed', attempt: 2, context: { items: [10] }, metrics: { ms: 12.5 }, steps: [{ index: 0, status: 'passed' }, { index: 1, status: 'failed' }] }),
     )
     .and('nodes get statuses: a step its own, a feature the worst of its intents', ({ results, tree }) => {
       const cart = tree[0]!
@@ -126,7 +126,7 @@ feature('VS Code explorer', () => {
       expect(results.lastFailure).toBeUndefined()
     })
 
-  intent('the inspector shows the steps, the failure with its diff, the context, kept files and the rerun command, escaped')
+  intent('the inspector shows the steps, the failure with its diff, the context, metrics, kept files and the rerun command, escaped')
     .given('a failed intent with a diff, context, a screenshot and markup in its title', () => {
       const intent = { ...meta('cart.intent.ts', 'a <b>discount</b> applies', ['Cart']), loc: 'cart.intent.ts:10:3' }
       const error = { message: 'expected 10 to be 9', expected: '9', actual: '10', loc: 'cart.intent.ts:14:7' }
@@ -138,6 +138,7 @@ feature('VS Code explorer', () => {
           attempt: 1,
           error,
           context: { items: [10] },
+          metrics: { 'p95 <ms>': 812.4, items: 3 },
           artifacts: [{ name: 'screenshot', path: '.intended/artifacts/x/screenshot.png' }],
           rerun: "intended run --id 'cart.intent.ts::Cart > a <b>discount</b> applies'",
           steps: [
@@ -161,8 +162,9 @@ feature('VS Code explorer', () => {
       expect(html).toContain('<pre class="message">expected 10 to be 9</pre>')
       expect(html).toContain('<h4>Expected</h4><pre class="expected">9</pre></div><div><h4>Received</h4><pre class="actual">10</pre>')
     })
-    .and('the context, the kept files and the rerun command follow', ({ html }) => {
+    .and('the context, metrics, kept files and the rerun command follow', ({ html }) => {
       expect(html).toContain('<pre class="context">{\n  &#34;items&#34;: [\n    10\n  ]\n}</pre>')
+      expect(html).toContain('<h3>Metrics</h3><dl class="metrics"><dt>p95 &#60;ms&#62;</dt><dd>812.4</dd><dt>items</dt><dd>3</dd></dl>')
       expect(html).toContain('<a href="#" data-file=".intended/artifacts/x/screenshot.png">screenshot</a>')
       expect(html).toContain('<pre class="rerun">intended run --id &#39;cart.intent.ts::Cart &#62; a &#60;b&#62;discount&#60;/b&#62; applies&#39;</pre>')
     })

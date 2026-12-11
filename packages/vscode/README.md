@@ -12,7 +12,7 @@ The Intended icon in the activity bar opens three views. Runs started there also
 
 - **Features.** Intents grouped by `feature()` instead of by file: a feature declared in several files is one node, and intents outside any feature sit under "No feature". Each intent shows its tags and last result, and opens its steps. Filter by a tag from the view's title bar, and run or debug any feature or intent from its row.
 - **Steps.** Your shared `steps()` groups, each listed where it is defined with how many intents use it. Under each group, every intent that uses it shows how the group's steps went there. Run a group to run every intent that uses it.
-- **Inspector.** The selected intent's last result: each step with its time, the failure with expected and received values (or a line diff for nested values), the context, files the run kept (screenshots, traces) and the command that reruns it. With nothing selected, it shows the latest failure. Click a step or a location to open it.
+- **Inspector.** The selected intent's last result: each step with its time, the failure with expected and received values (or a line diff for nested values), the context, metrics recorded with `t.metric`, files the run kept (screenshots, traces) and the command that reruns it. With nothing selected, it shows the latest failure. Click a step or a location to open it.
 
 ## Intended Pro
 

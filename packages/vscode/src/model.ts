@@ -360,6 +360,7 @@ export interface IntentResult {
   attempt: number
   error?: ErrorInfo
   context?: unknown
+  metrics?: Record<string, number>
   artifacts: Artifact[]
   rerun?: string
   steps: StepResult[]
@@ -379,8 +380,8 @@ export class Results {
     if (e.type === 'intent:start') this.attempts.set(e.id, [])
     else if (e.type === 'step:end') this.attempts.get(e.id)?.push({ index: e.index, status: e.status, durationMs: e.durationMs, ...(e.error ? { error: e.error } : {}) })
     else if (e.type === 'intent:end' && e.final) {
-      const { status, durationMs, attempt, error, context, artifacts, rerun } = e
-      this.intents.set(e.id, { status, durationMs, attempt, ...(error ? { error } : {}), ...(context !== undefined ? { context } : {}), artifacts, ...(rerun ? { rerun } : {}), steps: this.attempts.get(e.id) ?? [] })
+      const { status, durationMs, attempt, error, context, metrics, artifacts, rerun } = e
+      this.intents.set(e.id, { status, durationMs, attempt, ...(error ? { error } : {}), ...(context !== undefined ? { context } : {}), ...(metrics ? { metrics } : {}), artifacts, ...(rerun ? { rerun } : {}), steps: this.attempts.get(e.id) ?? [] })
       this.attempts.delete(e.id)
       if (FAILED.has(status)) this.lastFailure = e.id
       else if (this.lastFailure === e.id) this.lastFailure = undefined

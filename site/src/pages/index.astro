@@ -95,7 +95,7 @@ const installs = [
   </ul>
 
   <h2 id="e2e">End-to-end, without collisions</h2>
-  <p><code>@intendedjs/playwright</code> gives every scenario a fresh browser context and a unique data namespace. On failure it keeps a screenshot and an accessibility snapshot, and retried attempts record a trace. Shared setup and checks are <code>steps()</code> groups you import.</p>
+  <p><code>@intendedjs/playwright</code> gives every scenario a fresh browser context and a unique data namespace. On failure it keeps a screenshot and an accessibility snapshot, and retried attempts record a trace. Shared setup and checks are <code>steps()</code> groups you import. When scenarios share something finite, like a test database or a rate-limited API, <code>limits</code> in the config and <code>uses</code> on an intent cap how many run at once across all workers.</p>
   <Code code={e2e} lang="ts" title="e2e/cart/checkout.intent.ts" />
 
   <h2 id="next">Next steps</h2>

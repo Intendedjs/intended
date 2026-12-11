@@ -67,6 +67,10 @@ export function inspectorBody(intent: IntentMeta | undefined, result: IntentResu
     const json = JSON.stringify(result.context, null, 2)
     parts.push(`<section><h3>Context</h3><pre class="context">${esc(json.length > 20_000 ? `${json.slice(0, 20_000)}\n…` : json)}</pre></section>`)
   }
+  if (result?.metrics) {
+    const rows = Object.entries(result.metrics).map(([name, value]) => `<dt>${esc(name)}</dt><dd>${value}</dd>`).join('')
+    parts.push(`<section><h3>Metrics</h3><dl class="metrics">${rows}</dl></section>`)
+  }
   if (result?.artifacts.length) {
     const items = result.artifacts.map((a) => `<li><a href="#" data-file="${esc(a.path)}">${esc(a.name)}</a></li>`).join('')
     parts.push(`<section><h3>Files</h3><ul class="files">${items}</ul></section>`)
@@ -111,6 +115,9 @@ span.actual { color: var(--vscode-testing-iconFailed); }
 .legend { margin: 8px 0 4px; font-size: 0.9em; }
 .lines { margin-top: 0; }
 .files li { padding: 2px 0; }
+.metrics { display: grid; grid-template-columns: minmax(0, max-content) auto; gap: 2px 24px; justify-content: start; margin: 0; }
+.metrics dt { overflow-wrap: anywhere; }
+.metrics dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 `
 
 const SCRIPT = `
