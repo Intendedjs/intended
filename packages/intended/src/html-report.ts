@@ -140,7 +140,7 @@ function renderIntent(i: Intent, copy: (file: string) => string | undefined): st
   }
   if (end.error && !i.steps.some((s) => s.error?.message === end.error!.message)) body.push(renderError(end.error))
   if (end.context && Object.keys(end.context).length) body.push(`<h4>Context</h4><pre class="block">${esc(renderSnapshot(end.context))}</pre>`)
-  if (end.metrics) body.push(`<h4>Metrics</h4><dl class="values metrics">${Object.entries(end.metrics).map(([name, value]) => `<dt>${esc(name)}</dt><dd>${value}</dd>`).join('')}</dl>`)
+  if (end.metrics) body.push(`<h4>Metrics</h4><dl class="values metrics">${Object.entries(end.metrics).map(([name, value]) => `<dt>${esc(name)}</dt><dd>${esc(String(value))}</dd>`).join('')}</dl>`)
   const output = i.logs.join('')
   if (output.trim()) body.push(`<h4>Output</h4><pre class="block">${esc(output.trimEnd())}</pre>`)
   const artifacts = end.artifacts.map((a) => ({ ...a, href: copy(a.path) }))

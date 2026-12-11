@@ -68,7 +68,7 @@ export function inspectorBody(intent: IntentMeta | undefined, result: IntentResu
     parts.push(`<section><h3>Context</h3><pre class="context">${esc(json.length > 20_000 ? `${json.slice(0, 20_000)}\n…` : json)}</pre></section>`)
   }
   if (result?.metrics) {
-    const rows = Object.entries(result.metrics).map(([name, value]) => `<dt>${esc(name)}</dt><dd>${value}</dd>`).join('')
+    const rows = Object.entries(result.metrics).map(([name, value]) => `<dt>${esc(name)}</dt><dd>${esc(String(value))}</dd>`).join('')
     parts.push(`<section><h3>Metrics</h3><dl class="metrics">${rows}</dl></section>`)
   }
   if (result?.artifacts.length) {
