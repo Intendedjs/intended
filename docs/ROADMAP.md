@@ -170,7 +170,9 @@ These are reported as TODOs today (full list in `packages/codemod/README.md`):
 - [x] Create the `intendedjs` npm org under npm account `mchau01` (the `@intended` scope belongs to someone else).
 - [ ] Authenticate the npm CLI as `mchau01`, verify organization publishing access, then publish `0.1.0`: `intended` and `@intendedjs/{mcp,playwright,http,codemod}`.
 - [ ] Create the `intendedjs` publisher on the VS Code Marketplace (and Open VSX), then `vsce publish` from `packages/vscode`.
-- [ ] Register `intendedjs.com` and set up `conduct@intendedjs.com` (named in the code of conduct).
+- [x] Register `intendedjs.com` (at Hostinger).
+- [ ] Set up `conduct@intendedjs.com` (named in the code of conduct).
+- [x] Publish the site to Hostinger (`site/dist/` in `public_html`, SSL on; see `docs/releasing.md`).
 - [ ] When the repo is public: enable private vulnerability reporting (SECURITY.md links to it), Dependabot alerts, and branch protection on `main` requiring CI. Restore `.github/dependabot.yml` from commit `10930a3` (removed to keep GitHub quiet while CI runs locally).
 - [ ] Record the agent demo; convert a real open-source project as a case study.
 - [ ] Trademark check.

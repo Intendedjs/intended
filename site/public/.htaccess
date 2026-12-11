@@ -1,0 +1,17 @@
+# Hostinger (LiteSpeed/Apache). The build copies this file into dist/.
+ErrorDocument 404 /404.html
+AddDefaultCharset UTF-8
+
+# One address: https and no www. If a proxy that ends TLS is ever put in front, change the first condition to the
+# proxy's header (for example X-Forwarded-Proto), or this redirect loops.
+RewriteEngine On
+RewriteCond %{HTTPS} off [OR]
+RewriteCond %{HTTP_HOST} ^www\. [NC]
+RewriteRule ^ https://intendedjs.com%{REQUEST_URI} [R=301,L]
+
+# Pages change on every deploy, so browsers check them each time.
+<IfModule mod_headers.c>
+  <FilesMatch "\.html$">
+    Header set Cache-Control "public, max-age=0, must-revalidate"
+  </FilesMatch>
+</IfModule>

@@ -47,3 +47,13 @@ The local tarball check proves the artifacts work together. It does not prove np
 Review the supported surface explicitly: package export maps and declarations, CLI commands and exit codes, configuration, intent execution and cleanup behavior, and the independently versioned event schema. Existing type, runtime, CLI and schema tests protect these contracts; the tarball check verifies consumers receive the tested implementation.
 
 Keep unsupported migration cases and execution limits documented. Publish 0.x releases first, collect consumer feedback, and resolve API changes before promising 1.x compatibility. Follow the semantic versioning policy in [CONTRIBUTING](../CONTRIBUTING.md#versioning); passing the artifact check alone does not complete the 1.0 milestone.
+
+## Publish the site
+
+`intendedjs.com` is static files on Hostinger shared hosting; nothing runs on the server.
+
+1. `pnpm --filter site build` writes the site to `site/dist/`, including the `.htaccess` files from `site/public/`: the site's 404 page, a redirect to `https://intendedjs.com`, and cache headers (pages revalidate on every visit, hashed files under `/_astro/` are cached for a year).
+2. Replace the contents of `public_html` with the contents of `site/dist/`, hidden files included, so pages that were removed disappear too.
+3. Once, in hPanel: turn on SSL for the domain before the first upload, or the redirect to https leads nowhere.
+
+`pnpm --filter site e2e` checks the built site in a browser before you upload it.
