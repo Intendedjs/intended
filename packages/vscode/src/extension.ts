@@ -35,6 +35,8 @@ export interface Api {
   ready: Promise<void>
   controller: vscode.TestController
   onDidFinishRun: vscode.Event<RunSummary>
+  /** Raw events for companion integrations, with the workspace that produced them. */
+  onDidRunEvent: vscode.Event<{ project: ExplorerProject; event: RunEvent }>
   /** The default Run profile, which supports continuous run. */
   runProfile: vscode.TestRunProfile
   /** What the extension did, newest last (also in the Intended output channel). */
@@ -510,7 +512,7 @@ export function activate(context: vscode.ExtensionContext): Api {
   const pro = registerPro(context, log.info)
   const proFeatures = activateProFeatures({ context, pro, log: log.info, projects: () => [...projects.values()], node: nodePath, onDidRunEvent: runEvents.event })
 
-  return { ready: discoverAll(), controller, onDidFinishRun: finished.event, runProfile, trace, explorer, pro, proFeatures }
+  return { ready: discoverAll(), controller, onDidFinishRun: finished.event, onDidRunEvent: runEvents.event, runProfile, trace, explorer, pro, proFeatures }
 }
 
 export function deactivate() {}

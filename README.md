@@ -196,12 +196,15 @@ Medians of 5 runs after a warm-up, on an Apple M1 with 8 cores and Node 22.22. L
 
 | Runner | radashi, 154 files, 780 tests |
 | --- | ---: |
-| Intended (default) | 907 ms |
-| Vitest 5.1, isolation off (`--no-isolate`) | **885 ms** |
-| Vitest 5.1 (default) | 4267 ms |
-| Vitest 2.1, the version radashi uses | 9093 ms |
+| Intended (default, 7 workers) | 869 ms |
+| Intended (2 workers, tuned) | **716 ms** |
+| Vitest 5.1, isolation off | 879 ms |
+| Vitest 5.1 (default) | 4542 ms |
+| Vitest 2.1, the version radashi uses | 10173 ms |
 
-Intended reuses a worker across files ([ADR 0004](docs/adr/0004-workers-keep-registries.md)), as Vitest does with isolation off, so that row is the like-for-like comparison. In this run Intended is 2% slower than Vitest with isolation off. Vitest's default starts a fresh environment for every file.
+Radashi was remeasured on 2026-12-11 with `pnpm bench:realworld --suite radashi --runs 5 --intended-workers 2 --packed`. The Intended rows use the installed JavaScript tarball in a clean consumer directory; a separate loader audit rejects workspace runtime imports. Project and test TypeScript stay unchanged. The two-worker row tunes Intended only. Other benchmark tables retain their previous measurements. For diagnostic comparison, the workspace-source runtime measured 935 ms with default workers and 749 ms with two workers; the table shows the packed JS users install.
+
+Intended reuses a worker across files ([ADR 0004](docs/adr/0004-workers-keep-registries.md)), as Vitest does with isolation off. Their default-worker medians are close when Intended runs as packed JavaScript (869 versus 879 ms). The two-worker packed row is 18% faster than Intended's packed default in this sample. Vitest's default starts a fresh environment for every file.
 
 | Runner | ts-pattern, 52 of 53 files, 463 tests |
 | --- | ---: |

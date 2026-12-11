@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": { "noEmit": true },
-  "include": ["packages/*/src", "packages/*/test", "packages/*/scripts", "examples/*/src", "examples/*/test", "examples/*/e2e", "examples/*/seeded", "site/e2e", "site/serve.ts", "bench", "scripts"],
+  "include": ["packages/*/src", "packages/*/test", "packages/*/scripts", "examples/*/src", "examples/*/*.intent.ts", "examples/*/test", "examples/*/e2e", "examples/*/seeded", "site/e2e", "site/serve.ts", "bench", "scripts"],
   "exclude": ["**/fixtures/**", "**/dist/**", "bench/.cache"]
 }

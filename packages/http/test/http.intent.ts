@@ -55,3 +55,20 @@ intent('cookies persist across requests and headers can be layered')
   .then('the session cookie was sent back', ({ res }) => expect(res.body.cookie).toBe('sid=abc123; theme=dark'))
   .and('the extra header was sent', ({ res }) => expect(res.body.auth).toBe('Bearer t'))
   .and('the jar is readable', ({ client }) => expect(client.cookies.get('sid')).toBe('abc123'))
+
+intent('a client never sends cookies or default credentials to another origin')
+  .given(echo)
+  .then('foreign absolute and protocol-relative URLs are rejected before sending a request', async ({ echo }, t) => {
+    let requests = 0
+    const destination = createServer((_, res) => { requests++; res.end('foreign server') })
+    await new Promise<void>(resolve => destination.listen(0, resolve))
+    t.cleanup(() => new Promise<void>(resolve => destination.close(() => resolve())))
+    const port = (destination.address() as AddressInfo).port
+    const client = http(echo.url, { authorization: 'Bearer secret' })
+    await client.get('/login')
+    for (const path of [`http://localhost:${port}/`, `http://127.0.0.1:${port}/`, `https://127.0.0.1:${port}/`, `//localhost:${port}/`]) {
+      await expect(client.with({ 'x-api-key': 'secret' }).get(path)).rejects.toThrow('HTTP client requests must stay on the base origin')
+    }
+    expect(requests).toBe(0)
+    expect((await client.get<Echo>(`${echo.url}/me`)).body).toMatchObject({ cookie: 'sid=abc123; theme=dark', auth: 'Bearer secret' })
+  })

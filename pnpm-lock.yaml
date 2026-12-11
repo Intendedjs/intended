@@ -66,6 +66,12 @@ importers:
         specifier: workspace:*
         version: link:../../packages/intended
 
+  examples/vscode-demo:
+    devDependencies:
+      intended:
+        specifier: workspace:*
+        version: link:../../packages/intended
+
   packages/codemod:
     dependencies:
       typescript:

@@ -30,11 +30,14 @@ export type HttpClient = {
 
 /**
  * A small fetch-based client with JSON handling and a cookie jar, for service-level tests.
+ * Requests are restricted to the base origin so cookies and headers stay with that service.
  * Non-2xx responses resolve normally: assert on `status`.
  */
 export function http(baseURL: string, defaults: Record<string, string> = {}, jar = new Map<string, string>()): HttpClient {
+  const origin = new URL(baseURL).origin
   const request = async <T>(method: string, path: string, body: unknown, options: RequestOptions = {}): Promise<HttpResponse<T>> => {
     const url = new URL(path, baseURL.endsWith('/') ? baseURL : `${baseURL}/`)
+    if (url.origin !== origin) throw new Error('HTTP client requests must stay on the base origin')
     for (const [k, v] of Object.entries(options.query ?? {})) url.searchParams.set(k, String(v))
     const headers: Record<string, string> = { ...defaults, ...options.headers }
     if (jar.size) headers.cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ')

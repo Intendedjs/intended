@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -32,6 +33,7 @@ const bundles = defineEnvironment('bundles', {
     await build({ ...common, entryPoints: [join(PACKAGE, 'src/extension.ts')], outfile: join(PACKAGE, 'dist/extension.cjs'), plugins: [testKey] })
     await build({ ...common, entryPoints: [join(PACKAGE, 'test/suite.ts')], outfile: join(out, 'suite.cjs') })
     await build({ ...common, entryPoints: [join(PACKAGE, 'test/suite-node.ts')], outfile: join(out, 'suite-node.cjs') })
+    await build({ ...common, entryPoints: [join(PACKAGE, 'test/example-suite.ts')], outfile: join(out, 'example-suite.cjs') })
     return { suite: join(out, 'suite.cjs'), nodeSuite: join(out, 'suite-node.cjs'), out, licenses }
   },
   teardown: ({ out }) => removeDir(out),
@@ -313,3 +315,40 @@ function expect_cartPath(seen: Observed): string {
   expect(file.endsWith('/src/cart.ts') || file.endsWith('\\src\\cart.ts')).toBe(true)
   return file
 }
+
+intent('the VS Code example shows its results and timings in the extension', e2e)
+  .given(bundles)
+  .when('running the checked-in example inside VS Code', async ({ bundles }, t) => {
+    const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'intended-vscode-example-')))
+    t.cleanup(() => removeDir(workspace))
+    cpSync(fileURLToPath(new URL('../../../examples/vscode-demo', import.meta.url)), workspace, {
+      recursive: true, filter: file => !/[/\\](node_modules|\.intended)$/.test(file),
+    })
+    mkdirSync(join(workspace, 'node_modules'), { recursive: true })
+    symlinkSync(INTENDED, join(workspace, 'node_modules/intended'), process.platform === 'win32' ? 'junction' : 'dir')
+    // The uploader reads the real local branch; keep default-branch dashboard stats representative.
+    execFileSync('git', ['init', '--quiet', '-b', 'main'], { cwd: workspace })
+    const results = join(bundles.out, 'example-observed.json')
+    const profile = mkdtempSync(join(tmpdir(), 'ivsc-'))
+    t.cleanup(() => removeDir(profile))
+    await runTests({
+      version: 'stable', cachePath: join(PACKAGE, '.vscode-test'),
+      extensionDevelopmentPath: [PACKAGE, join(workspace, 'cloud-bridge')], extensionTestsPath: join(bundles.out, 'example-suite.cjs'),
+      extensionTestsEnv: { INTENDED_VSCODE_OUT: results, ...(process.env.INTENDED_CLOUD_ENV ? { INTENDED_CLOUD_ENV: process.env.INTENDED_CLOUD_ENV, INTENDED_CLOUD_UPLOADER: process.env.INTENDED_CLOUD_UPLOADER ?? '' } : {}) },
+      launchArgs: [workspace, '--disable-extensions', '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', '--user-data-dir', profile],
+    })
+    return JSON.parse(readFileSync(results, 'utf8')) as { count: number; inspector: string; summary: RunSummary; upload?: { ok: boolean; total: number; passed: number; failed: number } }
+  })
+  .then('all four example intents pass', ({ count, summary }) => {
+    expect(count).toBe(4)
+    expect(summary.error).toBeUndefined()
+    expect(Object.entries(summary.results).filter(([id]) => !id.includes('::step:')).map(([, status]) => status)).toEqual(['passed', 'passed', 'passed', 'passed'])
+  })
+  .and('the Inspector displays the result, context and timings', ({ inspector }) => {
+    expect(inspector).toContain('passed')
+    expect(inspector).toContain('1550')
+    expect(inspector).toContain('class="time"')
+  })
+  .and('configured Cloud uploads contain the same four results', ({ upload }) => {
+    if (process.env.INTENDED_CLOUD_ENV) expect(upload).toMatchObject({ ok: true, total: 4, passed: 4, failed: 0 })
+  })

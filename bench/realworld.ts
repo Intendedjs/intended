@@ -3,16 +3,16 @@
 // every runner, so each runs the same tests. The first run clones each project at a pinned commit into bench/.cache
 // and installs its dependencies.
 // --intended-workers adds a tuned comparison; the default runner always stays in the table.
-// Usage: pnpm bench:realworld [--runs 5] [--suite radashi|ts-pattern|pathe] [--intended-workers 2]
+// Usage: pnpm bench:realworld [--runs 5] [--suite radashi|ts-pattern|pathe] [--intended-workers 2] [--packed]
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { availableParallelism, cpus } from 'node:os'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { availableParallelism, cpus, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs, stripVTControlCharacters } from 'node:util'
 
-const { values } = parseArgs({ options: { runs: { type: 'string', default: '5' }, suite: { type: 'string' }, 'intended-workers': { type: 'string' } } })
+const { values } = parseArgs({ options: { runs: { type: 'string', default: '5' }, suite: { type: 'string' }, 'intended-workers': { type: 'string' }, packed: { type: 'boolean' } } })
 const RUNS = Number(values.runs)
 assert(Number.isSafeInteger(RUNS) && RUNS > 0, '--runs must be a positive integer')
 const intendedWorkers = values['intended-workers'] === undefined ? undefined : Number(values['intended-workers'])
@@ -132,6 +132,17 @@ assert.equal(passed('Test Suites: 53 passed, 53 total\nTests: 480 passed, 480 to
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!
 console.log(`machine: ${cpus()[0]?.model ?? 'unknown CPU'}, ${availableParallelism()} cores, Node ${process.version}; median of ${RUNS} runs after 1 warm-up`)
 let failed = false
+let packedRoot: string | undefined
+if (values.packed) {
+  packedRoot = realpathSync(mkdtempSync(join(tmpdir(), 'intended-realworld-')))
+  process.once('exit', () => { if (packedRoot) rmSync(packedRoot, { recursive: true, force: true }) })
+  run('pnpm', ['--filter', 'intended', 'build'], REPO)
+  run('pnpm', ['pack', '--pack-destination', packedRoot], join(REPO, 'packages/intended'))
+  const archives = readdirSync(packedRoot).filter(file => file.endsWith('.tgz'))
+  assert.equal(archives.length, 1)
+  writeFileSync(join(packedRoot, 'package.json'), '{"private":true,"type":"module"}')
+  run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', join(packedRoot, archives[0]!)], packedRoot)
+}
 for (const suite of suites.filter((s) => !values.suite || s.name === values.suite)) {
   const original = join(CACHE, suite.name)
   const converted = join(CACHE, `${suite.name}-intended`)
@@ -170,6 +181,49 @@ for (const suite of suites.filter((s) => !values.suite || s.name === values.suit
     ...(intendedWorkers === undefined ? [] : [{ label: `intended (${intendedWorkers} workers)`, cwd: converted, args: [...intendedArgs, '--workers', String(intendedWorkers)] }]),
     ...suite.runners(clean, original),
   ]
+  if (packedRoot) {
+    const project = join(packedRoot, suite.name)
+    cpSync(converted, project, { recursive: true, filter: file => !/[/\\](node_modules|\.git)$/.test(file) })
+    mkdirSync(join(project, 'node_modules'), { recursive: true })
+    // Keep project dependencies pinned and identical; replace only the Intended runtime.
+    for (const entry of readdirSync(join(converted, 'node_modules'))) {
+      if (entry.startsWith('.') || entry === 'intended') continue
+      cpSync(join(converted, 'node_modules', entry), join(project, 'node_modules', entry), { recursive: true })
+    }
+    const installed = join(project, 'node_modules/intended')
+    cpSync(join(packedRoot, 'node_modules/intended'), installed, { recursive: true })
+    assert.equal(realpathSync(installed), installed, 'packed runtime must not be a workspace link')
+    assert(!existsSync(join(installed, 'src')), 'tarball must not contain runtime TypeScript source')
+    const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'))
+    assert.equal(manifest.exports['.'].default, './dist/index.js')
+    const cli = join(installed, 'dist/cli.js')
+    const args = [cli, ...intendedArgs.slice(1)]
+    // Audit separately so loader instrumentation never affects the timed runs. Workers inherit --import.
+    const auditLog = join(packedRoot, `${suite.name}-modules.ndjson`)
+    const audit = join(packedRoot, `${suite.name}-audit.mjs`)
+    writeFileSync(audit, `import { registerHooks } from 'node:module'
+import { appendFileSync } from 'node:fs'
+const workspace = ${JSON.stringify(pathToFileURL(join(REPO, 'packages/intended')).href + '/')}
+const installed = ${JSON.stringify(pathToFileURL(installed).href + '/')}
+registerHooks({ load(url, context, nextLoad) {
+  if (url.startsWith(workspace)) throw new Error('packed benchmark loaded workspace runtime: ' + url)
+  if (url.startsWith(installed)) {
+    if (!['.js', '.json'].some(extension => new URL(url).pathname.endsWith(extension))) throw new Error('packed runtime is not JavaScript: ' + url)
+    appendFileSync(${JSON.stringify(auditLog)}, JSON.stringify(url) + ${JSON.stringify('\n')})
+  }
+  return nextLoad(url, context)
+} })
+`)
+    const auditOutput = run(process.execPath, ['--import', audit, ...args], project)
+    assert(passed(auditOutput) > 0, 'packed audit ran no passing tests')
+    const loaded = readFileSync(auditLog, 'utf8').trim().split('\n').map(line => JSON.parse(line) as string)
+    for (const file of ['cli.js', 'worker.js', 'index.js', 'dsl.js', 'expect.js']) assert(loaded.some(url => url.endsWith('/' + file)), `audit did not observe packed ${file}`)
+    console.log(`packed audit (${suite.name}): CLI, workers and test imports use installed JavaScript`)
+    runners.splice(intendedWorkers === undefined ? 1 : 2, 0,
+      { label: 'intended packed JS (default)', cwd: project, args },
+      ...(intendedWorkers === undefined ? [] : [{ label: `intended packed JS (${intendedWorkers} workers)`, cwd: project, args: [...args, '--workers', String(intendedWorkers)] }]),
+    )
+  }
 
   console.log(`\nsuite: ${suite.name}@${suite.commit.slice(0, 7)}, ${clean.length} of ${all.length} test files (the rest need a manual change)`)
   for (const [file, why] of Object.entries(suite.skip ?? {})) console.log(`  skipped ${file}: ${why}`)

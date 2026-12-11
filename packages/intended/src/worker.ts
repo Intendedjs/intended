@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { createRequire } from 'node:module'
 import { isMainThread, parentPort } from 'node:worker_threads'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -11,7 +12,7 @@ import { FAILING, type IntentMeta, type RunEvent, type Status, type Unversioned 
 import { executeIntent, toErrorInfo, type Running } from './execute.ts'
 import type { Redact } from './format.ts'
 import { posixRelative } from './stack.ts'
-import { registerAliases, registerExtensionResolution, registerTypeImportElision } from './resolve.ts'
+import { isCommonJsEntry, registerAliases, registerExtensionResolution, registerTypeImportElision } from './resolve.ts'
 import { startDom } from './dom.ts'
 import { registerJsx } from './jsx.ts'
 import { registerModuleMocks } from './mock-import.ts'
@@ -149,7 +150,10 @@ function importFile(file: string) {
       registry.loading = rel(file)
       try {
         if (init.environment && init.environment !== 'node') await (closeDom ??= startDom(init.root, init.environment))
-        await import(pathToFileURL(file).href)
+        const url = pathToFileURL(file).href
+        // Native require avoids Node 24's hooked import(CJS) loader, which cannot reliably require ESM.
+        if (isCommonJsEntry(file)) createRequire(import.meta.url)(file)
+        else await import(url)
         // Async feature bodies, including ones they start in turn. ponytail: one pending list per worker, fine while files load one at a time.
         while (registry.pending.length) await settle(registry.pending.splice(0))
       } catch (err) {

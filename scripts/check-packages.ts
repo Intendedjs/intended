@@ -64,10 +64,16 @@ intent('installed packages work together', async (_, t) => {
   // Compile against the installed declarations, then execute the same source through each pool.
   write('tsconfig.json', JSON.stringify({ compilerOptions: { target: 'ES2023', module: 'NodeNext', moduleResolution: 'NodeNext', noEmit: true, strict: true, allowImportingTsExtensions: true }, include: ['*.ts'] }))
   node(['node_modules/typescript/bin/tsc', '-p', 'tsconfig.json'])
+  write('intended.config.mjs', `export default { include: ['**/*.intent.{ts,cjs}'] }\n`)
+  write('commonjs.intent.cjs', `const { intent, expect } = require('intended')
+intent('installed CommonJS entry loads the public API', () => expect(42).toBe(42))
+`)
   for (const pool of ['threads', 'processes']) {
     const output = node(['node_modules/intended/dist/cli.js', 'smoke.intent.ts', '--pool', pool, '--reporter', 'ndjson'])
     const events = output.trim().split('\n').map(line => JSON.parse(line))
     assert(events.some(event => event.type === 'run:end' && event.passed === 1 && event.failed === 0), output)
+    const commonjs = node(['node_modules/intended/dist/cli.js', 'commonjs.intent.cjs', '--pool', pool, '--reporter', 'compact'])
+    assert(commonjs.includes('1 passed'), commonjs)
     console.log(`installed CLI: passed (${pool})`)
   }
   write('legacy.test.ts', "import { test, expect } from 'vitest'\ntest('converted from installed CLI', () => expect(2 + 2).toBe(4))\n")

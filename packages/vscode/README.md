@@ -2,6 +2,10 @@
 
 Run, debug and measure the coverage of [Intended](https://github.com/intendedjs/intended#readme) tests from VS Code's Testing view, and browse them in the Intended explorer.
 
+## Try it
+
+The [VS Code example](../../examples/vscode-demo/README.md) includes four tests and an F5 launch configuration. Run it with the local extension and its demo companion to upload the same run to the browser-based Intended Cloud dashboard. Counts, failures and timings also appear in the Testing view and Inspector.
+
 ## The Intended explorer
 
 The Intended icon in the activity bar opens three views. Runs started there also show in the Testing view, and the other way round.

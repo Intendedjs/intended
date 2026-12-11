@@ -13,11 +13,17 @@ pnpm typecheck
 pnpm check:packages
 ```
 
+For a JUnit report, invoke the runner directly so pnpm does not consume its `--reporter` options:
+
+```sh
+pnpm exec intended packages --exclude-tag e2e --reporter compact --reporter junit=reports/junit.xml
+```
+
 `check:packages` builds and packs `intended` and `@intendedjs/{http,playwright,codemod,mcp}` using pnpm. It installs those tarballs into a temporary consumer project outside the workspace, with package lifecycle scripts disabled. It checks:
 
 - Every export, declaration entry and executable points to a file in the installed package, with README and license included.
 - A consumer compiles against the installed declarations with strict TypeScript checking, including dependency declarations.
-- The installed runner executes a typed test in both worker pools. That test exercises module mocks and an actual local HTTP request, and imports the Playwright, codemod and MCP integrations.
+- The installed runner executes typed and CommonJS tests in both worker pools. The typed test exercises module mocks and an actual local HTTP request, and imports the Playwright, codemod and MCP integrations.
 - The installed codemod CLI converts a Vitest test that passes under the installed runner.
 - Both the standalone MCP executable and `intended mcp` complete a stdio handshake and run a test through the MCP protocol.
 
@@ -27,11 +33,12 @@ Use pnpm for packing and publishing: the package manifests use `publishConfig.ex
 
 ## Before the first publication
 
-The npm organization and publisher access are still human-owned prerequisites in [the roadmap](ROADMAP.md#needs-a-human). Once available:
+The npm account is `mchau01` and the organization is `intendedjs`; scoped packages use `@intendedjs`. Organization creation is complete. CLI authentication and publishing access still need verification in [the roadmap](ROADMAP.md#needs-a-human).
 
-1. Review the packed artifacts and complete the checks above from the exact revision being released.
-2. Publish `intended` before packages that peer-depend on it, using pnpm and the public registry access required by their manifests.
-3. Record the released revision and version in an immutable release tag, and verify an installation from the registry in a clean project.
+1. Run `npm login`, then verify that `npm whoami` reports `mchau01` and `npm org ls intendedjs` confirms the account's access.
+2. Review the packed artifacts and complete the checks above from the exact revision being released.
+3. Publish `intended` before packages that peer-depend on it, using pnpm and the public registry access required by their manifests. The unscoped package name is separate from the organization scope; a registry 404 alone does not guarantee that npm will accept a publication.
+4. Record the released revision and version in an immutable release tag, and verify an installation from the registry in a clean project.
 
 The local tarball check proves the artifacts work together. It does not prove npm account access, registry availability or the contents of a future registry publication. Marketplace publication is a separate workflow for `packages/vscode`.
 

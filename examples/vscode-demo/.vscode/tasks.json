@@ -1,0 +1,13 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build Intended extension",
+      "type": "process",
+      "command": "pnpm",
+      "args": ["--filter", "intended-vscode", "build"],
+      "options": { "cwd": "${workspaceFolder}/../.." },
+      "problemMatcher": []
+    }
+  ]
+}

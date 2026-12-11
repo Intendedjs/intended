@@ -1,7 +1,27 @@
-import { statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
-import { registerHooks, stripTypeScriptTypes } from 'node:module'
+import { findPackageJSON, registerHooks, stripTypeScriptTypes } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { compileFunction } from 'node:vm'
+
+/** Match Node's CommonJS format, parsing ambiguous files without executing their side effects. */
+export function isCommonJsEntry(file: string): boolean {
+  if (/\.c[jt]s$/.test(file)) return true
+  if (!/\.[jt]s$/.test(file)) return false
+  const manifest = findPackageJSON(pathToFileURL(file))
+  const type = manifest ? JSON.parse(readFileSync(manifest, 'utf8')).type : undefined
+  if (type === 'module') return false
+  if (type === 'commonjs') return true
+  let source = readFileSync(file, 'utf8').replace(/^(?:\uFEFF)?#![^\r\n]*/, '')
+  if (file.endsWith('.ts')) source = stripQuietly(source, 'transform')
+  try {
+    compileFunction(source, ['exports', 'require', 'module', '__filename', '__dirname'])
+    return true
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    return false
+  }
+}
 
 /** TypeScript fallbacks, in resolution order, after Node's normal resolution fails. */
 export function extensionCandidates(base: string): string[] {
