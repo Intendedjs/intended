@@ -2,7 +2,8 @@
 // radashi is a Vitest project, ts-pattern a Jest one. Only files the codemod converts without a TODO are timed, under
 // every runner, so each runs the same tests. The first run clones each project at a pinned commit into bench/.cache
 // and installs its dependencies.
-// Usage: pnpm bench:realworld [--runs 5] [--suite radashi|ts-pattern|pathe]
+// --intended-workers adds a tuned comparison; the default runner always stays in the table.
+// Usage: pnpm bench:realworld [--runs 5] [--suite radashi|ts-pattern|pathe] [--intended-workers 2]
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -11,9 +12,11 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs, stripVTControlCharacters } from 'node:util'
 
-const { values } = parseArgs({ options: { runs: { type: 'string', default: '5' }, suite: { type: 'string' } } })
+const { values } = parseArgs({ options: { runs: { type: 'string', default: '5' }, suite: { type: 'string' }, 'intended-workers': { type: 'string' } } })
 const RUNS = Number(values.runs)
 assert(Number.isSafeInteger(RUNS) && RUNS > 0, '--runs must be a positive integer')
+const intendedWorkers = values['intended-workers'] === undefined ? undefined : Number(values['intended-workers'])
+assert(intendedWorkers === undefined || Number.isSafeInteger(intendedWorkers) && intendedWorkers > 0, '--intended-workers must be a positive integer')
 const REPO = fileURLToPath(new URL('..', import.meta.url))
 const CLI = join(REPO, 'packages/intended/src/cli.ts')
 const CODEMOD = join(REPO, 'packages/codemod/src/cli.ts')
@@ -161,8 +164,10 @@ for (const suite of suites.filter((s) => !values.suite || s.name === values.suit
   const all = run('git', ['ls-files', suite.tests ?? 'tests/*.test.ts'], original).trim().split('\n')
   const clean = all.filter((f) => !todo.has(f.replace(/\.(?:test|spec)\.ts$/, '.intent.ts')) && !suite.skip?.[f])
   assert(clean.length > 0, `${suite.name}: no tests selected`)
+  const intendedArgs = [CLI, '--reporter', 'compact', ...clean.map((f) => f.replace(/\.(?:test|spec)\.ts$/, '.intent.ts'))]
   const runners = [
-    { label: 'intended (default)', cwd: converted, args: [CLI, '--reporter', 'compact', ...clean.map((f) => f.replace(/\.(?:test|spec)\.ts$/, '.intent.ts'))] },
+    { label: 'intended (default)', cwd: converted, args: intendedArgs },
+    ...(intendedWorkers === undefined ? [] : [{ label: `intended (${intendedWorkers} workers)`, cwd: converted, args: [...intendedArgs, '--workers', String(intendedWorkers)] }]),
     ...suite.runners(clean, original),
   ]
 

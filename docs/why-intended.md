@@ -93,10 +93,17 @@ Medians of 5 runs after a warm-up, on an Apple M1 with 8 cores and Node 22.22. E
 
 | Runner | radashi, 154 files, 780 tests |
 | --- | ---: |
-| Intended (default) | 907 ms |
-| Vitest 5.1, isolation off | **885 ms** |
-| Vitest 5.1 (default) | 4267 ms |
-| Vitest 2.1, the version radashi uses | 9093 ms |
+| Intended (default, 7 workers on this machine) | 925 ms |
+| Intended, 2 workers (tuned) | **759 ms** |
+| Vitest 5.1, isolation off | 896 ms |
+| Vitest 5.1 (default) | 4574 ms |
+| Vitest 2.1, the version radashi uses | 10159 ms |
+
+Radashi remeasured on 2026-12-11 with `pnpm bench:realworld --suite radashi --runs 5 --intended-workers 2`: one warm-up and five timed runs per runner, with 780 passing tests verified in every run. The extra row tunes Intended only; the Vitest rows retain their existing worker settings. The other benchmark tables retain their previous measurements.
+
+This suite has short test bodies and a shared TypeScript import graph. Profiling showed startup and repeated import/type processing across workers dominate, so more workers can make it slower. Two workers reduced Intended's time by 18% here. Set `workers: 2` in a project's Intended config, or pass `--workers 2`, to try that configuration. The default remains unchanged for workloads that benefit from more parallelism.
+
+The runtime also now builds negated and promise matcher sets on demand and skips type-import analysis when no eligible import exists. These remove unnecessary allocations and processing, but paired Radashi runs did not establish a consistent whole-suite default speedup from those changes alone.
 
 | Runner | ts-pattern, 52 of 53 files, 463 tests |
 | --- | ---: |
@@ -125,7 +132,7 @@ Pathe's second file needs an inline snapshot format update and is excluded under
 
 What the numbers mean:
 
-- Intended reuses a worker across files ([why](adr/0004-workers-keep-registries.md)), as Vitest does with isolation off. That row is the like-for-like comparison: Intended is 2% slower in this run. Vitest's default starts a fresh environment for each file, which takes about 5 times as long on radashi.
+- Intended reuses a worker across files ([why](adr/0004-workers-keep-registries.md)), as Vitest does with isolation off. That row is the like-for-like comparison: Intended with default workers is 3% slower in this run. The explicitly tuned two-worker row is 15% faster than Vitest with isolation off on its existing worker settings. Vitest's default starts a fresh environment for each file, which takes about 5 times as long on radashi.
 - Intended strips types without checking them, so on ts-pattern transpile-only Jest is the like-for-like row: it takes 1.22 times as long in this run. Type-checking in the test run, ts-pattern's own setup, takes 2.86 times as long. 52 of the 53 test files run; `wildcards` repeats titles in a loop, which Intended rejects.
 - These are cold runs of the whole suite. In watch mode, Vitest's module graph reruns only what changed and is very fast.
 - One machine, three projects. Run the scripts on yours.

@@ -111,7 +111,7 @@ const NAMED_IMPORT = /^([ \t]*import\s+)(?!type[\s{])([\w$]+\s*,\s*)?\{([^}'";]*
  * in it is a value. A name that also appears as a property key counts as used, which keeps Node's behavior.
  */
 export function elideTypeImports(source: string): string {
-  if (!/\bimport\s[^;]*\{/.test(source)) return source
+  if (source.search(NAMED_IMPORT) < 0) return source
   let code: string
   try {
     code = stripQuietly(source, 'transform').replace(NAMED_IMPORT, '')

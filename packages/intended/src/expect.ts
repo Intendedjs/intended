@@ -386,9 +386,11 @@ const counting = (api: string) => {
   return state
 }
 
+const matcherEntries = Object.entries(matchers)
+
 function build<R>(not: boolean, apply: Apply<R>): Matchers<R> {
   const out: Record<string, (...args: never[]) => R> = {}
-  for (const [name, impl] of Object.entries(matchers)) {
+  for (const [name, impl] of matcherEntries) {
     out[name] = function matcher(...args: never[]) {
       const state = assertions()
       if (state) state.count++
@@ -424,11 +426,20 @@ function expectValue(actual: unknown): Expectation {
     )
   }
   const sync: Apply<void> = (_name, check) => check(actual)
+  let not: Matchers | undefined
+  let resolved: Expectation['resolves'] | undefined
+  let rejected: Expectation['rejects'] | undefined
+  let resolvesNot: Matchers<Promise<void>> | undefined
+  let rejectsNot: Matchers<Promise<void>> | undefined
   return {
     ...build(false, sync),
-    not: build(true, sync),
-    resolves: { ...build(false, resolves), not: build(true, resolves) },
-    rejects: { ...build(false, rejects), not: build(true, rejects) },
+    get not() { return not ??= build(true, sync) },
+    get resolves() {
+      return resolved ??= { ...build(false, resolves), get not() { return resolvesNot ??= build(true, resolves) } }
+    },
+    get rejects() {
+      return rejected ??= { ...build(false, rejects), get not() { return rejectsNot ??= build(true, rejects) } }
+    },
   }
 }
 

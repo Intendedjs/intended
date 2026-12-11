@@ -35,3 +35,15 @@ intent('imports used only as types get `type`; values, property keys and side-ef
     "import './side-effect'",
   ])
 })
+
+intent('files without eligible named imports keep their text across repeated scans', () => {
+  const sources = [
+    "import type { Shape } from './shape'\nexport const area = (shape: Shape) => shape.size\n",
+    "import helper from './helper'\nexport function run(): void { helper() }\n",
+    "import * as helpers from './helpers'\nexport const result = { value: helpers.value }\n",
+  ]
+  for (let repeat = 0; repeat < 3; repeat++) {
+    for (const source of sources) expect(elideTypeImports(source)).toBe(source)
+    expect(elideTypeImports("import { Shape } from './shape'\nexport const area = (shape: Shape) => shape.size")).toContain('import type { Shape }')
+  }
+})

@@ -206,3 +206,43 @@ intent.concurrent('two of two', async () => { expect.assertions(2); await later(
   expect(ends.none!.error!.message).toBe('expected at least one assertion to run, but none did')
   expect(run.events.find((e) => e.type === 'run:error')).toMatchObject({ message: expect.stringContaining('expect.assertions must be called while an intent is running') })
 })
+
+intent('matcher views are stable, reusable and do not settle promises until called', async () => {
+  const value = expect(3)
+  const not = value.not
+  const detached = not.toBe
+  detached(4)
+  expect(value.not).toBe(not)
+  value.toBe(3)
+  expect(failureOf(() => detached(3)).message).toBe('expected 3 not to be 3')
+
+  let calls = 0
+  const promise = expect(() => { calls++; return Promise.resolve(3) })
+  const resolves = promise.resolves
+  const resolvesNot = resolves.not
+  expect(calls).toBe(0)
+  expect(promise.resolves).toBe(resolves)
+  expect(resolves.not).toBe(resolvesNot)
+  await resolves.toBe(3)
+  await resolvesNot.toBe(4)
+  expect(calls).toBe(2)
+
+  const rejection = expect(() => Promise.reject(new TypeError('example')))
+  const rejects = rejection.rejects
+  expect(rejection.rejects).toBe(rejects)
+  expect(rejects.not).toBe(rejects.not)
+  const detachedReject = rejects.toThrow
+  await detachedReject('example')
+  await rejects.not.toThrow(RangeError)
+})
+
+intent('accessing matcher views does not count as an assertion', async () => {
+  expect.assertions(3)
+  const value = expect(3)
+  void value.not
+  void value.resolves.not
+  void value.rejects.not
+  value.toBe(3)
+  value.not.toBe(4)
+  await expect(Promise.resolve(3)).resolves.toBe(3)
+})

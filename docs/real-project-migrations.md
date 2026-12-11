@@ -43,3 +43,5 @@ Each runner gets the same file selection. Files with codemod TODOs are excluded 
 ts-pattern's `wildcards` is skipped: its titles inside `.forEach` are made from `typeof value` and repeat. The codemod leaves titles made from a loop's values as written, and Intended rejects duplicate titles, so the file needs the index added by hand.
 
 The benchmark checks passing-test counts on every run before reporting timings. It rejects failed conversions, stale cached revisions, unknown suite names and invalid run counts. Results are medians after one warm-up; the README records a five-run measurement on an Apple M1 with Node 22.22.3. Run locally before drawing performance conclusions.
+
+For a worker-count comparison, `pnpm bench:realworld --suite radashi --runs 5 --intended-workers 2` adds an explicitly configured Intended row alongside the unchanged default. It does not change the comparison runners' settings.
