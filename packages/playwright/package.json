@@ -9,7 +9,7 @@
     "browser-testing",
     "testing"
   ],
-  "homepage": "https://github.com/intendedjs/intended/tree/main/packages/playwright#readme",
+  "homepage": "https://intendedjs.com/packages/playwright/",
   "bugs": {
     "url": "https://github.com/intendedjs/intended/issues"
   },

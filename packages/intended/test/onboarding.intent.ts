@@ -27,6 +27,11 @@ feature('Quickstart', () => {
       expect(out.code).toBe(0)
       expect(out.stdout).toMatch(/^✓ 2 passed \(2\) in \d+ms\n$/)
     })
+
+  intent('the npm README shows the same quickstart', () => {
+    const block = (file: string) => /<!-- quickstart:start -->[\s\S]*?<!-- quickstart:end -->/.exec(readFileSync(file, 'utf8'))?.[0]
+    expect(block(fileURLToPath(new URL('../README.md', import.meta.url)))).toBe(block(README))
+  })
 })
 
 feature('init', () => {

@@ -5,7 +5,6 @@
   </picture>
 </h1>
 
-[![CI](https://github.com/intendedjs/intended/actions/workflows/ci.yml/badge.svg)](https://github.com/intendedjs/intended/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/intended)](https://www.npmjs.com/package/intended)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 

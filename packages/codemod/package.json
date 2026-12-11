@@ -10,7 +10,7 @@
     "vitest",
     "migration"
   ],
-  "homepage": "https://github.com/intendedjs/intended/tree/main/packages/codemod#readme",
+  "homepage": "https://intendedjs.com/migrating/",
   "bugs": {
     "url": "https://github.com/intendedjs/intended/issues"
   },

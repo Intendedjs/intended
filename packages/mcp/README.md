@@ -1,6 +1,6 @@
 # @intendedjs/mcp
 
-An MCP server for [Intended](../../README.md). It lets an AI agent list, run, rerun and diagnose intents without parsing terminal output.
+An MCP server for [Intended](https://intendedjs.com/). It lets an AI agent list, run, rerun and diagnose intents without parsing terminal output.
 
 ```sh
 npm i -D intended @intendedjs/mcp

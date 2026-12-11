@@ -1,6 +1,6 @@
 # @intendedjs/playwright
 
-Browser E2E for [Intended](../../README.md).
+Browser E2E for [Intended](https://intendedjs.com/).
 
 ```ts
 import { intent } from 'intended'
