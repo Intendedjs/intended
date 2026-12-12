@@ -64,5 +64,5 @@ Until Intended Pro is on sale, the Marketplace gets the free build from this rep
 
 1. `pnpm --filter intended-vscode build`, then in `packages/vscode`: `vsce package --no-dependencies` (the bundle has no runtime dependencies, and vsce cannot read a pnpm workspace). It writes `intended-vscode-<version>.vsix`.
 2. `pnpm --filter intended-vscode e2e` drives the built extension in VS Code 1.96 and stable.
-3. VS Code Marketplace: on [the publisher page](https://marketplace.visualstudio.com/manage/publishers/intendedjs), upload the `.vsix` (New extension, then Visual Studio Code; later versions: Update). The publisher ID must match `publisher` in `package.json`.
-4. Open VSX (Cursor, Windsurf, VSCodium): `npx ovsx publish intended-vscode-<version>.vsix -p <token>`, with a token from your [open-vsx.org](https://open-vsx.org) account. The first time, sign the publisher agreement there and run `npx ovsx create-namespace intendedjs -p <token>`.
+3. VS Code Marketplace: on [the publisher page](https://marketplace.visualstudio.com/manage/publishers/MikeChau), upload the `.vsix` (New extension, then Visual Studio Code; later versions: Update). The publisher ID must match `publisher` in `package.json`.
+4. Open VSX (Cursor, Windsurf, VSCodium): `npx ovsx publish intended-vscode-<version>.vsix -p <token>`, with a token from your [open-vsx.org](https://open-vsx.org) account. The first time, sign the publisher agreement there and run `npx ovsx create-namespace MikeChau -p <token>`.

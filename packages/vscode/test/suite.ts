@@ -55,7 +55,7 @@ export async function run(): Promise<void> {
   try {
     save('activating')
     const root = vscode.workspace.workspaceFolders![0]!.uri.fsPath
-    const ext = vscode.extensions.getExtension<Api>('intendedjs.intended-vscode')!
+    const ext = vscode.extensions.getExtension<Api>('MikeChau.intended-vscode')!
     out.activatedByWorkspace = await waitFor('activation', () => ext.isActive || undefined).catch(() => false)
     api = await ext.activate()
     await api.ready

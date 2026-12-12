@@ -6,7 +6,7 @@ import * as vscode from 'vscode'
 import type { Api, RunSummary } from '../src/extension.ts'
 
 export async function run(): Promise<void> {
-  const api = await vscode.extensions.getExtension<Api>('intendedjs.intended-vscode')!.activate()
+  const api = await vscode.extensions.getExtension<Api>('MikeChau.intended-vscode')!.activate()
   await api.ready
   await vscode.commands.executeCommand('workbench.view.testing.focus')
   const events: string[] = []

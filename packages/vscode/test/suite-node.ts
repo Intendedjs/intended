@@ -7,7 +7,7 @@ export async function run(): Promise<void> {
   const out: { error?: string; files: string[]; trace: string[]; run?: RunSummary } = { files: [], trace: [] }
   let api: Api | undefined
   try {
-    api = await vscode.extensions.getExtension<Api>('intendedjs.intended-vscode')!.activate()
+    api = await vscode.extensions.getExtension<Api>('MikeChau.intended-vscode')!.activate()
     await api.ready
     api.controller.items.forEach((item) => void out.files.push(item.id))
     out.files.sort()

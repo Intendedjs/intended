@@ -4,7 +4,7 @@
   "description": "Run, debug and measure coverage of Intended tests in VS Code, down to each given/when/then step, with an explorer by feature, a shared steps library and a failure inspector.",
   "version": "0.1.0",
   "private": true,
-  "publisher": "intendedjs",
+  "publisher": "MikeChau",
   "license": "MIT",
   "homepage": "https://intendedjs.com/vscode/",
   "bugs": {
