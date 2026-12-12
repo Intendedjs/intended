@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import type { Environment } from './env.ts'
 import type { Isolation } from './events.ts'
 import type { Redact } from './format.ts'
+import { registerModuleDetection } from './resolve.ts'
 
 export type Pool = 'threads' | 'processes'
 
@@ -75,6 +76,7 @@ export function findConfig(root: string, explicit?: string): string | undefined 
 
 export async function loadConfig(path: string | undefined): Promise<Config> {
   if (!path) return {}
+  registerModuleDetection()
   const mod = (await import(pathToFileURL(path).href)) as { default?: Config }
   if (!mod.default || typeof mod.default !== 'object') throw new Error(`${path} must export a config object as default (use defineConfig)`)
   return mod.default

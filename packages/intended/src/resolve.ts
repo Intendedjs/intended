@@ -11,7 +11,8 @@ export function isCommonJsEntry(file: string): boolean {
   const manifest = findPackageJSON(pathToFileURL(file))
   const type = manifest ? JSON.parse(readFileSync(manifest, 'utf8')).type : undefined
   if (type === 'module') return false
-  if (type === 'commonjs') return true
+  // A TypeScript file is checked even under "type": "commonjs": with import/export it can only be ESM (see registerModuleDetection).
+  if (type === 'commonjs' && !file.endsWith('.ts')) return true
   let source = readFileSync(file, 'utf8').replace(/^(?:\uFEFF)?#![^\r\n]*/, '')
   if (file.endsWith('.ts')) source = stripQuietly(source, 'transform')
   try {
@@ -21,6 +22,27 @@ export function isCommonJsEntry(file: string): boolean {
     if (!(error instanceof SyntaxError)) throw error
     return false
   }
+}
+
+let detecting = false
+/**
+ * Loads a project `.ts` file that uses import/export as ESM even when its package.json says "type": "commonjs", the
+ * decision Node itself makes when the type is not set. `npm init -y` writes that type, so without this a new project's
+ * config and first intent fail with "Cannot use import statement outside a module". Files that parse as CommonJS, and
+ * everything else, load unchanged.
+ */
+export function registerModuleDetection() {
+  if (detecting) return
+  detecting = true
+  registerHooks({
+    load(url, context, nextLoad) {
+      const result = nextLoad(url, context)
+      if (result.format !== 'commonjs-typescript' || !url.startsWith('file:') || url.includes('/node_modules/')) return result
+      const file = fileURLToPath(url)
+      if (!file.endsWith('.ts') || isCommonJsEntry(file)) return result
+      return { format: 'module-typescript', source: result.source ?? readFileSync(file) }
+    },
+  })
 }
 
 /** TypeScript fallbacks, in resolution order, after Node's normal resolution fails. */

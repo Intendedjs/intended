@@ -12,7 +12,7 @@ import { FAILING, type IntentMeta, type RunEvent, type Status, type Unversioned 
 import { executeIntent, toErrorInfo, type Running } from './execute.ts'
 import type { Redact } from './format.ts'
 import { posixRelative } from './stack.ts'
-import { isCommonJsEntry, registerAliases, registerExtensionResolution, registerTypeImportElision } from './resolve.ts'
+import { isCommonJsEntry, registerAliases, registerModuleDetection, registerExtensionResolution, registerTypeImportElision } from './resolve.ts'
 import { startDom } from './dom.ts'
 import { registerJsx } from './jsx.ts'
 import { registerModuleMocks } from './mock-import.ts'
@@ -322,6 +322,7 @@ onMessage(async (msg) => {
       registry.root = msg.root
       runtime.root = msg.root
       runtime.worker = { index: msg.index, port: msg.port }
+      registerModuleDetection()
       if (msg.configPath) {
         const config = await loadConfig(msg.configPath)
         redact = config.redact
