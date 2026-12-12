@@ -1,6 +1,6 @@
 # Release readiness evaluation, 2026-12-11
 
-What this repo does: Intended is a TypeScript test runner with HTTP, browser, migration and MCP packages, plus a VS Code extension and browser dashboard. This evaluation assumes local development and CI use, including parallel test execution, authenticated HTTP tests and installation from published packages. Scope is the public 0.1.0 packages and free extension in this checkout; separately hosted Cloud and Pro services are outside scope.
+What this repo does: Intended is a TypeScript test runner with HTTP, browser, migration and MCP packages, plus a VS Code extension. This evaluation assumes local development and CI use, including parallel test execution, authenticated HTTP tests and installation from published packages. Scope is the public 0.1.0 packages and free extension in this checkout; separately hosted Cloud and Pro services are outside scope.
 
 Candidate: `main`, HEAD `7806a6c`, including existing uncommitted changes. This is not yet an immutable release candidate. The evaluation changed no product code and did not publish or stage packages.
 
@@ -89,4 +89,4 @@ Marketplace setup blocks an extension store launch, not npm package installation
 
 Verdict: The three coding findings have follow-up fixes. Public release remains pending the final CI matrix, public-repository setup and a recorded release candidate, plus the remaining operational prerequisites above.
 
-Not checked: Every source line, Windows/Linux execution, the exact Node 22.18 minimum, external Cloud/Pro services, actual registry or Marketplace publication, exhaustive secret history, development-dependency vulnerabilities, or legal trademark clearance. Passing tests and a clean production advisory audit do not prove the absence of other defects.
+Not checked: Every source line, Windows/Linux execution, the exact Node 22.18 minimum, external Pro services, actual registry or Marketplace publication, exhaustive secret history, development-dependency vulnerabilities, or legal trademark clearance. Passing tests and a clean production advisory audit do not prove the absence of other defects.

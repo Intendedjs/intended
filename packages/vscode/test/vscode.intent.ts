@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -326,18 +325,16 @@ intent('the VS Code example shows its results and timings in the extension', e2e
     })
     mkdirSync(join(workspace, 'node_modules'), { recursive: true })
     symlinkSync(INTENDED, join(workspace, 'node_modules/intended'), process.platform === 'win32' ? 'junction' : 'dir')
-    // The uploader reads the real local branch; keep default-branch dashboard stats representative.
-    execFileSync('git', ['init', '--quiet', '-b', 'main'], { cwd: workspace })
     const results = join(bundles.out, 'example-observed.json')
     const profile = mkdtempSync(join(tmpdir(), 'ivsc-'))
     t.cleanup(() => removeDir(profile))
     await runTests({
       version: 'stable', cachePath: join(PACKAGE, '.vscode-test'),
-      extensionDevelopmentPath: [PACKAGE, join(workspace, 'cloud-bridge')], extensionTestsPath: join(bundles.out, 'example-suite.cjs'),
-      extensionTestsEnv: { INTENDED_VSCODE_OUT: results, ...(process.env.INTENDED_CLOUD_ENV ? { INTENDED_CLOUD_ENV: process.env.INTENDED_CLOUD_ENV, INTENDED_CLOUD_UPLOADER: process.env.INTENDED_CLOUD_UPLOADER ?? '' } : {}) },
+      extensionDevelopmentPath: PACKAGE, extensionTestsPath: join(bundles.out, 'example-suite.cjs'),
+      extensionTestsEnv: { INTENDED_VSCODE_OUT: results },
       launchArgs: [workspace, '--disable-extensions', '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', '--user-data-dir', profile],
     })
-    return JSON.parse(readFileSync(results, 'utf8')) as { count: number; inspector: string; summary: RunSummary; upload?: { ok: boolean; total: number; passed: number; failed: number } }
+    return JSON.parse(readFileSync(results, 'utf8')) as { count: number; inspector: string; summary: RunSummary }
   })
   .then('all four example intents pass', ({ count, summary }) => {
     expect(count).toBe(4)
@@ -348,7 +345,4 @@ intent('the VS Code example shows its results and timings in the extension', e2e
     expect(inspector).toContain('passed')
     expect(inspector).toContain('1550')
     expect(inspector).toContain('class="time"')
-  })
-  .and('configured Cloud uploads contain the same four results', ({ upload }) => {
-    if (process.env.INTENDED_CLOUD_ENV) expect(upload).toMatchObject({ ok: true, total: 4, passed: 4, failed: 0 })
   })

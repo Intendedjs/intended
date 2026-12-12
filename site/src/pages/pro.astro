@@ -1,0 +1,37 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components'
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'Intended Pro',
+    description: 'Paid features for the Intended VS Code extension: run history and flakiness, an overview dashboard, failure evidence and AI explanations. Coming soon.',
+  }}
+>
+  <p><strong>Intended Pro is not on sale yet.</strong> It will arrive as an update to the free <a href="/vscode/">Intended extension for VS Code</a>, unlocked with a license key. Everything the extension does today stays free.</p>
+
+  <h2 id="features">What Pro adds</h2>
+  <CardGrid>
+    <Card title="Run history and flakiness" icon="list-format">
+      The latest runs of each project, the intents that flip between passing and failing, and the slowest ones, kept on your machine.
+    </Card>
+    <Card title="Overview dashboard" icon="laptop">
+      Outcomes and duration trends across recent runs, with the slowest intents by median duration.
+    </Card>
+    <Card title="Failure evidence" icon="magnifier">
+      Screenshots, accessibility snapshots, console errors and Playwright traces from failed intents, opened in the editor or the trace viewer.
+    </Card>
+    <Card title="AI explanations" icon="comment-alt">
+      A root cause and a minimal fix for a failure, from the model you picked in VS Code's Chat view.
+    </Card>
+  </CardGrid>
+
+  <h2 id="updates">Hear when it launches</h2>
+  <p>Watch releases of the <a href="https://github.com/Intendedjs/intended">GitHub repository</a> (Watch, then Custom, then Releases). Pro launches with a release there.</p>
+
+  <CardGrid>
+    <LinkCard title="Get the free extension" description="The Testing view, every step, debugging, coverage and the Inspector." href="/vscode/" />
+    <LinkCard title="Write your first intent" description="Install Intended and run two intents." href="/getting-started/" />
+  </CardGrid>
+</StarlightPage>

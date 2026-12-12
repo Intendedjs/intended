@@ -8,7 +8,6 @@ import type { Api, RunSummary } from '../src/extension.ts'
 export async function run(): Promise<void> {
   const api = await vscode.extensions.getExtension<Api>('intendedjs.intended-vscode')!.activate()
   await api.ready
-  const bridge = await vscode.extensions.getExtension<{ lastUpload(): Promise<unknown> }>('intendedjs.vscode-demo-cloud')?.activate()
   await vscode.commands.executeCommand('workbench.view.testing.focus')
   const events: string[] = []
   const subscription = api.onDidRunEvent(({ event }) => events.push(event.type))
@@ -36,5 +35,5 @@ export async function run(): Promise<void> {
   assert(inspector.includes('passed'))
   assert(inspector.includes('1550'))
   assert(inspector.includes('class="time"'))
-  writeFileSync(process.env.INTENDED_VSCODE_OUT!, JSON.stringify({ summary, inspector, count: intents.length, upload: await bridge?.lastUpload() }))
+  writeFileSync(process.env.INTENDED_VSCODE_OUT!, JSON.stringify({ summary, inspector, count: intents.length }))
 }

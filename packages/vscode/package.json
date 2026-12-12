@@ -6,7 +6,7 @@
   "private": true,
   "publisher": "intendedjs",
   "license": "MIT",
-  "homepage": "https://github.com/intendedjs/intended/tree/main/packages/vscode#readme",
+  "homepage": "https://intendedjs.com/vscode/",
   "bugs": {
     "url": "https://github.com/intendedjs/intended/issues"
   },

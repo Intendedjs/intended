@@ -8,17 +8,12 @@
       "runtimeExecutable": "${execPath}",
       "args": [
         "--extensionDevelopmentPath=${workspaceFolder}/../../packages/vscode",
-        "--extensionDevelopmentPath=${workspaceFolder}/cloud-bridge",
         "${workspaceFolder}"
       ],
       "outFiles": [
         "${workspaceFolder}/../../packages/vscode/dist/**/*.cjs"
       ],
-      "preLaunchTask": "Build Intended extension",
-      "env": {
-        "INTENDED_CLOUD_ENV": "${workspaceFolder}/.intended/cloud.env",
-        "INTENDED_CLOUD_UPLOADER": "${workspaceFolder}/../../../intended-cloud/packages/uploader/src/bin.ts"
-      }
+      "preLaunchTask": "Build Intended extension"
     }
   ]
 }

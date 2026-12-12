@@ -1,10 +1,12 @@
 # Intended for VS Code
 
-Run, debug and measure the coverage of [Intended](https://github.com/intendedjs/intended#readme) tests from VS Code's Testing view, and browse them in the Intended explorer.
+Run, debug and measure the coverage of [Intended](https://intendedjs.com/) tests from VS Code's Testing view, and browse them in the Intended explorer.
 
-## Try it
+## Get started
 
-The [VS Code example](../../examples/vscode-demo/README.md) includes four tests and an F5 launch configuration. Run it with the local extension and its demo companion to upload the same run to the browser-based Intended Cloud dashboard. Counts, failures and timings also appear in the Testing view and Inspector.
+1. In your project, run `npm i -D intended` and `npx intended init` (see [Write your first intent](https://intendedjs.com/getting-started/)).
+2. Open the project folder in VS Code. Your intents appear in the Testing view and in the Intended explorer in the activity bar.
+3. Run, debug or measure coverage from either. A failure shows inline at the failing line and in the Inspector.
 
 ## The Intended explorer
 
@@ -16,10 +18,11 @@ The Intended icon in the activity bar opens three views. Runs started there also
 
 ## Intended Pro
 
-Everything above is free. Intended Pro adds paid features on top: run history and flakiness, a trace viewer and AI help. Run **Intended: Enter License Key…** and paste your key, or use the `...` menu of the Features view. The key is checked offline and kept in VS Code's secret storage on this machine. **Intended: License Status** shows who it is licensed to and until when, and **Intended: Remove License Key** removes it.
+Everything in this extension is free. Intended Pro, coming soon as an update to this same extension, will add paid features on top: run history and flakiness, a trace viewer and AI help. See [intendedjs.com/pro](https://intendedjs.com/pro/).
+
+Once you have a key, run **Intended: Enter License Key…** and paste it, or use the `...` menu of the Features view. The key is checked offline and kept in VS Code's secret storage on this machine. **Intended: License Status** shows who it is licensed to and until when, and **Intended: Remove License Key** removes it.
 
 ## The Testing view
-
 
 - **Every step in the tree.** Folders, files, features and intents, down to each `given`, `when` and `then`, each linked to its line. A failure marks the exact step that failed. Reusable `steps()` groups nest their steps under the group, each with its own status, and steps and tests written in shared files open there.
 - **Folders as on disk.** Intent files sit under their folders (`e2e` › `auth` › `login.intent.ts`). Run, debug or measure a folder to cover everything in it.
