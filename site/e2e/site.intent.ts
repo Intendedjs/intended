@@ -20,7 +20,7 @@ feature('Home page', () => {
       await page.getByRole('link', { name: 'Get started' }).click()
       return before
     })
-    .then('the title is set', ({ title }) => expect(title).toBe('Tests that say what you intended | Intended'))
+    .then('the title is set', ({ title }) => expect(title).toBe('TypeScript Testing Framework | Intended'))
     .and('there is one h1 with the pitch', ({ h1 }) => expect(h1).toBe('Tests that say what you intended.'))
     .and('Get started opens the tutorial', async ({ page }) => {
       await expect(page).toHaveURL(/\/getting-started\/$/)
@@ -166,4 +166,48 @@ feature('Appearance', () => {
         expect(hero!.x).toBeGreaterThanOrEqual(16)
       })
   }
+})
+
+feature('Search metadata', () => {
+  intent('every public page is ready for search and sharing', { ...e2e, timeout: 60_000 })
+    .given(site)
+    .and(browser())
+    .when('a crawler reads the sitemap pages', async ({ page, site }) => {
+      const descriptions: string[] = []
+      for (const path of await allPages(site.url)) {
+        await page.goto(site.url + path.slice(1))
+        await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `https://intendedjs.com${path}`)
+        await expect(page.locator('meta[name="robots"][content="noindex"]')).toHaveCount(0)
+        const description = await page.locator('meta[name="description"]').getAttribute('content')
+        expect(description!.length).toBeGreaterThan(80)
+        expect(description!.length).toBeLessThanOrEqual(170)
+        descriptions.push(description!)
+        await expect(page.locator('meta[property="og:description"]')).toHaveAttribute('content', description!)
+        await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', 'https://intendedjs.com/social.png')
+        await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', 'https://intendedjs.com/social.png')
+        const schema = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!)
+        expect(schema['@context']).toBe('https://schema.org')
+        expect(schema['@graph'].map((item: { '@type': string }) => item['@type'])).toEqual(['WebSite', 'SoftwareSourceCode', 'WebPage'])
+        expect(schema['@graph'][2].url).toBe(`https://intendedjs.com${path}`)
+      }
+      return { descriptions }
+    })
+    .then('each page has its own description', ({ descriptions }) => expect(new Set(descriptions).size).toBe(descriptions.length))
+
+  intent('crawler policy and social image are publicly served', e2e)
+    .given(site)
+    .when('requesting the crawler policy, image, and missing page', async ({ site }) => {
+      const robots = await fetch(`${site.url}robots.txt`, { headers: { 'User-Agent': 'OAI-SearchBot' } })
+      expect(robots.status).toBe(200)
+      expect(robots.headers.get('content-type')).toContain('text/plain')
+      expect(await robots.text()).toBe('User-agent: *\nAllow: /\n\nSitemap: https://intendedjs.com/sitemap-index.xml\n')
+      const image = await fetch(`${site.url}social.png`)
+      expect(image.status).toBe(200)
+      expect(image.headers.get('content-type')).toBe('image/png')
+      const bytes = new DataView(await image.arrayBuffer())
+      expect(bytes.getUint32(16)).toBe(1200)
+      expect(bytes.getUint32(20)).toBe(630)
+      return { missing: await (await fetch(`${site.url}missing-search-page/`)).text() }
+    })
+    .then('the missing page is excluded from indexing', ({ missing }) => expect(missing).toContain('name="robots" content="noindex"'))
 })

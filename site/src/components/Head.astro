@@ -1,0 +1,60 @@
+---
+import DefaultHead from '@astrojs/starlight/components/Head.astro'
+
+const { head, entry } = Astro.locals.starlightRoute
+const metadata: Record<string, [string, string]> = {
+  '/': ['TypeScript Testing Framework', 'Intended is a TypeScript testing framework with typed given/when/then scenarios, safe parallel execution, Playwright browser tests, and tools for AI agents.'],
+  '/getting-started/': ['Getting Started with Intended', 'Install Intended, write your first TypeScript given/when/then tests, run them with Node.js, and diagnose a failure with an exact rerun command.'],
+  '/why-intended/': ['Intended vs Jest, Vitest and Mocha', 'Compare Intended with Jest, Vitest, and Mocha: typed test context, isolated parallel scenarios, readable failures, and migration with a codemod.'],
+  '/writing-intents/': ['Writing TypeScript Test Scenarios', 'Write Intended scenarios with typed context, given/when/then steps, tables, shared steps, fixtures, and tools for maintainable TypeScript tests.'],
+  '/assertions/': ['Assertions and Snapshots', 'Check test results with Intended assertions, Jest-style matchers, spies, and snapshots. Learn when to use Playwright assertions in browser tests.'],
+  '/configuration/': ['Test Runner Configuration', 'Configure Intended timeouts, worker pools, tags, projects, environments, and concurrency limits with a typed intended.config.ts file.'],
+  '/cli/': ['CLI Commands for TypeScript Tests', 'Run, filter, debug, and rerun Intended tests from the command line. Reference CLI flags, reporters, JSON output, coverage, and exit codes.'],
+  '/agents/': ['Testing with AI Agents and Editors', 'Use Intended with AI agents and editors through structured test events, compact failure reports, stable test IDs, and an MCP server.'],
+  '/vscode/': ['TypeScript Testing in VS Code', 'Run and debug Intended tests in VS Code, inspect each scenario step, view coverage, and diagnose failures from the Testing view and Intended explorer.'],
+  '/migrating/': ['Migrate from Jest, Vitest or Mocha', 'Convert Jest, Vitest, Mocha, and node:test suites to Intended with @intendedjs/codemod. Review supported conversions and migration notes.'],
+  '/packages/playwright/': ['Playwright Browser Testing', 'Write isolated browser tests with Intended and Playwright: fresh browser contexts, reusable steps, screenshots, accessibility snapshots, and failure traces.'],
+  '/packages/http/': ['HTTP API Testing', 'Test HTTP APIs with @intendedjs/http: typed JSON requests and responses, cookie handling, and assertions on successful and unsuccessful responses.'],
+  '/packages/mcp/': ['MCP Server for AI Test Agents', 'Connect AI agents to Intended with @intendedjs/mcp to discover, run, rerun, and diagnose TypeScript tests without parsing terminal output.'],
+  '/shop-example/': ['Shop Example: Unit, API and Browser Tests', 'Explore a working shop with Intended unit, HTTP API, and Playwright browser tests, including isolated test data for safe parallel execution.'],
+  '/architecture/': ['Test Framework Architecture', 'Explore Intended architecture: discovery, isolated workers, typed context, and a versioned event stream shared by reporters, editors, and agents.'],
+  '/decisions/': ['Architecture Decision Records', 'Read the design decisions behind Intended: its chained builder API, context merging, event stream, worker registries, and native TypeScript execution.'],
+  '/decisions/0001-chained-builder-api/': ['ADR 0001: Chained Builder API', 'Why Intended uses a chained given/when/then builder so TypeScript can infer the context accumulated by each test step.'],
+  '/decisions/0002-plain-object-merge-rule/': ['ADR 0002: Plain Object Context Merging', 'Why only plain objects returned by Intended steps merge into test context, while other return values remain local to the step.'],
+  '/decisions/0003-event-stream-is-the-only-interface/': ['ADR 0003: Versioned Test Event Stream', 'Why Intended uses a versioned event stream as the shared interface between test execution, reporters, caches, and AI agents.'],
+  '/decisions/0004-workers-keep-registries/': ['ADR 0004: Worker Test Registries', 'Why Intended workers retain the test registries built during discovery instead of reimporting test files for execution.'],
+  '/decisions/0005-node-22-type-stripping/': ['ADR 0005: Native TypeScript on Node.js', 'Why Intended requires Node.js 22.18 or newer and uses native type stripping to run TypeScript tests without a build step.'],
+  '/pro/': ['Intended Pro for VS Code', 'Upcoming paid features for Intended in VS Code: local run history, flakiness tracking, dashboards, failure evidence, and AI explanations.'],
+}
+const meta = metadata[Astro.url.pathname]
+// Keep Starlight's canonical, assets, and other head tags while refining search metadata.
+if (meta) {
+  for (const item of head) {
+    if (item.tag === 'title') item.content = `${meta[0]} | Intended`
+    if (item.attrs?.property === 'og:title') item.attrs.content = `${meta[0]} | Intended`
+    if (item.attrs?.name === 'description' || item.attrs?.property === 'og:description') item.attrs.content = meta[1]
+    if (item.attrs?.property === 'og:type') item.attrs.content = Astro.url.pathname === '/' ? 'website' : 'article'
+  }
+}
+const origin = 'https://intendedjs.com'
+const image = `${origin}/social.png`
+const schema = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    { '@type': 'WebSite', '@id': `${origin}/#website`, name: 'Intended', url: `${origin}/`, description: metadata['/']![1] },
+    { '@type': 'SoftwareSourceCode', '@id': `${origin}/#software`, name: 'Intended', description: metadata['/']![1], url: `${origin}/`, codeRepository: 'https://github.com/intendedjs/intended', programmingLanguage: 'TypeScript', license: 'https://opensource.org/license/mit' },
+    { '@type': 'WebPage', '@id': Astro.url.href, url: Astro.url.href, name: meta?.[0] ?? entry.data.title, description: meta?.[1] ?? entry.data.description, isPartOf: { '@id': `${origin}/#website` }, about: { '@id': `${origin}/#software` }, inLanguage: 'en' },
+  ],
+}
+---
+
+<DefaultHead />
+{meta ? <>
+  <meta property="og:image" content={image} />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Intended: TypeScript tests with typed context, safe parallelism, and tools for AI agents." />
+  <meta name="twitter:image" content={image} />
+  <meta name="twitter:image:alt" content="Intended: TypeScript testing framework" />
+  <script type="application/ld+json" set:html={JSON.stringify(schema).replace(/</g, '\\u003c')} />
+</> : entry.data.title === '404' && <meta name="robots" content="noindex" />}
