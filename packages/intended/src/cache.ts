@@ -14,6 +14,8 @@ export interface LastRun {
   status: 'passed' | 'failed'
   /** IDs whose final status was failed, timeout, crashed or flaky. */
   failed: string[]
+  /** The run's `--seed`, so `rerun --failed` replays the same random values. */
+  seed?: number
   results: Record<string, FailureRecord>
 }
 

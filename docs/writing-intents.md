@@ -154,7 +154,7 @@ intent('any cart survives a save and load', (_, t) =>
   ))
 ```
 
-Seeding fast-check from `t.random()` ties it to `--seed`: the same seed and intent id generate the same inputs, so a failure found in CI replays locally with `intended run --seed <n> --id '...'`. Without `--seed`, every run tries new inputs.
+Seeding fast-check from `t.random()` ties it to `--seed`: the same seed and intent id generate the same inputs, and the printed rerun command and `intended rerun --failed` keep the seed, so a failure found in CI replays exactly. Without `--seed`, `t.random()` uses seed 0, so every run checks the same inputs. To explore new ones, give CI a fresh seed each run, such as `--seed $RANDOM` (it also shuffles the order).
 
 When the rule breaks, fast-check shrinks the input to the smallest one that still fails, and the failure names it. Here `load` drops lines with a quantity of 0 (`intended --seed 7`):
 
@@ -223,7 +223,7 @@ The second argument is the same for every step:
 | `t.signal` | Aborted when the intent is skipped or times out. Pass it to `fetch` and other cancelable work. |
 | `t.worker` | `{ index, port }`. `port` is `basePort + index * 10` (default base 40000). |
 | `t.namespace` | Unique per attempt. Put it in emails, schema names and tenant ids so parallel intents do not collide. |
-| `t.random()` | A float in `[0, 1)`. The same `--seed` and intent id produce the same sequence. |
+| `t.random()` | A float in `[0, 1)`. The same `--seed` and intent id produce the same sequence; without `--seed`, the seed is 0. |
 | `t.skip()` | Stop this intent as skipped, abort its signal and block remaining steps. Cleanups still run. |
 | `t.retries()` / `t.retries(n)` | Read or change this intent's retry budget. Changes persist across its retry attempts. |
 | `t.metric(name, value)` | Record a named finite number. Names are non-empty strings; the last value for each name wins. |
