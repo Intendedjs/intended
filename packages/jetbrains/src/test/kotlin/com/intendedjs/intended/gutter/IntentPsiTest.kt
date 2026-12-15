@@ -94,6 +94,29 @@ class IntentPsiTest : BasePlatformTestCase() {
         assertEquals(Target.File("test/a.intent.ts"), ids(PsiTreeUtil.firstChild(f)))
     }
 
+    fun `test a spot inside an intent or feature runs the innermost one that contains it`() {
+        val f = open(
+            "a.intent.ts",
+            "import { intent, feature } from 'intended'\n" +
+                "feature('Cart', () => {\n" +
+                "  intent('adds').given('a cart', () => ({ n: 1 })).then('it has one', () => {})\n" +
+                "  const helper = 1\n" +
+                "})\n" +
+                "intent('outside', () => {\n" +
+                "  const inBody = 2\n" +
+                "})\n" +
+                "function later() { return 3 }\n",
+        )
+        fun at(marker: String) = (IntentPsi.enclosingTarget(f.leafAt(marker), root) as? Target.Ids)?.ids
+        assertEquals(listOf("a.intent.ts::Cart > adds"), at("it has one"))
+        assertEquals(listOf("a.intent.ts::Cart > adds"), at("a cart"))
+        assertEquals(listOf("a.intent.ts::Cart > "), at("helper"))
+        assertEquals(listOf("a.intent.ts::outside"), at("inBody"))
+        assertNull(at("later"))
+        assertNull(at("return 3"))
+        assertEquals(Target.File("a.intent.ts"), IntentPsi.enclosingTarget(PsiTreeUtil.firstChild(f), root))
+    }
+
     fun `test a plain file has no file target`() {
         val f = open("src/a.ts", "import { intent } from 'intended'\n")
         assertNull(ids(PsiTreeUtil.firstChild(f)))

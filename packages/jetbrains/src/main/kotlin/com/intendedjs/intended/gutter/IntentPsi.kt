@@ -53,6 +53,26 @@ object IntentPsi {
         return Target.Ids(listOf(id), "intended://$rel:${position(file, element)}")
     }
 
+    /**
+     * The target for a run started from any spot in a file: the innermost `intent(...)` or `feature(...)` whose call
+     * contains it. A step chain counts as part of its intent: `intent('x').given(...)` is followed down to `intent('x')`.
+     */
+    fun enclosingTarget(element: PsiElement, root: Path): Target? {
+        // A gutter icon's own leaf, including the file's first leaf.
+        targetAt(element, root)?.let { return it }
+        var node: PsiElement? = element
+        while (node != null && node !is PsiFile) {
+            var call = node as? JSCallExpression
+            while (call != null) {
+                val ref = call.methodExpression as? JSReferenceExpression ?: break
+                ref.referenceNameElement?.let { leaf -> targetAt(leaf, root)?.let { return it } }
+                call = ref.qualifier as? JSCallExpression
+            }
+            node = node.parent
+        }
+        return null
+    }
+
     /** The call whose callee name is [leaf]: `intent` in `intent(...)`, `skip` in `intent.skip(...)`. */
     private fun calleeCall(leaf: PsiElement): JSCallExpression? {
         val ref = leaf.parent as? JSReferenceExpression ?: return null
