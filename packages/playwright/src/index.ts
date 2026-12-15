@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs'
-import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type LaunchOptions, type Page } from '@playwright/test'
+import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type LaunchOptions, type Page, type Request } from '@playwright/test'
 import { artifactPath, defineEnvironment, registerInternalDir, step, type Status, type Step, type Tools } from 'intended'
+import { judge, matchesAllow, type ChecksOption, type Problem } from './checks.ts'
 import { tracePolicy, type TraceMode } from './tracing.ts'
 
 export { expect } from '@playwright/test'
@@ -25,6 +26,10 @@ export const browserInstance = defineEnvironment('browserInstance', {
 export type BrowserOptions = BrowserContextOptions & {
   /** Default: 'on-first-retry'. true records every attempt and keeps failures; false disables traces. */
   trace?: TraceMode
+  /** Default true. false turns the checks off; an object turns on stricter checks. */
+  checks?: ChecksOption
+  /** Ignore console text, exception messages or request URLs that match. A string matches anywhere; a RegExp as written. */
+  allow?: Array<string | RegExp>
 }
 
 type BrowserCtx = { page: Page; context: BrowserContext }
@@ -34,7 +39,7 @@ type BrowserCtx = { page: Page; context: BrowserContext }
  * On failure it keeps a screenshot and an accessibility snapshot, plus a trace when recording.
  */
 export function browser(options: BrowserOptions = {}): Step<{}, Promise<BrowserCtx>> {
-  const { trace = 'on-first-retry', ...contextOptions } = options
+  const { trace = 'on-first-retry', checks = true, allow = [], ...contextOptions } = options
   return step('a fresh browser page', async (_ctx: {}, t: Tools) => {
     const { browserInstance: b } = await browserInstance.run({}, t)
     const context = await b.newContext(contextOptions)
@@ -42,8 +47,43 @@ export function browser(options: BrowserOptions = {}): Step<{}, Promise<BrowserC
     if (record) await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
     const page = await context.newPage()
     const consoleErrors: string[] = []
-    page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()))
-    page.on('pageerror', (e) => consoleErrors.push(e.message))
+    const pending: { problem: Problem; pageUrl: string }[] = []
+    const requestPages = new WeakMap<Request, string>()
+    const collect = (problem: Problem, pageUrl = page.url()) => {
+      pending.push({ problem, pageUrl })
+      const text = problem.kind === 'console' ? problem.text : problem.kind === 'exception' ? problem.message : problem.url
+      const line = judge(problem, pageUrl, { status4xx: true, thirdParty: true }, []) ?? `console error: ${text}`
+      consoleErrors.push(line + (matchesAllow(text, allow) ? ' (allowed)' : ''))
+    }
+    const requestInfo = (request: Request) => ({
+      method: request.method(),
+      url: request.url(),
+      image: request.resourceType() === 'image',
+      navigation: request.isNavigationRequest() && request.frame() === page.mainFrame(),
+    })
+    page.on('request', (request) => requestPages.set(request, page.url()))
+    page.on('console', (m) => {
+      if (m.type() === 'error') collect({ kind: 'console', text: m.text(), source: m.location().url })
+    })
+    page.on('pageerror', (e) => {
+      const frame = e.stack?.split('\n').find((line) => /^\s*at /.test(line))
+      const source = frame?.match(/([a-z][a-z\d+.-]*:[^\s]*?):\d+:\d+\)?$/i)?.[1]
+      collect({ kind: 'exception', message: e.message, source })
+    })
+    page.on('response', (response) => {
+      if (response.status() < 400) return
+      const request = response.request()
+      collect({ kind: 'response', ...requestInfo(request), status: response.status() }, requestPages.get(request))
+    })
+    page.on('requestfailed', (request) => {
+      collect({ kind: 'requestfailed', ...requestInfo(request), failure: request.failure()?.errorText ?? 'unknown failure' }, requestPages.get(request))
+    })
+    t.afterStep(({ status }) => {
+      const problems = pending.splice(0)
+      if (status !== 'passed') return
+      const lines = problems.map(({ problem, pageUrl }) => judge(problem, pageUrl, checks, allow)).filter((line) => line !== null)
+      if (lines.length) throw new Error(`page errors during this step:\n  ${lines.join('\n  ')}`)
+    })
     t.cleanup(async ({ status }) => {
       try {
         const failed = FAILING.has(status)

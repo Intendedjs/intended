@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Third-party script</title><link rel="icon" href="data:,"></head>
+<body>
+<button disabled onclick="document.body.dataset.done = 'yes'
+if (location.search) thirdPartyConsole()
+else thirdPartyBug()">Trigger</button>
+<script>
+const script = document.createElement('script')
+script.src = 'http://localhost:' + location.port + '/third-party.js'
+script.onload = () => document.querySelector('button').disabled = false
+document.head.append(script)
+</script>
+</body>
+</html>

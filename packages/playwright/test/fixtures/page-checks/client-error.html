@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Client error</title><link rel="icon" href="data:,"></head>
+<body>
+<button onclick="fetch('/api/404').then(r => r.text()).then(() => document.body.dataset.done = 'yes')">Trigger</button>
+</body>
+</html>

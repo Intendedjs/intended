@@ -1,0 +1,23 @@
+export const cases = [
+  { title: 'an own exception', file: 'throws.html', lines: [/exception: own bug/] },
+  { title: 'an own console error', file: 'console.html', lines: [/console error: own bug/] },
+  { title: 'an own server error', file: 'server-error.html', lines: [/500 POST http:\/\/127\.0\.0\.1:\d+\/api\/500/] },
+  { title: 'an own broken image', file: 'broken-image.html', lines: [/broken image: http:\/\/127\.0\.0\.1:\d+\/missing\.png \(404\)/] },
+  { title: 'checks false permits an exception', file: 'throws.html', options: { checks: false } },
+  { title: 'checks false permits a console error', file: 'console.html', options: { checks: false } },
+  { title: 'checks false permits a server error', file: 'server-error.html', options: { checks: false } },
+  { title: 'checks false permits a broken image', file: 'broken-image.html', options: { checks: false } },
+  { title: 'allow permits console text', file: 'console.html', options: { allow: ['own bug'] } },
+  { title: 'allow permits exception messages', file: 'throws.html', options: { allow: [/own bug/] } },
+  { title: 'allow permits request URLs', file: 'server-error.html', options: { allow: [/\/api\/500$/] } },
+  // Chromium logs "Failed to load resource" as a console error for the 404; it must not count.
+  { title: 'a missing stylesheet', file: 'missing-stylesheet.html' },
+  { title: 'third-party network problems by default', file: 'third-party.html' },
+  { title: 'third-party network problems with thirdParty', file: 'third-party.html', options: { checks: { thirdParty: true } }, lines: [/500 GET http:\/\/localhost:\d+\/api\/500/, /broken image: http:\/\/localhost:\d+\/missing\.png \(404\)/] },
+  { title: 'an own 404 by default', file: 'client-error.html' },
+  { title: 'an own 404 with status4xx', file: 'client-error.html', options: { checks: { status4xx: true } }, lines: [/404 GET http:\/\/127\.0\.0\.1:\d+\/api\/404/] },
+  { title: 'a third-party exception by default', file: 'third-party-script.html' },
+  { title: 'a third-party exception with thirdParty', file: 'third-party-script.html', options: { checks: { thirdParty: true } }, lines: [/exception: analytics bug/] },
+  { title: 'a third-party console error by default', file: 'third-party-script.html?console' },
+  { title: 'a third-party console error with thirdParty', file: 'third-party-script.html?console', options: { checks: { thirdParty: true } }, lines: [/console error: analytics bug/] },
+]
