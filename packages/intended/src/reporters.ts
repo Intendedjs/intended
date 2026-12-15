@@ -4,6 +4,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { displayTitle, FAILING, NOTABLE, Tracker, type EventOf, type IntentMeta, type RunEvent, type Status } from './events.ts'
 import { escapeXml, renderSnapshot } from './format.ts'
 import { html } from './html-report.ts'
+import { teamcity as teamcityMessages } from './teamcity.ts'
 
 export interface Reporter {
   onEvent(event: RunEvent): void
@@ -212,7 +213,13 @@ export function junit(o: ReporterOptions): Reporter {
   }
 }
 
-export const REPORTERS = { compact, tree, ndjson, junit, html } satisfies Record<string, (o: ReporterOptions) => Reporter>
+/** TeamCity service messages for JetBrains IDEs and TeamCity CI. Streams to stdout; with a file, written at the end. */
+export function teamcity(o: ReporterOptions): Reporter {
+  const out = toFile(o.output, o.write)
+  return { ...teamcityMessages(out.write), close: out.flush }
+}
+
+export const REPORTERS = { compact, tree, ndjson, junit, html, teamcity } satisfies Record<string, (o: ReporterOptions) => Reporter>
 export type ReporterName = keyof typeof REPORTERS
 
 /** Living documentation from discovery alone. */

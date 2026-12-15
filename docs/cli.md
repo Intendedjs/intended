@@ -66,14 +66,14 @@ Details of isolation, named resource limits (`limits` and intent `uses`), projec
 
 | Flag | Effect |
 | --- | --- |
-| `--reporter <name[=file]>` | Repeatable. `tree`, `compact`, `ndjson`, `junit`, `html[=dir]`. |
-| `--output <file>` | Where `ndjson` or `junit` goes when the spec has no `=file`. |
+| `--reporter <name[=file]>` | Repeatable. `tree`, `compact`, `ndjson`, `junit`, `teamcity`, `html[=dir]`. |
+| `--output <file>` | Where `ndjson`, `junit` or `teamcity` goes when the spec has no `=file`. |
 | `--json` | With `list`: print `{ v, intents, errors }`. |
 | `--format md\|text` | With `spec`. Default `md`. |
 
 The default reporter is `tree` on a terminal and `compact` otherwise. `tree` shows files, intents and steps, then expands failures. `compact` prints one line when everything passed, and on failure only the failing intent: steps, diff, context, the last 20 lines of output, and a rerun command.
 
-`ndjson` and `junit` write to stdout unless you set `=file` or `--output`. While a machine-readable reporter owns stdout, status lines stay off it, including under `--watch`.
+`ndjson`, `junit` and `teamcity` write to stdout unless you set `=file` or `--output`. While a machine-readable reporter owns stdout, status lines stay off it, including under `--watch`.
 
 `html` writes a self-contained `.intended/report/index.html` (or the directory you passed). Filters, search, diffs, context, output and screenshots are in the page. It opens from `file://`. Pair it with a console reporter:
 
@@ -82,6 +82,8 @@ intended --reporter compact --reporter html
 ```
 
 `junit` is a JUnit XML file. Control characters and ANSI color are stripped. Measurements from `t.metric(name, value)` appear as testcase `<properties>` in JUnit and under Metrics on each intent in HTML. Only the final attempt's measurements are shown after retries or repeats.
+
+`teamcity` prints TeamCity service messages, which JetBrains IDEs and TeamCity CI show as a live test tree: files, features, intents, and each step with its status, duration and location. Every node has an explicit `nodeId`, so intents from parallel workers never mix. A failing step with expected and actual values is a comparison failure, so the IDE offers a diff. Steps appear when their intent finishes, and after retries only the final attempt is shown.
 
 ## Commands
 
