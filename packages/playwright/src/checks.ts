@@ -17,6 +17,16 @@ export function sameOrigin(a: string, b: string): boolean {
   }
 }
 
+/** Whether a URL has a real origin to compare. Opaque sources such as webpack-internal:// count as the page's own. */
+function hasOrigin(url: string): boolean {
+  try {
+    const { protocol, origin } = new URL(url)
+    return protocol === 'file:' || origin !== 'null'
+  } catch {
+    return false
+  }
+}
+
 export function matchesAllow(text: string, allow: Array<string | RegExp>): boolean {
   return allow.some((pattern) => typeof pattern === 'string' ? text.includes(pattern) : new RegExp(pattern.source, pattern.flags).test(text))
 }
@@ -29,8 +39,9 @@ export function judge(problem: Problem, pageUrl: string, checks: ChecksOption, a
   if (matchesAllow(text, allow)) return null
 
   if (problem.kind === 'console' || problem.kind === 'exception') {
-    if (problem.kind === 'console' && problem.text.startsWith('Failed to load resource:')) return null
-    if (problem.source && !sameOrigin(problem.source, pageUrl) && !options.thirdParty) return null
+    // Chromium's own network diagnostics are judged by the network rules, through the request they describe.
+    if (problem.kind === 'console' && (problem.text.startsWith('Failed to load resource:') || problem.text.includes('has been blocked by CORS policy'))) return null
+    if (problem.source && hasOrigin(problem.source) && !sameOrigin(problem.source, pageUrl) && !options.thirdParty) return null
     return problem.kind === 'console' ? `console error: ${problem.text}` : `exception: ${problem.message}`
   }
 

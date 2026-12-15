@@ -50,3 +50,9 @@ intent('afterStep checks reset between attempts')
     expect(finalEnd(afterStep.events, title).status).toBe('flaky')
     expect(logsOf(afterStep.events, title)).toBe('attempt:1:calls:1\nattempt:2:calls:0\n')
   })
+
+intent('a failing afterStep check still disposes what the step returned')
+  .given(afterStep)
+  .then('the resource is disposed', ({ afterStep }) =>
+    expect(logsOf(afterStep.events, 'a failing check still disposes what the step returned')).toBe('disposed\n'),
+  )

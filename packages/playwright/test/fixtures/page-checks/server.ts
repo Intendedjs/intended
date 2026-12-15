@@ -10,9 +10,11 @@ export const server = defineEnvironment('server', {
   async setup() {
     const instance = createServer((req, res) => {
       const path = new URL(req.url!, 'http://127.0.0.1').pathname
-      res.setHeader('Access-Control-Allow-Origin', '*')
+      if (path !== '/api/no-cors') res.setHeader('Access-Control-Allow-Origin', '*')
       if (path === '/api/500') {
         res.writeHead(500).end('server bug')
+      } else if (path === '/api/no-cors') {
+        res.end('no CORS header')
       } else if (/^\/[a-z-]+\.(html|js)$/.test(path)) {
         try {
           const body = readFileSync(new URL(`.${path}`, import.meta.url))

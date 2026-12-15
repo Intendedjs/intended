@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Third-party CORS failure</title><link rel="icon" href="data:,"></head>
+<body>
+<button id="trigger">Trigger</button>
+<script>
+document.querySelector('#trigger').onclick = async () => {
+  await fetch('http://localhost:' + location.port + '/api/no-cors').catch(() => {})
+  document.body.dataset.done = 'yes'
+}
+</script>
+</body>
+</html>
