@@ -9,6 +9,9 @@ import com.intellij.execution.configurations.RunConfiguration
 import com.intellij.execution.configurations.RunProfileState
 import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.execution.runners.ExecutionEnvironment
+import com.intellij.javascript.nodejs.debug.NodeDebugRunConfiguration
+import com.intellij.javascript.nodejs.interpreter.NodeJsInterpreter
+import com.intellij.javascript.nodejs.interpreter.NodeJsInterpreterRef
 import com.intellij.openapi.options.SettingsEditor
 import com.intellij.openapi.project.Project
 import java.nio.file.Files
@@ -24,7 +27,7 @@ class IntendedRunConfigurationOptions : LocatableRunConfigurationOptions() {
 }
 
 class IntendedRunConfiguration(project: Project, factory: ConfigurationFactory, name: String) :
-    LocatableConfigurationBase<IntendedRunConfigurationOptions>(project, factory, name) {
+    LocatableConfigurationBase<IntendedRunConfigurationOptions>(project, factory, name), NodeDebugRunConfiguration {
 
     public override fun getOptions(): IntendedRunConfigurationOptions = super.getOptions() as IntendedRunConfigurationOptions
 
@@ -38,6 +41,10 @@ class IntendedRunConfiguration(project: Project, factory: ConfigurationFactory, 
             ids = value.ids.toMutableList()
             extraArgs = value.extraArgs
         }
+
+    // The Node.js plugin's debug runner takes configurations that name their interpreter.
+    override val interpreter: NodeJsInterpreter?
+        get() = NodeJsInterpreterRef.create(runOptions.interpreterRef).resolve(project)
 
     override fun getConfigurationEditor(): SettingsEditor<out RunConfiguration> = IntendedSettingsEditor(project)
 
