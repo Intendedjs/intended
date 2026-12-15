@@ -62,3 +62,13 @@ Until Intended Pro is on sale, the Marketplace gets the free build from this rep
 2. `pnpm --filter intended-vscode e2e` drives the built extension in VS Code 1.96 and stable.
 3. VS Code Marketplace: on [the publisher page](https://marketplace.visualstudio.com/manage/publishers/MikeChau), upload the `.vsix` (New extension, then Visual Studio Code; later versions: Update). The publisher ID must match `publisher` in `package.json`.
 4. Open VSX (Cursor, Windsurf, VSCodium): `npx ovsx publish intended-vscode-<version>.vsix -p <token>`, with a token from your [open-vsx.org](https://open-vsx.org) account. The first time, sign the publisher agreement there and run `npx ovsx create-namespace MikeChau -p <token>`.
+
+## Publish the JetBrains plugin
+
+The plugin needs `intended` 0.1.2 or newer on npm (it runs `--reporter teamcity`). Builds need JDK 21.
+
+1. Raise `version` in `packages/jetbrains/build.gradle.kts` and update `<change-notes>` in `plugin.xml`.
+2. In `packages/jetbrains`: `./gradlew test verifyPlugin`.
+3. `JETBRAINS_MARKETPLACE_TOKEN=<token> ./gradlew publishPlugin` uploads `build/distributions/intended-jetbrains-<version>.zip` to the [JetBrains Marketplace](https://plugins.jetbrains.com). Create the token under your profile › My Tokens on plugins.jetbrains.com. An update can wait for JetBrains review before it goes live.
+
+The first version was uploaded by hand; `publishPlugin` only updates a plugin that already exists.
