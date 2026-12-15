@@ -47,6 +47,10 @@ intellijPlatform {
             sinceBuild = "243"
         }
     }
+    // ./gradlew publishPlugin uploads a new version; the token comes from plugins.jetbrains.com › My Tokens.
+    publishing {
+        token = providers.environmentVariable("JETBRAINS_MARKETPLACE_TOKEN")
+    }
 }
 
 // A sandbox WebStorm on the current release, for checking the plugin by eye: ./gradlew runWebStorm -PsandboxProject=/path
