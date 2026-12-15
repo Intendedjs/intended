@@ -12,6 +12,11 @@ class IntendedCommandLineTest {
     private val tail = listOf("--reporter", "teamcity")
 
     @Test
+    fun `scopes have readable labels`() {
+        assertEquals(listOf("All intents", "One file", "Intents by ID"), Scope.entries.map { it.label })
+    }
+
+    @Test
     fun `all intents`() {
         assertEquals(listOf(cli.toString(), "run") + tail, IntendedCommandLine.args(cli, options(Scope.ALL), debug = false))
     }

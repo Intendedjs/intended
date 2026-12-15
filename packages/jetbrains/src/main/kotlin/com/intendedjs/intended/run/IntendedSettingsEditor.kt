@@ -8,6 +8,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
 import com.intellij.ui.RawCommandLineEditor
+import com.intellij.ui.SimpleListCellRenderer
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
 import com.intellij.ui.components.JBTextField
@@ -19,7 +20,10 @@ class IntendedSettingsEditor(project: Project) : SettingsEditor<IntendedRunConfi
         addBrowseFolderListener(project, FileChooserDescriptorFactory.createSingleFolderDescriptor())
     }
     private val interpreter = NodeJsInterpreterField(project, false)
-    private val scope = ComboBox(Scope.entries.toTypedArray())
+    private val scope = ComboBox(Scope.entries.toTypedArray()).apply {
+        renderer = SimpleListCellRenderer.create("") { it.label }
+        addActionListener { syncFields() }
+    }
     private val file = JBTextField()
     private val ids = JBTextArea(4, 40)
     private val extraArgs = RawCommandLineEditor()
@@ -32,6 +36,13 @@ class IntendedSettingsEditor(project: Project) : SettingsEditor<IntendedRunConfi
         file.text = o.file
         ids.text = o.ids.joinToString("\n")
         extraArgs.text = o.extraArgs
+        syncFields()
+    }
+
+    /** Only the field the chosen scope reads is editable. */
+    private fun syncFields() {
+        file.isEnabled = scope.selectedItem == Scope.FILE
+        ids.isEnabled = scope.selectedItem == Scope.IDS
     }
 
     override fun applyEditorTo(configuration: IntendedRunConfiguration) {
