@@ -30,6 +30,11 @@ export interface Tools {
   metric(name: string, value: number): void
   /** Register teardown. Runs LIFO after the intent ends, whatever happened. */
   cleanup(fn: (outcome: { status: Status }) => unknown): void
+  /**
+   * Run `check` after each later step of this intent that ran. If the step passed and `check` throws, the step fails with
+   * the error, exactly as if the step itself had thrown. Checks run in registration order and are dropped when the attempt ends.
+   */
+  afterStep(check: (step: { readonly index: number; readonly kind: StepKind; readonly title: string; readonly status: Status }) => unknown): void
   /** Attach a file (trace, screenshot, log) to this intent's result. */
   attach(name: string, path: string, contentType?: string): void
   /**

@@ -228,11 +228,22 @@ The second argument is the same for every step:
 | `t.retries()` / `t.retries(n)` | Read or change this intent's retry budget. Changes persist across its retry attempts. |
 | `t.metric(name, value)` | Record a named finite number. Names are non-empty strings; the last value for each name wins. |
 | `t.cleanup(fn)` | Runs after the intent, last registered first, including on failure. `fn` receives `{ status }`. |
+| `t.afterStep(check)` | Runs registered checks in order after each later step that ran, including failed and timed-out steps, excluding skipped and blocked steps, with fresh checks on each attempt. |
 | `t.attach(name, path, contentType?)` | Adds a file to the intent result. Reporters and `get_failure` can show it. |
 | `t.mock` | Node's `node:test` mock tracker, private to this intent. Restored after cleanups. |
 | `t.clock` | Fake timers with async advancement and automatic restoration after cleanups. |
 | `t.waitFor(fn, options?)` / `t.waitUntil(fn, options?)` | Poll `fn` until it stops throwing / returns a truthy value, as in Vitest. Options: a timeout in ms or `{ timeout, interval, message }` (1000 and 50 by default). Real time even under `t.clock`; stops when the intent aborts. |
 | `t.stubGlobal(key, value)` / `t.stubEnv(key, value)` | Replace a global or set (with `undefined`, delete) an environment variable. Restored after cleanups; `t.unstubAllGlobals()` and `t.unstubAllEnvs()` restore them earlier. |
+
+Checks are awaited within the step's deadline; the first throw fails a passed step through its normal error path and stops later checks, while throws after failed or timed-out steps are ignored.
+
+```ts
+.given('a page check', ({ pageErrors }, t) => {
+  t.afterStep(() => {
+    expect(pageErrors.splice(0)).toEqual([])
+  })
+})
+```
 
 `artifactPath(t, file)` from `intended` returns a path under `.intended/artifacts/<id>/attempt-N/`. Create the file, then `t.attach` it.
 
