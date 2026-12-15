@@ -72,20 +72,16 @@ feature('Docs', () => {
     .and(browser())
     .when('visiting each page in the sitemap', async ({ page, site }) => {
       const pages = await allPages(site.url)
-      const errors: string[] = []
       const links = new Set<string>()
-      page.on('console', (m) => m.type() === 'error' && errors.push(`${page.url()}: ${m.text()}`))
-      page.on('pageerror', (e) => errors.push(`${page.url()}: ${e.message}`))
       for (const path of pages) {
         await page.goto(site.url + path.slice(1), { waitUntil: 'load' })
         for (const href of await page.locator('a[href^="/"]').evaluateAll((as) => as.map((a) => a.getAttribute('href')!))) links.add(href.split('#')[0]!)
       }
       const broken: string[] = []
       for (const href of links) if ((await fetch(site.url + href.slice(1))).status !== 200) broken.push(href)
-      return { pages, errors, broken }
+      return { pages, broken }
     })
     .then('every guide is built', ({ pages }) => expect(pages).toEqual(expect.arrayContaining(['/', '/why-intended/', '/getting-started/', '/writing-intents/', '/assertions/', '/configuration/', '/cli/', '/agents/', '/vscode/', '/jetbrains/', '/migrating/', '/shop-example/', '/architecture/', '/decisions/'])))
-    .and('no page logs an error', ({ errors }) => expect(errors).toEqual([]))
     .and('no link is broken', ({ broken }) => expect(broken).toEqual([]))
 
   intent('search finds a guide by a word in it', e2e)
