@@ -1,6 +1,5 @@
 ##teamcity[testingStarted]
 ##teamcity[testCount count='7']
-##teamcity[intendedVersion version='X']
 ##teamcity[testSuiteStarted name='account.intent.ts' nodeId='account.intent.ts' parentNodeId='0' locationHint='intended://account.intent.ts:1:1']
 ##teamcity[testSuiteStarted name='withdrawing cash' nodeId='account.intent.ts::withdrawing cash' parentNodeId='account.intent.ts' locationHint='intended://account.intent.ts:15:1' metainfo='account.intent.ts::withdrawing cash']
 ##teamcity[testStdOut name='withdrawing cash' nodeId='account.intent.ts::withdrawing cash' out='receipts so far: 0|n']

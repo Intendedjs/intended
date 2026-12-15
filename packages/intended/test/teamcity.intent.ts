@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs'
 import { intent, expect, feature } from 'intended'
 import { tcEscape } from '../src/teamcity.ts'
-import { aProject, cli, runEvents, PACKAGE } from './helpers.ts'
+import { aProject, cli, runEvents } from './helpers.ts'
 
 type Message = { name: string; attrs: Record<string, string> }
 
@@ -82,11 +81,14 @@ feature('TeamCity reporter', () => {
       const out = ms.find((m) => m.name === 'testStdOut' && m.attrs.out?.includes('hello from cart'))
       expect(out?.attrs.nodeId).toBe('cart.intent.ts::logs while adding')
     })
-    .and('the count and version are reported', async ({ dir, ms }) => {
+    .and('the count is reported', async ({ dir, ms }) => {
       const total = (await runEvents(dir)).events.find((e) => e.type === 'run:end')
       expect(ms.find((m) => m.name === 'testCount')!.attrs.count).toBe(String(total?.type === 'run:end' && total.total))
-      const version = (JSON.parse(readFileSync(`${PACKAGE}/package.json`, 'utf8')) as { version: string }).version
-      expect(ms.find((m) => m.name === 'intendedVersion')!.attrs.version).toBe(version)
+    })
+    .and('every message is one the IDE understands', ({ ms }) => {
+      // The IDE prints any other message as raw text in the console.
+      const known = ['testingStarted', 'testingFinished', 'testCount', 'testSuiteStarted', 'testSuiteFinished', 'testStarted', 'testFinished', 'testFailed', 'testIgnored', 'testStdOut', 'testStdErr']
+      expect(ms.map((m) => m.name).filter((n) => !known.includes(n))).toEqual([])
     })
 
   intent('parallel intents keep their own steps')
