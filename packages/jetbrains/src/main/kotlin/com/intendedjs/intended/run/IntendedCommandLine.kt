@@ -3,7 +3,7 @@ package com.intendedjs.intended.run
 import com.intellij.util.execution.ParametersListUtil
 import java.nio.file.Path
 
-enum class Scope { ALL, FILE, IDS }
+enum class Scope(val label: String) { ALL("All intents"), FILE("One file"), IDS("Intents by ID") }
 
 /** What one run of the CLI needs, independent of how the run configuration stores it. */
 data class IntendedRunOptions(
