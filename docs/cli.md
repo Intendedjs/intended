@@ -58,7 +58,7 @@ intended init [--e2e] [--agents]      scaffold config, an example and agent guid
 | `--inspect-brk` | off | The same, paused before the first test file loads. |
 | `--pass-with-no-intents` | off | Exit 0 when nothing matches. |
 
-`--pass-rate` counts only attempts that ran; skipped and todo attempts are left out. An explicit `--pass-rate` without `--repeat > 1`, or an invalid fraction, is exit 2. A configured `passRate` is ignored without repeat. Failure rerun commands preserve `--repeat` and `--pass-rate`. Without a threshold, repeat behavior is unchanged.
+`--pass-rate` counts only attempts that ran; skipped and todo attempts are left out. An explicit `--pass-rate` without `--repeat > 1`, or an invalid fraction, is exit 2. A configured `passRate` is ignored without repeat. Failure rerun commands preserve `--seed`, `--repeat` and `--pass-rate`. Without a threshold, repeat behavior is unchanged.
 
 Details of isolation, named resource limits (`limits` and intent `uses`), projects and coverage are in [configuration](configuration.md).
 
@@ -102,7 +102,7 @@ Imports the files and prints ids. `--json` includes steps, locations, tags and l
 intended rerun --failed
 ```
 
-Reads `.intended/last-run.json` and runs the intents that failed last time. A missing cache is exit 2. An empty failure list prints `nothing to rerun` and exits 0.
+Reads `.intended/last-run.json` and runs the intents that failed last time, with that run's `--seed` unless you pass another. A missing cache is exit 2. An empty failure list prints `nothing to rerun` and exits 0.
 
 ### spec
 

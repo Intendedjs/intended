@@ -342,7 +342,9 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
   }
 
   const repeat = Math.max(1, opts.repeat ?? 1)
-  const seed = opts.seed ?? 0
+  // `rerun --failed` replays the seed of the run that failed, unless a new one is given.
+  const chosenSeed = opts.seed ?? (opts.failed ? readLastRun(prep.root)?.seed : undefined)
+  const seed = chosenSeed ?? 0
   const durations = readDurations(prep.root)
   const results = new Map<string, FailureRecord>()
   const runTeardowns: Array<() => unknown> = []
@@ -386,7 +388,7 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
 
       const isolation = dom && prep.settings.isolation === 'serial' ? 'file' : prep.settings.isolation
       const concurrency = dom && isolation === 'intent' ? 1 : prep.settings.maxConcurrency
-      const { batches, serial } = buildBatches(selected, d.sources, isolation, concurrency, durations, opts.seed)
+      const { batches, serial } = buildBatches(selected, d.sources, isolation, concurrency, durations, chosenSeed)
       const poolSize = Math.min(prep.settings.workers, Math.max(1, batches.length))
       while (workers.length < poolSize) workers.push(await spawn(workers.length))
       for (const w of workers) w.send({ type: 'handles', runHandles })
@@ -396,7 +398,7 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
         runId,
         total: selected.length,
         workers: workers.length,
-        seed: opts.seed ?? null,
+        seed: chosenSeed ?? null,
         isolation: prep.settings.isolation,
         time: new Date().toISOString(),
         ...(opts.tags?.length ? { tags: opts.tags } : {}),
@@ -439,7 +441,7 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
       }
       const forward = (e: Unversioned<RunEvent>) => {
         // Every final failing or flaky result carries the command that reruns just that intent.
-        if (e.type === 'intent:end' && e.final && NOTABLE.has(e.status)) e = { ...e, rerun: rerunCommand(e.id) + (repeat > 1 ? ` --repeat ${repeat}${prep.settings.passRate !== undefined ? ` --pass-rate ${prep.settings.passRate}` : ''}` : '') }
+        if (e.type === 'intent:end' && e.final && NOTABLE.has(e.status)) e = { ...e, rerun: rerunCommand(e.id) + (chosenSeed !== undefined ? ` --seed ${chosenSeed}` : '') + (repeat > 1 ? ` --repeat ${repeat}${prep.settings.passRate !== undefined ? ` --pass-rate ${prep.settings.passRate}` : ''}` : '') }
         if (e.type === 'intent:end' && metas.get(e.id)?.tags.length) e = { ...e, tags: metas.get(e.id)!.tags }
         emit(e)
         record({ v: SCHEMA_VERSION, ...e } as RunEvent)
@@ -593,6 +595,7 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
         time: new Date().toISOString(),
         status: counts.failed || hadError ? 'failed' : 'passed',
         failed: [...results.values()].filter((r) => FAILING.has(r.end.status)).map((r) => r.end.id),
+        ...(chosenSeed !== undefined ? { seed: chosenSeed } : {}),
         results: Object.fromEntries(results),
       })
       const intentsByFile = Map.groupBy(d.sources.keys(), (id) => d.sources.get(id)!)

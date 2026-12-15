@@ -20,6 +20,23 @@ feature('Seeds', () => {
     .and('seed 2 differs', ({ a, c }) => expect(a).not.toEqual(c))
     .and('the seed is reported in run:start', ({ start }) => expect(start).toMatchObject({ type: 'run:start', seed: 1 }))
 
+  // "lands tails" passes with no seed (seed 0) and fails with seed 1, so a rerun that drops the seed passes by mistake.
+  intent('a failure under --seed reruns with the same seed')
+    .given(aProject('seeded'))
+    .when('it fails with --seed 1', async ({ dir }) => ({ first: await runEvents(dir, ['--seed', '1']) }))
+    .then('the printed rerun command carries the seed', ({ first }) =>
+      expect(finalEnd(first.events, 'lands tails')).toMatchObject({ status: 'failed', rerun: "intended run --id 'coin.intent.ts::lands tails' --seed 1" }),
+    )
+    .and('rerun --failed replays the seed and fails again', async ({ dir }) => {
+      const again = await runEvents(dir, ['rerun', '--failed'])
+      expect(again.events[0]).toMatchObject({ type: 'run:start', seed: 1 })
+      expect(finalEnd(again.events, 'lands tails').status).toBe('failed')
+    })
+    .and('an explicit --seed on rerun wins', async ({ dir }) => {
+      const other = await runEvents(dir, ['rerun', '--failed', '--seed', '2'])
+      expect(other.events[0]).toMatchObject({ type: 'run:start', seed: 2 })
+    })
+
   intent('seededRandom is deterministic and uniform enough', () => {
     const r1 = seededRandom(42)
     const r2 = seededRandom(42)
