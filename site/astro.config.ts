@@ -23,7 +23,7 @@ export default defineConfig({
         { label: 'Start here', items: [{ slug: 'why-intended' }, { slug: 'getting-started' }, { slug: 'writing-intents' }] },
         {
           label: 'Guides',
-          items: [{ slug: 'assertions' }, { slug: 'configuration' }, { slug: 'cli' }, { slug: 'agents' }, { slug: 'vscode', label: 'VS Code' }, { slug: 'migrating', label: 'Migrating from Jest, Vitest or Mocha' }],
+          items: [{ slug: 'assertions' }, { slug: 'configuration' }, { slug: 'cli' }, { slug: 'agents' }, { slug: 'vscode', label: 'VS Code' }, { slug: 'jetbrains', label: 'JetBrains' }, { slug: 'migrating', label: 'Migrating from Jest, Vitest or Mocha' }],
         },
         {
           label: 'Packages',
