@@ -11,16 +11,20 @@ object IntendedCli {
     /** The oldest `intended` with `--reporter teamcity`. */
     private val MINIMUM = listOf(0, 1, 2)
 
-    /** Finds `node_modules/intended` from [root] upwards, the way Node resolves a package, and reads its `bin`. */
-    fun find(root: Path): CliInfo? {
-        var dir: Path? = root.toAbsolutePath().normalize()
+    /** Finds `node_modules/intended` from [start] upwards, the way Node resolves a package, and reads its `bin`. */
+    fun find(start: Path): CliInfo? = root(start)?.let { read(it.resolve(PACKAGE_JSON)) }
+
+    /** The folder `intended` is installed in: the project root, which intent IDs are relative to. */
+    fun root(start: Path): Path? {
+        var dir: Path? = start.toAbsolutePath().normalize()
         while (dir != null) {
-            val pkg = dir.resolve("node_modules/intended/package.json")
-            if (Files.isRegularFile(pkg)) return read(pkg)
+            if (Files.isRegularFile(dir.resolve(PACKAGE_JSON))) return dir
             dir = dir.parent
         }
         return null
     }
+
+    private const val PACKAGE_JSON = "node_modules/intended/package.json"
 
     private fun read(pkg: Path): CliInfo? = runCatching {
         val json = JsonParser.parseString(Files.readString(pkg)).asJsonObject

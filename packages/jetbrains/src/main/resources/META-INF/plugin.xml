@@ -12,5 +12,8 @@
 
     <extensions defaultExtensionNs="com.intellij">
         <configurationType implementation="com.intendedjs.intended.run.IntendedConfigurationType"/>
+        <runConfigurationProducer implementation="com.intendedjs.intended.run.IntendedRunConfigurationProducer"/>
+        <!-- JavaScript covers its dialects: TypeScript, JSX and TSX. -->
+        <runLineMarkerContributor language="JavaScript" implementationClass="com.intendedjs.intended.gutter.IntendedRunLineMarkerContributor"/>
     </extensions>
 </idea-plugin>
