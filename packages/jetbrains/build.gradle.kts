@@ -1,3 +1,4 @@
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 
 plugins {
@@ -36,6 +37,19 @@ intellijPlatform {
     pluginConfiguration {
         ideaVersion {
             sinceBuild = "243"
+        }
+    }
+}
+
+// A sandbox WebStorm on the current release, for checking the plugin by eye: ./gradlew runWebStorm -PsandboxProject=/path
+intellijPlatformTesting {
+    runIde {
+        register("runWebStorm") {
+            type = IntelliJPlatformType.WebStorm
+            version = "2026.3.1"
+            task {
+                providers.gradleProperty("sandboxProject").orNull?.let { args(it) }
+            }
         }
     }
 }
