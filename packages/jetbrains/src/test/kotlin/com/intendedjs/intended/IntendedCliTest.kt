@@ -36,6 +36,15 @@ class IntendedCliTest {
     }
 
     @Test
+    fun `root is the folder intended is installed in`() {
+        val root = tmp.root.toPath()
+        installIntended(root, "\"./dist/cli.js\"")
+        val nested = Files.createDirectories(root.resolve("test/unit"))
+        assertEquals(root.toAbsolutePath().normalize(), IntendedCli.root(nested))
+        assertNull(IntendedCli.root(Files.createTempDirectory("no-intended")))
+    }
+
+    @Test
     fun `returns null without an intended package`() {
         assertNull(IntendedCli.find(tmp.root.toPath()))
     }
