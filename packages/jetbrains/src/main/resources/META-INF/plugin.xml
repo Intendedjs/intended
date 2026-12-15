@@ -9,6 +9,8 @@
     <depends>com.intellij.modules.platform</depends>
     <depends>JavaScript</depends>
     <depends>NodeJS</depends>
+    <!-- 2026.2 moved the test runner out of the core platform; 2024.3 still has it in core, where this is skipped. -->
+    <depends optional="true" config-file="intended-testRunner.xml">com.intellij.platform.testRunner</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <configurationType implementation="com.intendedjs.intended.run.IntendedConfigurationType"/>

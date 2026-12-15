@@ -32,6 +32,14 @@ dependencies {
 }
 
 intellijPlatform {
+    // The oldest supported release and the current one, in the IDEs users run Intended in.
+    pluginVerification {
+        ides {
+            create(IntelliJPlatformType.WebStorm, "2024.3")
+            create(IntelliJPlatformType.WebStorm, "2026.3.1")
+            create(IntelliJPlatformType.IntellijIdeaUltimate, "2026.3.1")
+        }
+    }
     // Kotlin with no GUI forms: nothing to instrument, and the task still uses Gradle's deprecated Ant API.
     instrumentCode = false
     pluginConfiguration {
