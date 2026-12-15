@@ -104,7 +104,6 @@ export function teamcity(write: (text: string) => void): TeamcityWriter {
       switch (e.type) {
         case 'run:start':
           write(message('testCount', { count: e.total }))
-          if (e.intendedVersion) write(message('intendedVersion', { version: e.intendedVersion }))
           return
         case 'intent:start': {
           const open = intents.get(e.id)
