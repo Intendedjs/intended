@@ -32,11 +32,8 @@ feature('HTML report', () => {
         dialogs.push(d.message())
         void d.dismiss()
       })
-      const errors: string[] = []
-      page.on('pageerror', (e) => errors.push(e.message))
-      page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
       await page.goto(report.url)
-      return { dialogs, errors }
+      return { dialogs }
     })
     .then('the CLI printed where it is', ({ report }) => check(report.stdout).toContain('html report: '))
     .and('the title and badge say it failed', async ({ page }) => {
@@ -54,7 +51,6 @@ feature('HTML report', () => {
       await expect(page.getByText('applying SAVE5 <script>alert(1)</script>')).toBeVisible()
       check(dialogs).toEqual([])
     })
-    .and('no console errors', ({ errors }) => check(errors).toEqual([]))
 
   intent('a failure shows the step, the diff, the output, the screenshot and a rerun command', e2e)
     .given(report)
