@@ -4,9 +4,10 @@ Run, debug and measure the coverage of [Intended](https://intendedjs.com/) tests
 
 ## Get started
 
-1. In your project, run `npm i -D intended` and `npx intended init` (see [Write your first intent](https://intendedjs.com/getting-started/)).
-2. Open the project folder in VS Code. Your intents appear in the Testing view and in the Intended explorer in the activity bar.
-3. Run, debug or measure coverage from either. A failure shows inline at the failing line and in the Inspector.
+1. Install the extension from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=MikeChau.intended-vscode), or search for "Intended" in the Extensions view.
+2. In your project, run `npm i -D intended` and `npx intended init` (see [Write your first intent](https://intendedjs.com/getting-started/)).
+3. Open the project folder in VS Code. Your intents appear in the Testing view and in the Intended explorer in the activity bar.
+4. Run, debug or measure coverage from either. A failure shows inline at the failing line and in the Inspector.
 
 ## The Intended explorer
 
@@ -19,8 +20,6 @@ The Intended icon in the activity bar opens three views. Runs started there also
 ## Intended Pro
 
 Everything in this extension is free. Intended Pro, coming soon as an update to this same extension, will add paid features on top: run history and flakiness, a trace viewer and AI help. See [intendedjs.com/pro](https://intendedjs.com/pro/).
-
-Once you have a key, run **Intended: Enter License Key…** and paste it, or use the `...` menu of the Features view. The key is checked offline and kept in VS Code's secret storage on this machine. **Intended: License Status** shows who it is licensed to and until when, and **Intended: Remove License Key** removes it.
 
 ## The Testing view
 
