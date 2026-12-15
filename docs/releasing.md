@@ -50,13 +50,9 @@ Keep unsupported migration cases and execution limits documented. Publish 0.x re
 
 ## Publish the site
 
-`intendedjs.com` is static files on Hostinger shared hosting; nothing runs on the server.
+`intendedjs.com` is served by GitHub Pages. Every push to `main` builds the site and publishes it (`.github/workflows/pages.yml`); **Actions › pages › Run workflow** publishes it by hand. Pages provides https and serves `404.html` for missing pages.
 
-1. `pnpm --filter site build` writes the site to `site/dist/`, including the `.htaccess` files from `site/public/`: the site's 404 page, a redirect to `https://intendedjs.com`, and cache headers (pages revalidate on every visit, hashed files under `/_astro/` are cached for a year).
-2. Replace the contents of `public_html` with the contents of `site/dist/`, hidden files included, so pages that were removed disappear too.
-3. Once, in hPanel: turn on SSL for the domain before the first upload, or the redirect to https leads nowhere.
-
-`pnpm --filter site e2e` checks the built site in a browser before you upload it.
+`pnpm --filter site build` writes the same site to `site/dist/` locally, and `pnpm --filter site e2e` checks it in a browser.
 
 ## Publish the VS Code extension
 
