@@ -132,6 +132,43 @@ intent.each([{ amount: 30, left: 70 }])('withdraw $amount')
 
 Each row gets its own id, with a short hash of the row so two identical rows stay distinct. An empty array is a load error.
 
+## Property-based checks
+
+A table lists the cases you thought of. A property states a rule that holds for every input, and a generator searches for the input that breaks it. [fast-check](https://fast-check.dev/) works inside any step, with no adapter:
+
+```sh
+npm i -D fast-check
+```
+
+```ts
+import fc from 'fast-check'
+import { intent, expect } from 'intended'
+import { load, save } from '../src/cart.ts'
+
+const carts = fc.array(fc.record({ sku: fc.string(), qty: fc.nat() }))
+
+intent('any cart survives a save and load', (_, t) =>
+  fc.assert(
+    fc.property(carts, (cart) => expect(load(save(cart))).toEqual(cart)),
+    { seed: Math.floor(t.random() * 2 ** 31) },
+  ))
+```
+
+Seeding fast-check from `t.random()` ties it to `--seed`: the same seed and intent id generate the same inputs, so a failure found in CI replays locally with `intended run --seed <n> --id '...'`. Without `--seed`, every run tries new inputs.
+
+When the rule breaks, fast-check shrinks the input to the smallest one that still fails, and the failure names it. Here `load` drops lines with a quantity of 0 (`intended --seed 7`):
+
+```
+✗ any cart survives a save and load  test/cart.intent.ts:7:1
+  ✗ then any cart survives a save and load
+      Property failed after 40 tests
+      { seed: 370913584, path: "39:1:1:1:1:1", endOnFailure: true }
+      Counterexample: [[{"sku":"","qty":0}]]
+      Shrunk 5 time(s)
+```
+
+fast-check tries 100 inputs by default. A bug that needs a rare input can slip past one run; raise `numRuns` in the options when a property guards something important.
+
 ## Reuse
 
 A step is a value. Its argument type is the context it requires.
