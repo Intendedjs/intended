@@ -1,0 +1,41 @@
+import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+
+plugins {
+    id("org.jetbrains.kotlin.jvm") version "2.5.0"
+    id("org.jetbrains.intellij.platform") version "2.20.1"
+}
+
+group = "com.intendedjs"
+version = "0.1.0"
+
+kotlin {
+    jvmToolchain(21)
+}
+
+repositories {
+    mavenCentral()
+    intellijPlatform {
+        defaultRepositories()
+    }
+}
+
+dependencies {
+    intellijPlatform {
+        intellijIdeaUltimate("2024.3")
+        bundledPlugin("JavaScript")
+        bundledPlugin("NodeJS")
+        testFramework(TestFrameworkType.Platform)
+    }
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.opentest4j:opentest4j:1.3.0")
+}
+
+intellijPlatform {
+    // Kotlin with no GUI forms: nothing to instrument, and the task still uses Gradle's deprecated Ant API.
+    instrumentCode = false
+    pluginConfiguration {
+        ideaVersion {
+            sinceBuild = "243"
+        }
+    }
+}
