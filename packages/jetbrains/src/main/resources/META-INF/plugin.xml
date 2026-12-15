@@ -1,0 +1,16 @@
+<idea-plugin>
+    <id>com.intendedjs.intended</id>
+    <name>Intended</name>
+    <vendor url="https://intendedjs.com">Intended</vendor>
+    <description><![CDATA[
+    Run and debug <a href="https://intendedjs.com/">Intended</a> tests from the editor, with a test tree that goes down to each given, when and then step.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>JavaScript</depends>
+    <depends>NodeJS</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <configurationType implementation="com.intendedjs.intended.run.IntendedConfigurationType"/>
+    </extensions>
+</idea-plugin>
