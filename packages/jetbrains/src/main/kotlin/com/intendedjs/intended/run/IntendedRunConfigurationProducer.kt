@@ -21,13 +21,7 @@ class IntendedRunConfigurationProducer : LazyRunConfigurationProducer<IntendedRu
         val file = element.containingFile ?: return null
         val root = file.virtualFile?.parent?.toNioPath()?.let(IntendedCli::root) ?: return null
         if (element is PsiFile) return PsiTreeUtil.firstChild(file)?.let { IntentPsi.targetAt(it, root) }?.let { root to it }
-        // Walk up from the clicked leaf to the nearest intent or feature call that has a target.
-        var leaf: PsiElement? = PsiTreeUtil.getDeepestFirst(element)
-        while (leaf != null && leaf != file) {
-            IntentPsi.targetAt(leaf, root)?.let { return root to it }
-            leaf = PsiTreeUtil.prevLeaf(leaf)
-        }
-        return null
+        return IntentPsi.enclosingTarget(element, root)?.let { root to it }
     }
 
     override fun setupConfigurationFromContext(configuration: IntendedRunConfiguration, context: ConfigurationContext, sourceElement: Ref<PsiElement>): Boolean {
