@@ -51,6 +51,5 @@ class IntendedRunConfiguration(project: Project, factory: ConfigurationFactory, 
         if (o.scope == Scope.IDS && o.ids.isEmpty()) throw RuntimeConfigurationError("Add at least one intent ID.")
     }
 
-    // Running arrives with the test tree.
-    override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState? = null
+    override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState = IntendedRunState(environment, this, runOptions)
 }
