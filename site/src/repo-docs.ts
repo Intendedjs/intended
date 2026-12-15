@@ -18,6 +18,7 @@ export const PAGES: Record<string, string> = {
   'docs/cli.md': 'cli',
   'docs/agents.md': 'agents',
   'packages/vscode/README.md': 'vscode',
+  'packages/jetbrains/README.md': 'jetbrains',
   'packages/codemod/README.md': 'migrating',
   'packages/playwright/README.md': 'packages/playwright',
   'packages/http/README.md': 'packages/http',
@@ -36,10 +37,11 @@ export const PAGES: Record<string, string> = {
 const ALIASES: Record<string, string> = { 'docs/index.md': '', 'docs/adr': 'decisions', 'docs/README.md': '' }
 
 /** Where a link in `file` should point on the site: a page, or the file on GitHub. External links stay as they are. */
-export function siteHref(file: string, href: string): string {
+export function siteHref(file: string, href: string, image = false): string {
   if (/^([a-z]+:|#|\/)/i.test(href)) return href
   const [path = '', hash = ''] = href.split(/(?=#)/)
   const target = normalize(join(dirname(file), path)).split('\\').join('/').replace(/\/$/, '')
+  if (image) return `https://raw.githubusercontent.com/intendedjs/intended/main/${target}${hash}`
   const slug = PAGES[target] ?? ALIASES[target]
   if (slug !== undefined) return `/${slug}${slug ? '/' : ''}${hash}`
   // Anything else in the repository (source, the roadmap, a folder) opens on GitHub.
@@ -52,7 +54,7 @@ export function toPage(file: string, source: string): { title: string; descripti
   const at = lines.findIndex((l) => /^# /.test(l))
   if (at === -1) throw new Error(`${file} has no "# " title`)
   const title = lines[at]!.slice(2).trim()
-  const body = lines.slice(at + 1).join('\n').replace(/(!?\[[^\]]*\]\()([^)\s]+)(\))/g, (_m, open: string, href: string, close: string) => open + siteHref(file, href) + close)
+  const body = lines.slice(at + 1).join('\n').replace(/(!?\[[^\]]*\]\()([^)\s]+)(\))/g, (_m, open: string, href: string, close: string) => open + siteHref(file, href, open.startsWith('!')) + close)
   const first = body.split(/\n\s*\n/).map((p) => p.trim()).find((p) => p && !/^(#|```|\||-|\*|>|<)/.test(p))
   const description = first
     ?.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
