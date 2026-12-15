@@ -149,6 +149,12 @@ The [codemod](../packages/codemod/README.md) rewrites Jest, Vitest, Mocha and `n
 
 The current benchmark runs 154 of Radashi's 158 files (780 tests), 52 of ts-pattern's 53 test files (463 tests), and one of Pathe's two files (343 tests). Radashi still needs a stand-in for its dynamic Vite alias. ts-pattern's `wildcards` and one Pathe table repeat titles, which Intended rejects; the benchmark skips `wildcards` and numbers Pathe's rows by hand. The [real-project proof](real-project-migrations.md) also runs selected Cosmiconfig and Autosteer suites with module mocks, listing every manual step and checking original and converted test counts.
 
+## Examples and properties
+
+Intended tests are examples: each intent pins down one thing you meant to happen, such as a pro user's cart showing a $4.80 discount. Property-based tools work the other way round. They generate inputs or user actions and check rules that must always hold, such as "saving and loading returns the same cart" or "no page ever returns a 500", which finds the cases nobody thought to write down. Bombadil applies that idea to browser UIs.
+
+The two answer different questions, so use both. Write intents for the behavior you intend, and add properties where the input space is too big to list. [fast-check runs inside any step](writing-intents.md#property-based-checks), seeded by `--seed` so a failure replays exactly.
+
 ## When not to switch
 
 Intended is a good fit for Node code: libraries, services, APIs and browser flows through Playwright. Stay where you are, or move only part of a suite, if:
