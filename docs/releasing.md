@@ -69,6 +69,8 @@ The plugin needs `intended` 0.1.2 or newer on npm (it runs `--reporter teamcity`
 
 1. Raise `version` in `packages/jetbrains/build.gradle.kts` and update `<change-notes>` in `plugin.xml`.
 2. In `packages/jetbrains`: `./gradlew test verifyPlugin`.
-3. `JETBRAINS_MARKETPLACE_TOKEN=<token> ./gradlew publishPlugin` uploads `build/distributions/intended-jetbrains-<version>.zip` to the [JetBrains Marketplace](https://plugins.jetbrains.com). Create the token under your profile › My Tokens on plugins.jetbrains.com. An update can wait for JetBrains review before it goes live.
+3. Merge to `main`, then tag that commit `jetbrains-v<version>` and push the tag (`git tag jetbrains-v0.1.1 && git push origin jetbrains-v0.1.1`). `.github/workflows/jetbrains.yml` checks the tag matches the version, runs the tests and the verifier, and uploads `build/distributions/intended-jetbrains-<version>.zip` to the [JetBrains Marketplace](https://plugins.jetbrains.com). An update can wait for JetBrains review before it goes live.
+
+The workflow reads the `JETBRAINS_MARKETPLACE_TOKEN` secret of the `jetbrains-marketplace` environment (Settings › Environments). Create the token under your profile › My Tokens on plugins.jetbrains.com. To publish from your machine instead: `JETBRAINS_MARKETPLACE_TOKEN=<token> ./gradlew publishPlugin` in `packages/jetbrains`.
 
 The first version was uploaded by hand; `publishPlugin` only updates a plugin that already exists.
