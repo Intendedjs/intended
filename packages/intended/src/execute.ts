@@ -80,6 +80,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
   running.add(handle)
 
   const cleanups: Array<(outcome: { status: Status }) => unknown> = []
+  const afterSteps: Array<Parameters<Tools['afterStep']>[0]> = []
   const artifacts: Artifact[] = []
   const metrics: Record<string, number> = Object.create(null)
   let active = true
@@ -114,6 +115,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
       metrics[name] = value
     },
     cleanup: (fn) => void cleanups.push(fn),
+    afterStep: (check) => void afterSteps.push(check),
     attach: (name, path, contentType) => void artifacts.push({ name, path, ...(contentType ? { contentType } : {}) }),
     get mock() {
       // Loaded on first use only: most intents never mock.
@@ -149,9 +151,18 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
     if (blocked || controller.signal.aborted) {
       stepStatus = 'blocked'
     } else {
+      const checks = afterSteps.slice()
       try {
-        const value = await assertionScope.run(counted, () => runStep(opts.debug ? { ...s, timeout: undefined } : s, ctx, tools, controller))
-        if (s.catching) {
+        const { value, caught } = await assertionScope.run(counted, () => runStep(opts.debug ? { ...s, timeout: undefined } : s, ctx, tools, controller, async (status) => {
+          for (const check of checks) {
+            try {
+              await check({ index, kind: s.kind, title: s.title, status })
+            } catch (err) {
+              if (status === 'passed') throw err
+            }
+          }
+        }))
+        if (s.catching && !caught) {
           stepStatus = 'failed'
           stepError = { message: `expected "${s.title}" to throw, but it returned ${short(value)}` }
         } else if (s.kind !== 'then' && isPlainObject(value)) {
@@ -160,8 +171,6 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
       } catch (err) {
         if (controller.signal.reason === SKIP) {
           stepStatus = 'skipped'
-        } else if (s.catching && !controller.signal.aborted) {
-          ctx = merge(ctx, { error: err }, cleanups, mark)
         } else {
           const reason = controller.signal.aborted ? controller.signal.reason : err
           stepStatus = reason instanceof TimeoutError ? 'timeout' : 'failed'
@@ -247,7 +256,7 @@ function merge(ctx: Record<string, unknown>, value: Record<string, unknown>, cle
   return Object.freeze({ ...ctx, ...value })
 }
 
-async function runStep(s: StepDef, ctx: Record<string, unknown>, t: Tools, controller: AbortController): Promise<unknown> {
+async function runStep(s: StepDef, ctx: Record<string, unknown>, t: Tools, controller: AbortController, after: (status: Status) => Promise<void>): Promise<{ value: unknown; caught: boolean }> {
   const work = Promise.resolve().then(() => s.run(ctx, t))
   work.catch(() => {}) // a late rejection after abort must not surface as unhandled
   const aborted = new Promise<never>((_, reject) => {
@@ -258,7 +267,33 @@ async function runStep(s: StepDef, ctx: Record<string, unknown>, t: Tools, contr
   let stepTimer: NodeJS.Timeout | undefined
   if (s.timeout) stepTimer = realSetTimeout(() => controller.abort(new TimeoutError(`step "${s.title}" timed out after ${s.timeout}ms`)), s.timeout)
   try {
-    return await Promise.race([work, aborted])
+    let value: unknown
+    let caught = false
+    let failed = false
+    let error: unknown
+    let status: Status = 'passed'
+    try {
+      value = await Promise.race([work, aborted])
+      if (s.catching) status = 'failed'
+    } catch (err) {
+      if (s.catching && !controller.signal.aborted) {
+        value = { error: err }
+        caught = true
+      } else {
+        failed = true
+        error = controller.signal.aborted ? controller.signal.reason : err
+        status = error === SKIP ? 'skipped' : error instanceof TimeoutError ? 'timeout' : 'failed'
+      }
+    }
+    if (status !== 'skipped') {
+      try {
+        await Promise.race([Promise.resolve().then(() => after(status)), aborted])
+      } catch (err) {
+        if (status === 'passed') throw err
+      }
+    }
+    if (failed) throw error
+    return { value, caught }
   } finally {
     realClearTimeout(stepTimer)
   }
