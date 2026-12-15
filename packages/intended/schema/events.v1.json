@@ -187,6 +187,15 @@
         "attempt": {
           "type": "integer",
           "minimum": 1
+        },
+        "loc": {
+          "type": "string"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
@@ -251,6 +260,9 @@
         },
         "error": {
           "$ref": "#/$defs/error"
+        },
+        "loc": {
+          "type": "string"
         }
       }
     },

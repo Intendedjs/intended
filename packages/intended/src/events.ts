@@ -76,7 +76,19 @@ export type RunEvent =
       /** `process.platform-process.arch`, such as `linux-x64`. */
       platform?: string
     }
-  | { v: 1; type: 'intent:start'; id: string; title: string; file: string; worker: number; attempt: number }
+  | {
+      v: 1
+      type: 'intent:start'
+      id: string
+      title: string
+      file: string
+      worker: number
+      attempt: number
+      /** Where the intent is declared, `file:line:column`. */
+      loc?: string
+      /** Enclosing `feature()` titles, outermost first; absent outside any feature. */
+      features?: string[]
+    }
   | {
       v: 1
       type: 'step:end'
@@ -88,6 +100,8 @@ export type RunEvent =
       status: Status
       durationMs: number
       attempt: number
+      /** Where the step is declared, `file:line:column`, when known. */
+      loc?: string
       error?: ErrorInfo
     }
   | {

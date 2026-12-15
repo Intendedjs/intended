@@ -67,7 +67,7 @@ export function rerunCommand(id: string): string {
 export async function executeIntent(def: IntentDef, opts: ExecOptions, running: Set<Running>): Promise<{ status: Status; durationMs: number; error?: ErrorInfo; artifacts: Artifact[]; metrics?: Record<string, number>; context?: unknown; retries?: number }> {
   const started = performance.now()
   const { emit, attempt } = opts
-  emit({ type: 'intent:start', id: def.id, title: def.title, file: def.file, worker: opts.worker.index, attempt })
+  emit({ type: 'intent:start', id: def.id, title: def.title, file: def.file, worker: opts.worker.index, attempt, ...(def.loc ? { loc: def.loc } : {}), ...(def.features.length ? { features: def.features } : {}) })
 
   if (def.mode === 'skip' || def.mode === 'todo') {
     return { status: def.mode === 'skip' ? 'skipped' : 'todo', durationMs: 0, artifacts: [] }
@@ -190,6 +190,7 @@ export async function executeIntent(def: IntentDef, opts: ExecOptions, running: 
       status: stepStatus,
       durationMs: Math.round(performance.now() - t0),
       attempt,
+      ...(s.loc ? { loc: s.loc } : {}),
       ...(stepError ? { error: stepError } : {}),
     })
   }
