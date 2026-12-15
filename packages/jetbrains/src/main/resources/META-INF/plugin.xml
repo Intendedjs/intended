@@ -3,8 +3,20 @@
     <name>Intended</name>
     <vendor url="https://intendedjs.com">Intended</vendor>
     <description><![CDATA[
-    Run and debug <a href="https://intendedjs.com/">Intended</a> tests from the editor, with a test tree that goes down to each given, when and then step.
+    <p>Run and debug <a href="https://intendedjs.com/">Intended</a> tests from the editor, with a test tree that goes down to each given, when and then step.</p>
+    <ul>
+      <li><b>Gutter icons</b> next to every <code>intent(...)</code> and <code>feature(...)</code>, showing the last result. The first line runs the whole file.</li>
+      <li><b>Every step in the tree</b>: a failure marks the exact step that failed, with an expected/actual diff and a clickable stack.</li>
+      <li><b>Rerun Failed Tests</b> reruns only the intents that failed, by their exact IDs.</li>
+      <li><b>Debugging</b> one intent at a time with timeouts off, so a breakpoint in a step never times out.</li>
+      <li><b>Run configurations</b> for all intents, one file or a list of intent IDs.</li>
+    </ul>
+    <p>Requires <code>intended</code> 0.1.2 or newer in the project (<code>npm i -D intended</code>) and Node.js 22.18 or newer.</p>
     ]]></description>
+
+    <change-notes><![CDATA[
+    <p>0.1.0: first release. Gutter run icons, a step-level test tree, navigation, Rerun Failed Tests, debugging and run configurations.</p>
+    ]]></change-notes>
 
     <depends>com.intellij.modules.platform</depends>
     <depends>JavaScript</depends>

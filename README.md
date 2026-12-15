@@ -175,6 +175,10 @@ Useful flags: `--grep`, `--tag`, `--id`, `--shard 2/4`, `--isolation file|intent
 
 The [Intended extension](packages/vscode) puts intents in VS Code's Testing view, down to each `given`, `when` and `then` step. It shows failures inline at the failing line, with a diff. Debugging stops at breakpoints inside steps, with timeouts off. Coverage is drawn in the editor. Continuous run reruns the intents a save affects.
 
+## JetBrains IDEs
+
+The [Intended plugin](packages/jetbrains) for WebStorm, IntelliJ IDEA Ultimate and the other JetBrains IDEs adds a run icon next to each intent and feature, a test tree down to each step, Rerun Failed Tests and debugging with timeouts off.
+
 ## For AI agents
 
 - `intended list --json` shows what is covered without running anything.
@@ -256,6 +260,7 @@ Read them with care: one machine, cold CLI runs, not watch-mode reruns, where Vi
 | [`@intendedjs/http`](packages/http) | Typed HTTP client and `api()` step |
 | [`@intendedjs/codemod`](packages/codemod) | Convert `describe`/`it` suites |
 | [Intended for VS Code](packages/vscode) | Testing view, inline failures, debugging, coverage |
+| [Intended for JetBrains IDEs](packages/jetbrains) | Gutter run icons, step-level test tree, debugging |
 
 ## Docs
 
