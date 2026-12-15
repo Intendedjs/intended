@@ -1,0 +1,33 @@
+name: jetbrains
+# Publishes the JetBrains plugin when a tag like jetbrains-v0.1.1 is pushed. The tag must match the plugin's version.
+on:
+  push:
+    tags: ['jetbrains-v*']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: jetbrains-marketplace
+    defaults:
+      run:
+        working-directory: packages/jetbrains
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Tag matches the plugin version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)
+          if [ "jetbrains-v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in build.gradle.kts"
+            exit 1
+          fi
+      - run: ./gradlew test verifyPlugin
+      # Only this step sees the token.
+      - run: ./gradlew publishPlugin
+        env:
+          JETBRAINS_MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
