@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Broken image</title><link rel="icon" href="data:,"></head>
+<body>
+<button onclick="const img = new Image()
+img.onerror = () => document.body.dataset.done = 'yes'
+img.src = '/missing.png'
+document.body.append(img)">Trigger</button>
+</body>
+</html>
