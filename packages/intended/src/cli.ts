@@ -51,7 +51,7 @@ Execution
   --pass-with-no-intents  exit 0 when nothing matches
 
 Output
-  --reporter <name[=file]>  tree | compact | ndjson | junit | html[=dir] (repeatable)
+  --reporter <name[=file]>  tree | compact | ndjson | junit | teamcity | html[=dir] (repeatable)
   --output <file>           destination for ndjson/junit without =file
   --json                    (list) print the intent tree as JSON
   --config <file>           config file (default: intended.config.ts)
@@ -215,7 +215,7 @@ function runFlags(v: Values): Partial<RunOptions> {
 }
 
 /** Reporters that produce one machine-readable document: `--output` applies to them, and without it they own stdout. */
-const MACHINE = new Set(['ndjson', 'junit'])
+const MACHINE = new Set(['ndjson', 'junit', 'teamcity'])
 
 function makeReporters(v: Values): Reporter[] {
   const tty = !!process.stdout.isTTY && !process.env.CI
@@ -255,7 +255,7 @@ function reportCoverage(coverage: Coverage, root: string, v: Values, exitCode: n
   return exitCode
 }
 
-/** Where text for people goes: stdout, unless a machine-readable reporter (ndjson, junit) owns it. */
+/** Where text for people goes: stdout, unless a machine-readable reporter (ndjson, junit, teamcity) owns it. */
 function humanOut(v: Values): NodeJS.WriteStream {
   return (v.reporter ?? []).some((spec) => MACHINE.has(spec) && !v.output) ? process.stderr : process.stdout
 }
