@@ -21,7 +21,12 @@ class IntendedSettingsEditor(project: Project) : SettingsEditor<IntendedRunConfi
     }
     private val interpreter = NodeJsInterpreterField(project, false)
     private val scope = ComboBox(Scope.entries.toTypedArray()).apply {
-        renderer = SimpleListCellRenderer.create("") { it.label }
+        // Not toString(): the settings serializer writes enums with it.
+        renderer = object : SimpleListCellRenderer<Scope>() {
+            override fun customize(list: javax.swing.JList<out Scope>, value: Scope?, index: Int, selected: Boolean, hasFocus: Boolean) {
+                text = value?.label.orEmpty()
+            }
+        }
         addActionListener { syncFields() }
     }
     private val file = JBTextField()
