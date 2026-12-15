@@ -14,6 +14,8 @@ export const cases = [
   { title: 'a missing stylesheet', file: 'missing-stylesheet.html' },
   { title: 'third-party network problems by default', file: 'third-party.html' },
   { title: 'third-party network problems with thirdParty', file: 'third-party.html', options: { checks: { thirdParty: true } }, lines: [/500 GET http:\/\/localhost:\d+\/api\/500/, /broken image: http:\/\/localhost:\d+\/missing\.png \(404\)/] },
+  // Chromium logs the blocked request as a console error on the page; the network rules decide instead.
+  { title: 'a third-party CORS failure by default', file: 'cors.html' },
   { title: 'an own 404 by default', file: 'client-error.html' },
   { title: 'an own 404 with status4xx', file: 'client-error.html', options: { checks: { status4xx: true } }, lines: [/404 GET http:\/\/127\.0\.0\.1:\d+\/api\/404/] },
   { title: 'a third-party exception by default', file: 'third-party-script.html' },

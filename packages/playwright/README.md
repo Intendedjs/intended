@@ -33,7 +33,7 @@ intent('the home page loads', { tags: ['e2e'] })
 | Other 4xx responses from the page's own origin | ignored | `status4xx: true` |
 | Third-party errors, responses and failed requests | ignored | `thirdParty: true` |
 
-Origin is compared with the main page's URL when the request starts. Main-frame navigations count as own origin, including the first navigation from `about:blank`. Two `file:` URLs are also own origin. Console errors use their script location, exceptions use their top stack frame, and an unknown source counts as own origin. Browser-generated "Failed to load resource" console messages are judged by the network rules, so a missing favicon is ignored by default. Requests the browser cancels because the page navigated away (`net::ERR_ABORTED`) never count.
+Origin is compared with the main page's URL when the request starts. Main-frame navigations count as own origin, including the first navigation from `about:blank`. Two `file:` URLs are also own origin. Console errors use their script location, exceptions use their top stack frame, and an unknown or opaque source (such as `webpack-internal://`) counts as own origin. Browser-generated "Failed to load resource" and CORS console messages are judged by the network rules, so a missing favicon or a blocked third-party request is ignored by default. Requests the browser cancels because the page navigated away (`net::ERR_ABORTED`) never count.
 
 Use `checks: false` to switch the checks off for an intent:
 

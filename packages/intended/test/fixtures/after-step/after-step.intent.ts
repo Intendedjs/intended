@@ -59,3 +59,10 @@ intent('checks reset between attempts')
     t.cleanup(() => console.log(`attempt:${t.attempt}:calls:${calls.length}`))
   })
   .then('passes on retry', (_, t) => expect(t.attempt).toBe(2))
+
+intent('a failing check still disposes what the step returned')
+  .given('a throwing check', (_, t) => {
+    t.afterStep(() => { throw new Error('page broke') })
+  })
+  .when('opening a resource', () => ({ resource: { [Symbol.dispose]: () => console.log('disposed') } }))
+  .then('blocked', () => {})
