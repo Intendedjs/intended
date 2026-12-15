@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { intent, expect, feature } from 'intended'
-import { aProject, cli, normalize } from './helpers.ts'
+import { aProject, cli, finalEnd, normalize, runEvents, stepsOf } from './helpers.ts'
 
 const GOLDEN = fileURLToPath(new URL('./golden/', import.meta.url))
 
@@ -46,6 +46,40 @@ feature('Compact reporter', () => {
     .given(aProject('basic'))
     .when('running with FORCE_COLOR', async ({ dir }) => ({ out: await cli(dir, ['--reporter', 'compact', '--grep', 'withdrawing'], { FORCE_COLOR: '1', NO_COLOR: '' }) }))
     .then('ANSI codes are present', ({ out }) => expect(out.stdout).toContain('\x1b[31m'))
+})
+
+feature('Event locations', () => {
+  const LOC = /^[\w./-]+\.intent\.ts:\d+:\d+$/
+  const line = (loc: string | undefined) => Number(loc?.split(':')[1])
+
+  intent('intent:start carries the intent location and its features')
+    .given(aProject('basic'))
+    .when('running with the ndjson reporter', async ({ dir }) => ({ run: await runEvents(dir) }))
+    .then('every intent:start has the loc of its intent:end', ({ run }) => {
+      const starts = run.events.filter((e) => e.type === 'intent:start')
+      expect(starts.length).toBeGreaterThan(0)
+      for (const s of starts) {
+        expect(s.loc).toMatch(LOC)
+        expect(s.loc).toBe(finalEnd(run.events, s.title).loc)
+      }
+    })
+    .and('an intent inside a feature lists its features', ({ run }) => {
+      const start = run.events.find((e) => e.type === 'intent:start' && e.title === 'a statement lists the balance')
+      expect(start).toMatchObject({ features: ['Statements'] })
+    })
+    .and('an intent outside any feature has no features key', ({ run }) => {
+      const start = run.events.find((e) => e.type === 'intent:start' && e.title === 'withdrawing cash')
+      expect(start && 'features' in start).toBe(false)
+    })
+
+  intent('step:end carries the step location')
+    .given(aProject('basic'))
+    .when('running with the ndjson reporter', async ({ dir }) => ({ run: await runEvents(dir) }))
+    .then('each step points at its own line', ({ run }) => {
+      const steps = stepsOf(run.events, 'withdrawing cash')
+      for (const s of steps) expect(s.loc).toMatch(LOC)
+      expect(steps.map((s) => line(s.loc))).toEqual([16, 17, 18, 19])
+    })
 })
 
 feature('File outputs', () => {
