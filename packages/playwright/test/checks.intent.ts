@@ -1,5 +1,5 @@
 import { intent, expect } from 'intended'
-import { judge, sameOrigin, type ChecksOption, type Problem } from '../src/checks.ts'
+import { judge, sameOrigin, withPage, type ChecksOption, type Problem } from '../src/checks.ts'
 
 const pageUrl = 'http://127.0.0.1:4000/cart'
 const own = 'http://127.0.0.1:4000'
@@ -80,3 +80,17 @@ intent('sameOrigin compares valid origins and handles file and blank pages')
     expect(sameOrigin('data:text/plain,a', 'file:///tmp/a.html')).toBe(false)
     expect(sameOrigin('invalid', pageUrl)).toBe(false)
   })
+
+const pageCases: { title: string; problem: Problem; page?: string; line: string; expected: string }[] = [
+  { title: 'console lines name their page', problem: { kind: 'console', text: 'own bug' }, line: 'console error: own bug', expected: `console error: own bug (on ${pageUrl})` },
+  { title: 'navigation response lines already name their page', problem: response(`${own}/next`, 500, false, true), line: `500 POST ${own}/next`, expected: `500 POST ${own}/next` },
+  { title: 'navigation request failures already name their page', problem: failed(`${own}/next`, false, true), line: `failed request: GET ${own}/next (net::ERR_FAILED)`, expected: `failed request: GET ${own}/next (net::ERR_FAILED)` },
+  { title: 'non-navigation response lines name their page', problem: response(`${own}/api/orders`, 500), line: `500 POST ${own}/api/orders`, expected: `500 POST ${own}/api/orders (on ${pageUrl})` },
+  { title: 'about:blank adds no page suffix', problem: { kind: 'console', text: 'own bug' }, page: 'about:blank', line: 'console error: own bug', expected: 'console error: own bug' },
+  { title: 'an empty page adds no page suffix', problem: { kind: 'console', text: 'own bug' }, page: '', line: 'console error: own bug', expected: 'console error: own bug' },
+]
+
+for (const { title, problem, page = pageUrl, line, expected } of pageCases) {
+  intent(title)
+    .then('the line has the expected page suffix', () => expect(withPage(line, problem, page)).toBe(expected))
+}

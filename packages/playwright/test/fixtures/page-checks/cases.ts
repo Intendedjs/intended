@@ -1,6 +1,6 @@
 export const cases = [
   { title: 'an own exception', file: 'throws.html', lines: [/exception: own bug/] },
-  { title: 'an own console error', file: 'console.html', lines: [/console error: own bug/] },
+  { title: 'an own console error', file: 'console.html', lines: [/console error: own bug \(on http:\/\/127\.0\.0\.1:\d+\/console\.html\)/] },
   { title: 'an own server error', file: 'server-error.html', lines: [/500 POST http:\/\/127\.0\.0\.1:\d+\/api\/500/] },
   { title: 'an own broken image', file: 'broken-image.html', lines: [/broken image: http:\/\/127\.0\.0\.1:\d+\/missing\.png \(404\)/] },
   { title: 'checks false permits an exception', file: 'throws.html', options: { checks: false } },

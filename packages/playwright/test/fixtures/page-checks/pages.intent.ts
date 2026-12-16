@@ -39,3 +39,13 @@ intent('a first navigation 500 fails', { tags: ['e2e'] })
   .and(browser())
   .when('opening the page', ({ page, server }) => page.goto(`${server.url}/api/500`))
   .then('blocked', () => {})
+
+intent('one step visits several pages', { tags: ['e2e'] })
+  .given(server)
+  .and(browser())
+  .when('visiting pages', async ({ page, server }) => {
+    await page.goto(`${server.url}/console.html?first`)
+    await click(page)
+    await page.goto(`${server.url}/console.html?second`)
+  })
+  .then('blocked', () => {})

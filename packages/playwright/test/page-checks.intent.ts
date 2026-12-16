@@ -60,7 +60,7 @@ intent('page check evidence includes network problems and allowed errors', e2e)
       ['an own server error', /500 POST http:\/\/127\.0\.0\.1:\d+\/api\/500/],
       ['an own broken image', /broken image: http:\/\/127\.0\.0\.1:\d+\/missing\.png \(404\)/],
       ['a failed then drains page errors', /console error: own bug/],
-      ['allowed problems stay in evidence', /console error: own bug \(allowed\)/],
+      ['allowed problems stay in evidence', /console error: own bug \(on http:\/\/127\.0\.0\.1:\d+\/console\.html\) \(allowed\)/],
     ] as const) {
       const end = finalEnd(pageChecks.events, title)
       const artifact = end.artifacts.find((a) => a.name === 'console-errors')
@@ -70,4 +70,12 @@ intent('page check evidence includes network problems and allowed errors', e2e)
     const steps = stepsOf(pageChecks.events, 'allowed problems stay in evidence')
     expect(steps[3]?.status).toBe('passed')
     expect(steps[4]?.error?.message).toBe('deliberate failure')
+  })
+
+intent('page checks name the failing page when one step visits several pages', e2e)
+  .given(pageChecks)
+  .then('the failure names the page that logged the error, not the last one', ({ pageChecks }) => {
+    const steps = stepsOf(pageChecks.events, 'one step visits several pages')
+    expect(steps.map((s) => s.status)).toEqual(['passed', 'passed', 'failed', 'blocked'])
+    expect(steps[2]?.error?.message).toMatch(/console error: own bug \(on http:\/\/127\.0\.0\.1:\d+\/console\.html\?first\)$/)
   })

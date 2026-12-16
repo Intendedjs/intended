@@ -6,6 +6,12 @@ export type Problem =
   | { kind: 'response'; method: string; url: string; status: number; image: boolean; navigation: boolean }
   | { kind: 'requestfailed'; method: string; url: string; failure: string; image: boolean; navigation: boolean }
 
+export function withPage(line: string, problem: Problem, pageUrl: string): string {
+  if (!pageUrl || pageUrl === 'about:blank') return line
+  if ((problem.kind === 'response' || problem.kind === 'requestfailed') && problem.navigation) return line
+  return `${line} (on ${pageUrl})`
+}
+
 export function sameOrigin(a: string, b: string): boolean {
   try {
     const left = new URL(a)

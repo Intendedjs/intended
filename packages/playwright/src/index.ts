@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type LaunchOptions, type Page, type Request } from '@playwright/test'
 import { artifactPath, defineEnvironment, registerInternalDir, step, type Status, type Step, type Tools } from 'intended'
-import { judge, matchesAllow, type ChecksOption, type Problem } from './checks.ts'
+import { judge, matchesAllow, withPage, type ChecksOption, type Problem } from './checks.ts'
 import { tracePolicy, type TraceMode } from './tracing.ts'
 
 export { expect } from '@playwright/test'
@@ -53,7 +53,7 @@ export function browser(options: BrowserOptions = {}): Step<{}, Promise<BrowserC
       pending.push({ problem, pageUrl })
       const text = problem.kind === 'console' ? problem.text : problem.kind === 'exception' ? problem.message : problem.url
       const line = judge(problem, pageUrl, { status4xx: true, thirdParty: true }, []) ?? `console error: ${text}`
-      consoleErrors.push(line + (matchesAllow(text, allow) ? ' (allowed)' : ''))
+      consoleErrors.push(withPage(line, problem, pageUrl) + (matchesAllow(text, allow) ? ' (allowed)' : ''))
     }
     const requestInfo = (request: Request) => ({
       method: request.method(),
@@ -81,7 +81,10 @@ export function browser(options: BrowserOptions = {}): Step<{}, Promise<BrowserC
     t.afterStep(({ status }) => {
       const problems = pending.splice(0)
       if (status !== 'passed') return
-      const lines = problems.map(({ problem, pageUrl }) => judge(problem, pageUrl, checks, allow)).filter((line) => line !== null)
+      const lines = problems.map(({ problem, pageUrl }) => {
+        const line = judge(problem, pageUrl, checks, allow)
+        return line === null ? null : withPage(line, problem, pageUrl)
+      }).filter((line) => line !== null)
       if (lines.length) throw new Error(`page errors during this step:\n  ${lines.join('\n  ')}`)
     })
     t.cleanup(async ({ status }) => {
