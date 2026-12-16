@@ -1,6 +1,6 @@
 {
   "name": "intended",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Given/when/then tests with typed context, safe parallelism and agent-native output.",
   "keywords": [
     "test",

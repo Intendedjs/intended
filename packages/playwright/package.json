@@ -1,6 +1,6 @@
 {
   "name": "@intendedjs/playwright",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Playwright for Intended: a browser per worker, a fresh context per intent, traces and accessibility snapshots on failure.",
   "keywords": [
     "intended",
@@ -44,7 +44,7 @@
     "e2e": "intended --tag e2e"
   },
   "peerDependencies": {
-    "intended": "^0.1.0"
+    "intended": "^0.1.3"
   },
   "dependencies": {
     "@playwright/test": "^1.65.2"
