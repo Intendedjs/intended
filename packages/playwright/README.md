@@ -54,13 +54,13 @@ Use `allow` for known noise. A string matches anywhere in console text, an excep
 browser({ allow: ['ResizeObserver', /\/known-missing\.png$/] })
 ```
 
-A failure lists each problem on its own line:
+A failure lists each problem on its own line. Each line names the page with `(on <url>)`, except main-frame navigations and empty or `about:blank` page URLs:
 
 ```text
 page errors during this step:
-  console error: TypeError: total is undefined
-  500 POST https://shop.test/api/orders
-  broken image: https://shop.test/img/logo.png (404)
+  console error: TypeError: total is undefined (on https://shop.test/cart)
+  500 POST https://shop.test/api/orders (on https://shop.test/cart)
+  broken image: https://shop.test/img/logo.png (404) (on https://shop.test/cart)
 ```
 
 On failure, `console-errors.txt` includes all collected problems, including network problems and entries marked `(allowed)`. Problems from an already-failed step stay in the evidence and are cleared before the next step. Problems after the last step only appear in evidence when the intent fails; they do not change its result. End with a step that waits for the relevant page activity if you need to check it.
