@@ -171,7 +171,7 @@ These are reported as TODOs today (full list in `packages/codemod/README.md`):
 - [x] Publish 0.1.0 of all five packages to npm (tag `v0.1.0`).
 - [x] Publish `intended` 0.1.1 (tag `v0.1.1`): TypeScript files with import/export load under `"type": "commonjs"`, which `npm init -y` writes (0.1.0 fails on a fresh npm project).
 - [x] Publish `intended` 0.1.2 (tag `v0.1.2`): `--reporter teamcity` for the JetBrains plugin and TeamCity CI, and rerun commands that keep the run's `--seed`.
-- [ ] Publish `intended` 0.1.3 (tag `v0.1.3`) and `@intendedjs/playwright` 0.2.0: `t.afterStep`, and browser steps fail on page errors, own-origin 5xx and broken images (`checks`, `allow`). Publish `intended` first; `@intendedjs/playwright` peer-depends on `^0.1.3`.
+- [x] Publish `intended` 0.1.3 (tag `v0.1.3`) and `@intendedjs/playwright` 0.2.0: `t.afterStep`, and browser steps fail on page errors, own-origin 5xx and broken images (`checks`, `allow`). Publish `intended` first; `@intendedjs/playwright` peer-depends on `^0.1.3`.
 - [ ] Publish the free VS Code extension 0.1.0 to the VS Code Marketplace and Open VSX (see `docs/releasing.md`). Pro follows as an update once its license terms, price and checkout exist; until then `intendedjs.com/pro/` says it is coming.
 - [ ] Authenticate the npm CLI as `mchau01`, verify organization publishing access, then publish `0.1.0`: `intended` and `@intendedjs/{mcp,playwright,http,codemod}`.
 - [ ] Create the `intendedjs` publisher on the VS Code Marketplace (and Open VSX), then `vsce publish` from `packages/vscode`.
