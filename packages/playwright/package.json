@@ -1,6 +1,6 @@
 {
   "name": "@intendedjs/playwright",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Playwright for Intended: a browser per worker, a fresh context per intent, traces and accessibility snapshots on failure.",
   "keywords": [
     "intended",
