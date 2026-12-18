@@ -22,6 +22,7 @@ After converting at least one `.ts`, `.mts` or `.tsx` file, the CLI writes `inte
 | Suite `this.retries(n)` setters | A declaration-order budget copied into each intent's `{ retries }`, inherited by nested suites. Expressions are evaluated once where the setter ran |
 | `this.slow(n)` | removed |
 | `done` callbacks | a promise |
+| node:test's test context (`test('x', t => ...)`, `beforeEach(t => ...)`, `done` second) | Intended's tools: `(_, t) => ...`, with `t.after` as `t.cleanup` and `t.name` as `t.title`; `t.mock` and `t.signal` are kept. Helpers declared in the same file that receive `t` are rewritten too. Other members (`t.test`, `t.plan`, `t.diagnostic`, ...), several `t.after` hooks in one test (Intended runs cleanups in reverse) and a context passed elsewhere are reported |
 | Shared `this` (`this.user = ...` in a hook, read in a test) | a per-suite object (`mochaThis1`) that tests and hooks are bound to. Nested suites inherit from their parent's, as in Mocha. TypeScript functions get a `this: any` parameter |
 | `xit`, `xdescribe`, `.skip`, `.only` (on suites too) | `intent.skip` / `intent.only` on every intent inside |
 | `it('title')` without a body | `intent.todo` |

@@ -127,6 +127,67 @@ function transformOnce(source: string, fileName: string, format: string | undefi
     } else if (declaresExpect(stmt)) ownExpect = true
   }
   const cjs = !esm && /\brequire\(/.test(source)
+  const nodeTest = sf.statements.some((s) => moduleOf(s) === 'node:test')
+
+  /** A function declared at the top of this file, by the name a call uses. */
+  const helperOf = (callee: ts.Expression): ts.FunctionDeclaration | Fn | undefined => {
+    if (!ts.isIdentifier(callee)) return undefined
+    for (const s of sf.statements) {
+      if (ts.isFunctionDeclaration(s) && s.name?.text === callee.text && s.body) return s
+      if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations)
+        if (ts.isIdentifier(d.name) && d.name.text === callee.text && isFn(d.initializer)) return d.initializer
+    }
+    return undefined
+  }
+  // Helpers in this file that receive a node:test context are rewritten once, wherever they are called from.
+  const nodeHelpers = new Set<ts.ParameterDeclaration>()
+
+  /**
+   * node:test context members inside one test or hook, rewritten to Intended's tools or reported. A context passed
+   * to a helper declared in this file rewrites that helper's parameter too, into `edits`.
+   */
+  const nodeContextEdits = (fn: ts.FunctionLikeDeclaration, name: string) => {
+    const local: Edit[] = []
+    let afters = 0
+    const renamed: Record<string, string> = { after: 'cleanup', name: 'title' }
+    const hints: Record<string, string> = {
+      test: 'nested t.test() subtests have no Intended equivalent: make each one its own intent',
+      skip: "t.skip() keeps running in node:test but stops the intent in Intended: use t.skip() where the test should end, or intent.skip",
+      todo: 'use intent.todo for the whole intent',
+      plan: 'Intended has no assertion plan: count calls and assert the total',
+      diagnostic: 'Intended has no diagnostics: log, or attach a file with t.attach',
+      before: 'move it to a hook or the start of the intent',
+      beforeEach: 'move it to a beforeEach hook',
+      afterEach: 'move it to an afterEach hook',
+    }
+    const walk = (node: ts.Node) => {
+      // A nested function that declares the same name has its own binding.
+      if (node !== fn && ts.isFunctionLike(node) && node.parameters.some((p) => ts.isIdentifier(p.name) && p.name.text === name)) return
+      if (ts.isIdentifier(node) && node.text === name && !(ts.isParameter(node.parent) && node.parent.name === node)) {
+        const parent = node.parent
+        if (ts.isPropertyAccessExpression(parent) && parent.name === node) return
+        if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
+          const member = parent.name.text
+          // Anchored on the rewritten text, which is what the converted file contains.
+          if (member === 'after' && afters++) notes.push({ line: lineOf(parent), message: `node:test runs ${name}.after hooks in registration order; ${name}.cleanup runs them in reverse: check the order still works`, anchor: anchorOf(parent.parent, sf).replace(`${name}.after`, `${name}.cleanup`) })
+          if (renamed[member]) local.push({ start: parent.name.getStart(sf), end: parent.name.getEnd(), text: renamed[member]! })
+          else if (member !== 'mock' && member !== 'signal') note(parent, hints[member] ?? `${name}.${member} is node:test's test context API, which Intended's tools do not have`)
+          return
+        }
+        const helper = ts.isCallExpression(parent) && !parent.arguments.some(ts.isSpreadElement) ? helperOf(parent.expression) : undefined
+        const param = helper?.parameters[(parent as ts.CallExpression).arguments.indexOf(node)]
+        if (param && !param.dotDotDotToken && ts.isIdentifier(param.name) && helper!.body) {
+          if (!nodeHelpers.has(param)) {
+            nodeHelpers.add(param)
+            edits.push(...nodeContextEdits(helper!, param.name.text))
+          }
+        } else note(ts.isCallExpression(parent) ? parent : node, `${name} is node:test's test context, but Intended passes its tools here: code that receives it must use ${name}.cleanup for after and ${name}.title for name`)
+      }
+      ts.forEachChild(node, walk)
+    }
+    if (fn.body) walk(fn.body)
+    return local
+  }
 
   /** Mocha `this.x()` calls inside a test or hook body: options, removals, notes. */
   const thisCalls = (fn: Fn, where: 'test' | 'beforeEach' | 'afterEach' | 'worker') => {
@@ -186,7 +247,22 @@ function transformOnce(source: string, fileName: string, format: string | undefi
     const tools = mocks.tools.get(fn)
     const isThis = (p: ts.ParameterDeclaration) => ts.isIdentifier(p.name) && p.name.text === 'this'
     const params = fn.parameters.filter((p) => !isThis(p))
-    if (tools) {
+    // node:test passes its test context first and `done` second. Intended passes (context, tools), and the tools
+    // cover the context's common members, so the parameter moves to the tools position.
+    const nodeContext = nodeTest && !rowParams ? params[0] : undefined
+    let nodeName: string | undefined
+    if (nodeContext && tools) note(nodeContext, "the test mixes Jest/Vitest mocks with node:test's test context: use the context's t.mock instead")
+    else if (nodeContext && !ts.isIdentifier(nodeContext.name)) note(nodeContext, "node:test's test context is destructured: Intended passes its tools in that position (cleanup for after, title for name)")
+    else if (nodeContext) {
+      nodeName = (nodeContext.name as ts.Identifier).text
+      local = [...local, ...nodeContextEdits(fn, nodeName)]
+      if (!params[1]) {
+        const parens = fn.getChildren(sf).some((c) => c.kind === ts.SyntaxKind.OpenParenToken && c.end <= nodeContext.getStart(sf))
+        const annotated = hook && typed ? `${mocks.contextName}: unknown, ${nodeName}: import('intended').Tools` : `${mocks.contextName}, ${nodeName}`
+        local.push({ start: nodeContext.getStart(sf), end: nodeContext.getEnd(), text: parens ? annotated : `(${annotated})` })
+      }
+    }
+    if (tools && !nodeContext) {
       const annotation = (hook || ctx) && typed ? ": import('intended').Tools" : ''
       const at = fn.parameters.end
       const parens = fn.getChildren(sf).some((c) => c.kind === ts.SyntaxKind.OpenParenToken && c.end <= (params[0]?.getStart(sf) ?? fn.body.getStart(sf)))
@@ -204,10 +280,14 @@ function transformOnce(source: string, fileName: string, format: string | undefi
     let text = fn.getText(sf)
     for (const e of [...local].sort((a, b) => b.start - a.start)) text = text.slice(0, e.start - start) + e.text + text.slice(e.end - start)
     // Table tests take the row, not a `done` callback.
-    const done = !rowParams && fn.parameters.some((p) => !isThis(p))
+    const done = nodeTest ? !rowParams && params.length > 1 && !!nodeName : !rowParams && fn.parameters.some((p) => !isThis(p))
     if (!done) return ctx ? `${text}.bind(${ctx})` : text
     const err = typed ? 'err?: unknown' : 'err'
     const call = ctx ? `(${text}).call(${ctx}, ` : `(${text})(`
+    if (nodeName) {
+      const params = hook && typed ? `${mocks.contextName}: unknown, ${mocks.toolName}: import('intended').Tools` : `${mocks.contextName}, ${mocks.toolName}`
+      return `(${params}) => new Promise${typed ? '<void>' : ''}((resolve, reject) => ${call}${mocks.toolName}, (${err}) => (err ? reject(err) : resolve())))`
+    }
     const toolParams = tools ? hook && typed ? `${mocks.contextName}: unknown, ${tools}: import('intended').Tools` : `${mocks.contextName}, ${tools}` : ''
     return `(${toolParams}) => new Promise${typed ? '<void>' : ''}((resolve, reject) => ${call}(${err}) => (err ? reject(err) : resolve())${tools ? `, ${tools}` : ''}))`
   }
@@ -238,7 +318,11 @@ function transformOnce(source: string, fileName: string, format: string | undefi
       const name = nextName(kind)
       const { local, shared } = thisCalls(fn, kind === 'beforeEach' || kind === 'afterEach' ? kind : 'worker')
       edits.push({ start: stmt.getStart(sf), end: stmt.getEnd(), text: `const ${name} = ${fnText(fn, local, shared ? ctxFor(chain) : undefined, false, true)}` })
-      if (mocks.tools.has(fn)) toolHooks.add(name)
+      // A node:test per-test hook takes the test context, which Intended's hook steps pass as tools.
+      const context = nodeTest ? fn.parameters.find((p) => !(ts.isIdentifier(p.name) && p.name.text === 'this')) : undefined
+      if (mocks.tools.has(fn) || (context && (kind === 'beforeEach' || kind === 'afterEach'))) toolHooks.add(name)
+      else if (context && ts.isIdentifier(context.name) && new RegExp(`\\b${context.name.text}\\b`).test(fn.body.getText(sf)))
+        note(stmt, `node:test passes ${kind} hooks a suite context; Intended runs them once per worker without one: use module scope instead of ${context.name.text}`)
       ;({ before, after, beforeEach: suite.beforeEach, afterEach: suite.afterEach })[kind].push(name)
     }
     if (before.length || after.length) {

@@ -18,6 +18,8 @@ export function convertMocks(sf: ts.SourceFile) {
   const namespaces = new Map<ts.Symbol, string>()
   const names = new Set<string>()
   const trackers = new Map<ts.Node, Fn | undefined>()
+  // In a node:test file, `x.mock` on anything but a converted spy is Node's own mock API (t.mock, fn.mock.calls).
+  const nodeTest = sf.statements.some((s) => ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier) && s.moduleSpecifier.text === 'node:test')
   const walk = (n: ts.Node, visit: (n: ts.Node) => void) => {
     visit(n)
     ts.forEachChild(n, (child) => walk(child, visit))
@@ -422,7 +424,7 @@ export function convertMocks(sf: ts.SourceFile) {
     }
     const context = member(m.owner)
     if (context?.name !== 'mock') return
-    if (!spies.has(spySymbol(context.owner)!)) { todo(n, 'unknown spy origin; adapt Node call records only after converting its creation'); return }
+    if (!spies.has(spySymbol(context.owner)!)) { if (nodeTest) return; todo(n, 'unknown spy origin; adapt Node call records only after converting its creation'); return }
     if (resets && ['results', 'instances', 'contexts'].includes(m.name)) {
       const parent = n.parent
       if (ts.isBinaryExpression(parent) && parent.left === n && parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment
