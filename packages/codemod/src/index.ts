@@ -3,6 +3,7 @@ import { convertMocks } from './mocks.ts'
 import { convertSnapshots } from './snapshots.ts'
 import { convertAssert } from './assert.ts'
 import { loopEach, MARK } from './each-loop.ts'
+import { subtestSuites } from './subtests.ts'
 import { hoistModuleMocks } from './module-mocks.ts'
 import { templateTable } from './template-table.ts'
 
@@ -45,7 +46,10 @@ const isFn = (n: ts.Node | undefined): n is Fn => !!n && (ts.isArrowFunction(n) 
 export function transform(source: string, fileName = 'file.ts'): Result {
   // File-level module mocks first: they move imports, so notes count lines of the hoisted source.
   const hoisted = hoistModuleMocks(source, fileName)
-  const { code, notes, changed, source: looped } = loopAll(hoisted ?? source, fileName, undefined, hoisted !== undefined)
+  // node:test tests that only run subtests become suites, one nesting level per pass.
+  let suited = hoisted ?? source
+  for (let next = subtestSuites(suited, fileName); next !== undefined; next = subtestSuites(suited, fileName)) suited = next
+  const { code, notes, changed, source: looped } = loopAll(suited, fileName, undefined, hoisted !== undefined)
   // A docblock environment applies to one file; Intended sets environments for a run or a tag's project.
   const docblock = /@(jest|vitest)-environment\s+(\S+)/.exec(source)
   if (changed && docblock) {

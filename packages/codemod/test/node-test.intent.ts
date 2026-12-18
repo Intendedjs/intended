@@ -86,3 +86,37 @@ intent('a Mocha done callback still becomes a promise', () => {
   expect(notes).toEqual([])
   expect(code).toContain('new Promise((resolve, reject) => (done => {')
 })
+
+intent('a node:test test that only runs subtests becomes a feature of intents that run', async (_, t) => {
+  const { code, notes } = transform(`import { test } from 'node:test'
+import assert from 'node:assert/strict'
+test('limits', async t => {
+  for (const [name, value] of [['low', 1], ['high', 9]]) {
+    await t.test(\`\${name} is positive\`, t => {
+      t.after(() => {})
+      assert.ok(value > 0)
+    })
+  }
+  await t.test('nested', async t => {
+    await t.test('inner', () => assert.ok(true))
+  })
+})
+`, 'limits.test.js')
+  expect(notes).toEqual([])
+  expect(code).toContain("feature('limits', () => {")
+  expect(code).toContain('intent(`${name} is positive`, (_, t) => {')
+  expect(code).toContain("feature('nested', () => {")
+  expect(code).not.toContain('t.test')
+  const dir = tempProject(t)
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  writeFileSync(join(dir, 'limits.intent.js'), code)
+  const run = await runEvents(dir)
+  expect(run.events.at(-1)).toMatchObject({ type: 'run:end', passed: 3, failed: 0 })
+})
+
+intent('subtests stay a TODO when the parent also uses its context or the title reads it', () => {
+  for (const body of ["t.after(() => {})\n  await t.test('child', () => {})", "await t.test(t.name, () => {})", "await t.test('child', () => t.diagnostic('x'))"]) {
+    const { notes } = transform(`import { test } from 'node:test'\ntest('parent', async t => {\n  ${body}\n})\n`, 'mixed.test.js')
+    expect(notes.some((n) => n.message.includes('nested t.test() subtests'))).toBe(true)
+  }
+})
