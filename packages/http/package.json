@@ -39,7 +39,8 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "node ../../scripts/require-pnpm.ts && pnpm build"
   },
   "peerDependencies": {
     "intended": "^0.1.0"

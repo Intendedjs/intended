@@ -41,7 +41,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "e2e": "intended --tag e2e"
+    "e2e": "intended --tag e2e",
+    "prepublishOnly": "node ../../scripts/require-pnpm.ts && pnpm build"
   },
   "peerDependencies": {
     "intended": "^0.1.3"

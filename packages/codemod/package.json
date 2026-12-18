@@ -1,6 +1,6 @@
 {
   "name": "@intendedjs/codemod",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Best-effort codemod from Mocha/Jest/Vitest describe/it suites to Intended.",
   "keywords": [
     "intended",
@@ -47,7 +47,8 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "node ../../scripts/require-pnpm.ts && pnpm build"
   },
   "dependencies": {
     "typescript": "~5.9.0"
