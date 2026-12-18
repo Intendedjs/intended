@@ -1,6 +1,6 @@
 {
   "name": "@intendedjs/codemod",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Best-effort codemod from Mocha/Jest/Vitest describe/it suites to Intended.",
   "keywords": [
     "intended",
