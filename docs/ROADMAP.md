@@ -174,6 +174,7 @@ These are reported as TODOs today (full list in `packages/codemod/README.md`):
 - [x] Publish `intended` 0.1.3 (tag `v0.1.3`) and `@intendedjs/playwright` 0.2.0: `t.afterStep`, and browser steps fail on page errors, own-origin 5xx and broken images (`checks`, `allow`). Publish `intended` first; `@intendedjs/playwright` peer-depends on `^0.1.3`.
 - [x] Publish `@intendedjs/playwright` 0.2.1: page-check failure lines name the page each problem happened on.
 - [x] Publish `@intendedjs/codemod` 0.1.2: node:test test contexts convert to Intended tools instead of being treated as `done` callbacks. 0.1.1 went out through `npm publish`, which kept the source entry points, so it is deprecated; `prepublishOnly` now refuses any client but pnpm.
+- [ ] Publish `@intendedjs/codemod` 0.1.3: node:test tests that only run subtests convert to a feature of intents.
 - [ ] Publish the free VS Code extension 0.1.0 to the VS Code Marketplace and Open VSX (see `docs/releasing.md`). Pro follows as an update once its license terms, price and checkout exist; until then `intendedjs.com/pro/` says it is coming.
 - [ ] Authenticate the npm CLI as `mchau01`, verify organization publishing access, then publish `0.1.0`: `intended` and `@intendedjs/{mcp,playwright,http,codemod}`.
 - [ ] Create the `intendedjs` publisher on the VS Code Marketplace (and Open VSX), then `vsce publish` from `packages/vscode`.
