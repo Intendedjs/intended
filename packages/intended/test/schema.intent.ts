@@ -12,12 +12,13 @@ for (const { fixture, args } of [
   { fixture: 'basic', args: [] },
   { fixture: 'semantics', args: ['--pool', 'processes'] },
   { fixture: 'flaky', args: ['--retries', '1', '--seed', '3'] },
+  { fixture: 'flaky', args: ['--repeat', '3', '--pass-rate', '1', '--seed', '3'] },
   { fixture: 'declaration', args: [] },
   { fixture: 'envs', args: [] },
   { fixture: 'snapshots', args: [] },
   { fixture: 'selection', args: ['--tag', 'slow', '--shard', '1/2'] },
 ]) {
-  intent(`every event from the ${fixture} fixture matches the JSON Schema`)
+  intent(`every event from the ${fixture} fixture matches the JSON Schema${args.includes('--repeat') ? ' under --repeat' : ''}`)
     .given(aProject(fixture))
     .when('running with the ndjson reporter', async ({ dir }) => ({ run: await runEvents(dir, args) }))
     .then('the stream is non-trivial', ({ run }) => expect(run.events.length).toBeGreaterThan(3))

@@ -71,6 +71,8 @@ export type RunEvent =
       tags?: string[]
       /** The `--shard` slice: `index` of `total`, 1-based. */
       shard?: { index: number; total: number }
+      /** `--repeat`, when above 1: every attempt is a repeat. Without it, attempts after the first are retries. */
+      repeat?: number
       intendedVersion?: string
       nodeVersion?: string
       /** `process.platform-process.arch`, such as `linux-x64`. */
@@ -115,6 +117,8 @@ export type RunEvent =
       durationMs: number
       attempt: number
       final: boolean
+      /** This attempt's own result, on a final event whose `status` sums up several attempts and differs from it. */
+      attemptStatus?: Status
       error?: ErrorInfo
       context?: Json
       artifacts: Artifact[]

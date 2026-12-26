@@ -142,6 +142,11 @@
             }
           }
         },
+        "repeat": {
+          "description": "The --repeat count, when above 1: every attempt is a repeat. Without it, attempts after the first are retries.",
+          "type": "integer",
+          "minimum": 2
+        },
         "intendedVersion": {
           "type": "string"
         },
@@ -314,6 +319,10 @@
         },
         "final": {
           "type": "boolean"
+        },
+        "attemptStatus": {
+          "description": "This attempt's own result, on a final event whose status sums up several attempts and differs from it.",
+          "$ref": "#/$defs/status"
         },
         "error": {
           "$ref": "#/$defs/error"
