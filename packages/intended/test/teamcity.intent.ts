@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { intent, expect, feature } from 'intended'
 import { tcEscape } from '../src/teamcity.ts'
 import { aProject, cli, runEvents } from './helpers.ts'
@@ -21,6 +23,20 @@ function parseTc(stdout: string): Message[] {
 const teamcity = async (dir: string, args: string[] = []) => parseTc((await cli(dir, ['--reporter', 'teamcity', ...args])).stdout)
 const node = (ms: Message[], name: string, nodeId: string) => ms.find((m) => m.name === name && m.attrs.nodeId === nodeId)
 const byName = (ms: Message[], title: string) => ms.find((m) => m.name === 'testSuiteStarted' && m.attrs.name === title)!
+
+// Worker startup time varies with load, so the intents wait for each other instead of for a fixed time.
+// The pause after meeting lets the coordinator read both starts: each worker has its own message queue.
+const MEETING = `import { existsSync, writeFileSync } from 'node:fs'
+import { intent } from 'intended'
+const pause = (ms) => new Promise((done) => setTimeout(done, ms))
+const meet = (me, other) => async () => {
+  writeFileSync(me, '')
+  while (!existsSync(other)) await pause(10)
+  await pause(500)
+}
+intent('slow one').given('a pause', meet('one.started', 'two.started')).then('it finished', () => {})
+intent('slow two').given('a pause', meet('two.started', 'one.started')).then('it finished', () => {})
+`
 
 feature('TeamCity reporter', () => {
   intent('values survive escaping', () => {
@@ -93,7 +109,8 @@ feature('TeamCity reporter', () => {
 
   intent('parallel intents keep their own steps')
     .given(aProject('teamcity'))
-    .when('running the slow file on two workers, one intent each', async ({ dir }) => ({ ms: await teamcity(dir, ['slow.intent.ts', '--workers', '2', '--isolation', 'intent']) }))
+    .and('two intents that each wait for the other to start', ({ dir }) => writeFileSync(join(dir, 'slow.intent.ts'), MEETING))
+    .when('running the slow file on two workers, one intent each', async ({ dir }) => ({ ms: await teamcity(dir, ['slow.intent.ts', '--workers', '2', '--isolation', 'intent', '--timeout', '30000']) }))
     .then('each step sits under the intent its id names', ({ ms }) => {
       const steps = ms.filter((m) => m.name === 'testStarted')
       expect(steps).toHaveLength(4)
