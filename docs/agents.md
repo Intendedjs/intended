@@ -28,13 +28,15 @@ Each line is one event with `"v": 1`:
 
 | `type` | When |
 | --- | --- |
-| `run:start` | After discovery, before intents run. Names the Intended and Node versions, the platform, and the `--tag` selection and `--shard` slice when given. |
+| `run:start` | After discovery, before intents run. Names the Intended and Node versions, the platform, and the `--tag` selection, `--shard` slice and `--repeat` count when given. |
 | `intent:start` | An attempt starts. |
 | `step:end` | A step finished. `status` is `passed`, `failed`, `timeout`, or `blocked`. |
-| `intent:end` | An attempt finished. `final: true` is the one that counts. `rerun` is set on final failures and flakes. `tags` lists the intent's tags, when it has any. Optional `metrics: Record<string, number>` contains that attempt's named finite numbers; omitted when empty. Final results use only the final attempt's measurements, including retries and repeats. |
+| `intent:end` | An attempt finished. `final: true` is the one that decides the intent. `rerun` is set on final failures and flakes. `tags` lists the intent's tags, when it has any. Optional `metrics: Record<string, number>` contains that attempt's named finite numbers; omitted when empty. Final results use only the final attempt's measurements, including retries and repeats. |
 | `log` | A chunk of stdout or stderr, attributed to an intent when the runner can tell. |
 | `run:error` | Config, load, environment, or inline-snapshot problem. The run can still finish. |
 | `run:end` | Always last. Counts, duration, and snapshot totals when any snapshot changed. |
+
+To count trials, read every `intent:end` of a run whose `run:start` has `repeat`: each attempt is one trial. Without `repeat`, attempts after the first are retries, and only the final one counts. A final `status` covers all the attempts, so a passing last repeat can end `flaky`, or `failed` below `--pass-rate`. `attemptStatus` then holds that attempt's own result; `attemptStatus ?? status` is right for every attempt.
 
 Optional fields are additive within schema version 1. Discovery metadata includes `uses` when an intent declares named resources. MCP run output includes an optional `metrics` map keyed by intent id, and failure results and `get_failure` include the intent's metrics.
 

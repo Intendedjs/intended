@@ -403,6 +403,7 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
         time: new Date().toISOString(),
         ...(opts.tags?.length ? { tags: opts.tags } : {}),
         ...(opts.shard ? { shard: parseShard(opts.shard) } : {}),
+        ...(repeat > 1 ? { repeat } : {}),
         intendedVersion: VERSION,
         nodeVersion: process.versions.node,
         platform: `${process.platform}-${process.arch}`,
@@ -499,6 +500,8 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
 
         const deadline = (id: string) => (prep.inspect ? prep.settings.timeout : (metas.get(id)?.timeout ?? prep.settings.timeout)) * 2 + 2_000
 
+        // The attempt each unfinished intent is on, for the result of one whose worker dies.
+        const attempts = new Map<string, number>()
         // Workers we killed: their buffered messages must not produce a second intent:end.
         const dead = new Set<WorkerHandle>()
 
@@ -523,7 +526,7 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
               loc: m.loc,
               status: id === culprit ? status : 'crashed',
               durationMs: 0,
-              attempt: 1,
+              attempt: attempts.get(id) ?? 1,
               final: true,
               artifacts: [],
               error: { message: id === culprit ? message : `${message} (collateral: worker was replaced)` },
@@ -554,12 +557,14 @@ export async function run(opts: RunOptions = {}, onEvent: (event: RunEvent) => v
               const e = msg.event
               if (st && e.type === 'intent:start') {
                 st.started.add(e.id)
+                attempts.set(e.id, e.attempt)
                 clearTimeout(st.timers.get(e.id))
                 st.timers.set(e.id, setTimeout(() => void abandon(w, e.id, 'timeout', `hard timeout: intent exceeded ${deadline(e.id)}ms including cleanup; worker terminated`), deadline(e.id)))
               }
               if (st && e.type === 'intent:end') {
                 clearTimeout(st.timers.get(e.id))
                 if (e.final) st.ended.add(e.id)
+                else attempts.set(e.id, e.attempt + 1)
               }
               forward(e)
             } else if (msg.type === 'done' && st) {

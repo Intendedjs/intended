@@ -276,6 +276,7 @@ async function runIntent(def: IntentDef) {
       durationMs: result.durationMs,
       attempt,
       final,
+      ...(status !== result.status ? { attemptStatus: result.status } : {}),
       artifacts: result.artifacts,
       ...(result.metrics ? { metrics: result.metrics } : {}),
       ...(error ? { error } : {}),
