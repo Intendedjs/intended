@@ -7,7 +7,7 @@ Run and debug [Intended](https://intendedjs.com/) tests from WebStorm, IntelliJ 
 ## Get started
 
 1. In your project, run `npm i -D intended` and `npx intended init` (see [Write your first intent](https://intendedjs.com/getting-started/)).
-2. Install the plugin: **Settings › Plugins › Marketplace**, search for "Intended".
+2. Install the plugin from the [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37393-intended), or search for "Intended" in **Settings › Plugins › Marketplace**.
 3. Open an intent file. Click the run icon next to an `intent(...)`, a `feature(...)` or on the first line to run the whole file.
 
 ## Features

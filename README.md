@@ -177,7 +177,7 @@ The [Intended extension](https://marketplace.visualstudio.com/items?itemName=Mik
 
 ## JetBrains IDEs
 
-The [Intended plugin](packages/jetbrains) for WebStorm, IntelliJ IDEA Ultimate and the other JetBrains IDEs adds a run icon next to each intent and feature, a test tree down to each step, Rerun Failed Tests and debugging with timeouts off.
+The [Intended plugin](https://plugins.jetbrains.com/plugin/37393-intended) ([source](packages/jetbrains)) for WebStorm, IntelliJ IDEA Ultimate and the other JetBrains IDEs adds a run icon next to each intent and feature, a test tree down to each step, Rerun Failed Tests and debugging with timeouts off.
 
 ## For AI agents
 
@@ -260,7 +260,7 @@ Read them with care: one machine, cold CLI runs, not watch-mode reruns, where Vi
 | [`@intendedjs/http`](packages/http) | Typed HTTP client and `api()` step |
 | [`@intendedjs/codemod`](packages/codemod) | Convert `describe`/`it` suites |
 | [Intended for VS Code](https://marketplace.visualstudio.com/items?itemName=MikeChau.intended-vscode) | Testing view, inline failures, debugging, coverage |
-| [Intended for JetBrains IDEs](packages/jetbrains) | Gutter run icons, step-level test tree, debugging |
+| [Intended for JetBrains IDEs](https://plugins.jetbrains.com/plugin/37393-intended) | Gutter run icons, step-level test tree, debugging |
 
 ## Docs
 
